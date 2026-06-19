@@ -1,0 +1,338 @@
+/* ─── RMA Official Invoice (matches reference document) ─────────────────── */
+
+.rma-invoice {
+  --inv-green: #1b6b42;
+  --inv-green-dark: #145a37;
+  --inv-border: #c5c5c5;
+  --inv-ink: #111111;
+  --inv-muted: #333333;
+
+  max-width: 210mm;
+  margin: 0 auto;
+  font-family: Arial, Helvetica, 'Segoe UI', sans-serif;
+  color: var(--inv-ink);
+  background: #fff;
+}
+
+.rma-invoice-sheet {
+  padding: 10mm 12mm 8mm;
+  background: #fff;
+  min-height: 277mm;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Header */
+.rma-inv-header {
+  display: grid;
+  grid-template-columns: 72px 1fr 72px;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.rma-inv-header-logo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.rma-inv-header-logo--right {
+  justify-content: flex-end;
+}
+
+.rma-inv-logo-rma {
+  width: 58px;
+  height: auto;
+  object-fit: contain;
+}
+
+.rma-inv-logo-psf {
+  width: 62px;
+  height: auto;
+  object-fit: contain;
+}
+
+.rma-inv-header-title {
+  text-align: center;
+}
+
+.rma-inv-header-title h1 {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--inv-ink);
+}
+
+.rma-inv-header-title p {
+  margin: 2px 0 0;
+  font-size: 0.82rem;
+  color: var(--inv-muted);
+}
+
+.rma-inv-rule {
+  height: 2px;
+  background: var(--inv-green);
+  margin: 6px 0 12px;
+}
+
+/* Boxes */
+.rma-inv-box {
+  border: 1px solid var(--inv-border);
+  border-radius: 3px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  background: #fff;
+}
+
+.rma-inv-box h2,
+.rma-inv-box h3 {
+  margin: 0 0 6px;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--inv-ink);
+}
+
+.rma-inv-box p {
+  margin: 2px 0;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--inv-muted);
+}
+
+.rma-inv-box p strong {
+  color: var(--inv-ink);
+  font-weight: 700;
+}
+
+.rma-inv-meta h2 {
+  font-size: 0.95rem;
+  letter-spacing: 0.04em;
+}
+
+.rma-inv-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.rma-inv-columns .rma-inv-box {
+  margin-bottom: 0;
+}
+
+/* Table */
+.rma-inv-table-wrap {
+  margin-bottom: 10px;
+  border: 1px solid #9a9a9a;
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.rma-inv-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 0.72rem;
+}
+
+.rma-inv-table col.col-idx { width: 6%; }
+.rma-inv-table col.col-period { width: 22%; }
+.rma-inv-table col.col-mineral { width: 20%; }
+.rma-inv-table col.col-num { width: 17%; }
+
+.rma-inv-table thead {
+  background: var(--inv-green);
+}
+
+.rma-inv-table th,
+.rma-inv-table td {
+  padding: 8px 10px;
+  border: 1px solid #b8b8b8;
+  vertical-align: middle;
+  line-height: 1.35;
+}
+
+.rma-inv-table thead th {
+  padding: 9px 10px;
+  text-align: left;
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #fff;
+  background: var(--inv-green);
+  border-color: rgba(255, 255, 255, 0.22);
+  white-space: nowrap;
+}
+
+.rma-inv-table th.idx,
+.rma-inv-table td.idx {
+  text-align: center;
+  padding-left: 6px;
+  padding-right: 6px;
+}
+
+.rma-inv-table th.num,
+.rma-inv-table td.num {
+  text-align: right;
+  padding-right: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.rma-inv-table thead th.num {
+  text-align: right;
+  padding-right: 12px;
+}
+
+.rma-inv-table tbody td {
+  color: var(--inv-muted);
+  background: #fff;
+}
+
+.rma-inv-table tbody tr:nth-child(even) td {
+  background: #f7f7f7;
+}
+
+.rma-inv-empty {
+  text-align: center;
+  padding: 16px 10px !important;
+  font-style: italic;
+  color: #666;
+  background: #fff !important;
+}
+
+.rma-inv-table tfoot td {
+  font-weight: 700;
+  color: var(--inv-ink);
+  background: #efefef;
+  border-top: 2px solid #9a9a9a;
+}
+
+.rma-inv-table tfoot .rma-inv-grand-row td {
+  border-left: none;
+  border-right: none;
+}
+
+.rma-inv-table .grand-label {
+  text-align: left;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.rma-inv-table .grand-val {
+  font-weight: 700;
+  color: var(--inv-ink);
+}
+
+.rma-inv-table .grand-empty {
+  background: #efefef;
+}
+
+/* Words & terms */
+.rma-inv-words p,
+.rma-inv-terms p {
+  margin: 0;
+}
+
+/* Signature */
+.rma-inv-signature-wrap {
+  display: flex;
+  justify-content: flex-end;
+  margin: 4px 0 10px;
+}
+
+.rma-inv-signature {
+  width: 220px;
+  margin-bottom: 0;
+}
+
+.sig-label {
+  margin: 0 0 4px !important;
+  font-size: 0.76rem !important;
+  font-weight: 700 !important;
+  color: var(--inv-ink) !important;
+}
+
+.sig-line {
+  height: 28px;
+  border-bottom: 1px solid #333;
+  margin-bottom: 4px;
+}
+
+.sig-name {
+  margin: 0 !important;
+  font-size: 0.78rem !important;
+  font-weight: 700 !important;
+  color: var(--inv-ink) !important;
+}
+
+.sig-title {
+  margin: 2px 0 0 !important;
+  font-size: 0.74rem !important;
+}
+
+/* Footer */
+.rma-inv-footer {
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+.rma-inv-footer-rule {
+  height: 1px;
+  background: #333;
+  margin-bottom: 8px;
+}
+
+.rma-inv-footer-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.rma-inv-footer-col p {
+  margin: 2px 0;
+  font-size: 0.68rem;
+  color: var(--inv-muted);
+}
+
+.rma-inv-footer-col p strong {
+  color: var(--inv-ink);
+}
+
+.rma-inv-footer-col--right {
+  text-align: right;
+}
+
+.rma-inv-page {
+  margin: 8px 0 0;
+  text-align: right;
+  font-size: 0.68rem;
+  color: var(--inv-muted);
+}
+
+/* Print */
+@media print {
+  .rma-invoice {
+    max-width: none;
+    box-shadow: none;
+  }
+
+  .rma-invoice-sheet {
+    min-height: auto;
+    padding: 8mm 10mm;
+  }
+
+  @page {
+    size: A4;
+    margin: 8mm;
+  }
+
+  body {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

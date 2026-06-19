@@ -1,0 +1,115 @@
+.recovery-cases-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.recovery-cases-page .members-header {
+  align-items: flex-start;
+}
+
+.recovery-case-finance-hint {
+  margin: 0 0 0.75rem;
+  font-size: 0.8125rem;
+  color: var(--text-muted, #64748b);
+  line-height: 1.45;
+}
+
+.recovery-cases-header-text p {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--rma-muted);
+  max-width: 44rem;
+}
+
+.recovery-case-modal {
+  width: min(720px, 100%);
+  max-height: min(92vh, 900px);
+  overflow: auto;
+}
+
+.recovery-case-form-section {
+  margin-bottom: 1rem;
+}
+
+.recovery-case-section-title {
+  margin: 0 0 0.65rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--rma-text);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.recovery-case-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.recovery-case-field-wide {
+  grid-column: 1 / -1;
+}
+
+.recovery-case-form textarea {
+  border: 1px solid var(--rma-border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 0.88rem;
+  resize: vertical;
+  min-height: 80px;
+}
+
+.recovery-case-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 1.5rem;
+}
+
+.recovery-case-action-meta {
+  margin: 0 0 0.75rem;
+  font-size: 0.78rem;
+  color: var(--rma-muted);
+}
+
+.recovery-cases-page.members-embedded {
+  margin: 0;
+  padding: 0;
+}
+
+.recovery-cases-page.members-embedded .members-shell {
+  flex: 1 1 0;
+  min-height: 0;
+  max-width: none;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding: 16px 20px 20px;
+  gap: 16px;
+}
+
+.recovery-cases-page.members-embedded .members-table-card {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.recovery-cases-page.members-embedded .members-table-card > .members-table-wrap {
+  flex: 1 1 0;
+  min-height: 140px;
+  overflow: auto;
+}
+
+.recovery-cases-page .members-table-card table {
+  min-width: 960px;
+}
+
+@media (max-width: 640px) {
+  .recovery-case-form-grid {
+    grid-template-columns: 1fr;
+  }
+}

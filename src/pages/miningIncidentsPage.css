@@ -1,0 +1,202 @@
+.mining-incidents-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.mining-incidents-page .members-header {
+  align-items: flex-start;
+}
+
+.mining-incidents-header-text p {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--rma-muted);
+  max-width: 42rem;
+}
+
+.mining-incident-modal {
+  width: min(760px, 100%);
+}
+
+.mining-incident-form {
+  max-height: min(78vh, 820px);
+  overflow-y: auto;
+}
+
+.mining-incident-form-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding-top: 0.25rem;
+}
+
+.mining-incident-form-section + .mining-incident-form-section {
+  margin-top: 0.35rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--rma-border);
+}
+
+.mining-incident-section-title {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--rma-muted);
+}
+
+.mining-incident-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.mining-incident-field-wide {
+  grid-column: 1 / -1;
+}
+
+.mining-incident-checkbox {
+  display: flex;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 0.55rem;
+  padding-top: 1.45rem;
+}
+
+.mining-incident-checkbox input {
+  width: auto;
+}
+
+.mining-incident-form textarea {
+  border: 1px solid var(--rma-border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 0.88rem;
+  resize: vertical;
+  min-height: 72px;
+}
+
+.mining-incident-action-meta {
+  margin: 0 0 0.75rem;
+  font-size: 0.78rem;
+  color: var(--rma-muted);
+}
+
+.incident-severity,
+.incident-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.14rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.incident-severity--minor {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.incident-severity--moderate {
+  background: #fff7ed;
+  color: #c2410c;
+}
+
+.incident-severity--major {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.incident-severity--fatal {
+  background: #450a0a;
+  color: #fecaca;
+}
+
+.incident-status--open {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.incident-status--progress {
+  background: #fefce8;
+  color: #a16207;
+}
+
+.incident-status--closed {
+  background: #f0fdf4;
+  color: #15803d;
+}
+
+.mining-incidents-impact {
+  white-space: nowrap;
+}
+
+.mining-incidents-fatal {
+  color: #b91c1c;
+  font-weight: 600;
+}
+
+.mining-incidents-page.members-embedded {
+  margin: 0;
+  padding: 0;
+}
+
+.mining-incidents-page.members-embedded .members-shell {
+  flex: 1 1 0;
+  min-height: 0;
+  max-width: none;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding: 16px 20px 20px;
+  gap: 16px;
+}
+
+.mining-incidents-page.members-embedded .members-header,
+.mining-incidents-page.members-embedded .members-toolbar,
+.mining-incidents-page.members-embedded .members-error {
+  flex-shrink: 0;
+}
+
+.mining-incidents-page.members-embedded .members-table-card {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.mining-incidents-page.members-embedded .members-table-card > .members-table-wrap {
+  flex: 1 1 0;
+  min-height: 140px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+
+.mining-incidents-page.members-embedded .members-table-card thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.mining-incidents-page .members-table-wrap {
+  overflow-x: auto;
+}
+
+.mining-incidents-page .members-table-card table {
+  min-width: 980px;
+}
+
+@media (max-width: 640px) {
+  .mining-incident-form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .mining-incident-checkbox {
+    padding-top: 0;
+  }
+}

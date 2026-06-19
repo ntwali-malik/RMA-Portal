@@ -1,0 +1,169 @@
+.users-page .members-table-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.users-page .members-table-card table {
+  min-width: 960px;
+}
+
+/* Embedded in dashboard — scroll user tables inside the viewport */
+.users-page.members-embedded {
+  margin: 0;
+  padding: 0;
+}
+
+.users-page.members-embedded .members-shell {
+  flex: 1 1 0;
+  min-height: 0;
+  max-width: none;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding: 16px 20px 20px;
+  gap: 16px;
+}
+
+.users-page.members-embedded .members-header,
+.users-page.members-embedded .members-toolbar,
+.users-page.members-embedded .members-error {
+  flex-shrink: 0;
+}
+
+.users-page.members-embedded .users-pending-card {
+  flex-shrink: 0;
+  max-height: min(40vh, 320px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.users-page.members-embedded .users-pending-card .members-table-wrap {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+.users-page.members-embedded .members-table-card {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.users-page.members-embedded .members-table-card > .members-table-wrap {
+  flex: 1 1 0;
+  min-height: 140px;
+  overflow-y: auto;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+
+.users-page.members-embedded .members-table-card > .members-table-wrap::-webkit-scrollbar,
+.users-page.members-embedded .users-pending-card .members-table-wrap::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.users-page.members-embedded .members-table-card > .members-table-wrap::-webkit-scrollbar-thumb,
+.users-page.members-embedded .users-pending-card .members-table-wrap::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 4px;
+}
+
+.users-page.members-embedded .members-table-card thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.users-page .members-header {
+  align-items: center;
+}
+
+.users-header-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.875rem;
+  color: var(--members-muted, var(--rma-muted));
+}
+
+.users-header-dot {
+  opacity: 0.5;
+}
+
+.users-pending-pill {
+  color: #b45309;
+  font-weight: 600;
+}
+
+.users-pending-card {
+  margin-bottom: 1rem;
+  padding: 1rem 1.1rem 0.25rem;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 10px;
+}
+
+.users-pending-head h3 {
+  margin: 0 0 0.2rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: #92400e;
+}
+
+.users-pending-head p {
+  margin: 0 0 0.75rem;
+  font-size: 0.8125rem;
+  color: #a16207;
+}
+
+.users-pending-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.users-approve-btn,
+.users-reject-btn {
+  padding: 0.35rem 0.65rem;
+  font-size: 0.75rem;
+}
+
+.users-name-cell {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.users-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: var(--rma-text);
+  font-size: 0.7rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.users-display-name {
+  font-weight: 500;
+}
+
+.users-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.8rem;
+  word-break: break-all;
+}
+
+.users-view-avatar {
+  font-size: 1rem;
+}

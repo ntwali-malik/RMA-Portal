@@ -1,0 +1,13 @@
+.employees-page-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #1c2333;
+}
+
+.employees-page .members-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

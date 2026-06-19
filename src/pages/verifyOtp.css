@@ -1,302 +1,409 @@
-.otp-card {
-  width: min(460px, 100%);
-  background: #ffffff;
-  border: 1px solid #dfe7f4;
-  border-radius: 16px;
-  box-shadow: 0 20px 45px rgba(15, 23, 42, 0.14);
-  padding: 1.4rem 1.35rem 1.25rem;
-  position: relative;
-}
-
-.otp-close {
-  position: absolute;
-  top: 0.75rem;
-  right: 0.8rem;
-  width: 30px;
-  height: 30px;
-  border: none;
-  border-radius: 8px;
-  background: #f4f7fb;
-  color: #4b5563;
-  font-size: 1rem;
-  cursor: pointer;
-}
-
-.otp-title {
-  margin: 0;
-  color: #0f2f70;
-  font-size: 1.35rem;
-  font-weight: 800;
-}
-
-.otp-sub {
-  margin: 0.35rem 0 0.9rem;
-  color: #64748b;
-  font-size: 0.88rem;
-  line-height: 1.45;
-}
-
-.otp-inputs {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 0.45rem;
-  margin-top: 0.2rem;
-}
-
-.otp-digit {
-  width: 100%;
-  height: 48px;
-  border: 1px solid #cfd9ea;
-  border-radius: 10px;
-  text-align: center;
-  font-size: 1.15rem;
-  font-weight: 700;
-  color: #0f172a;
-  background: #fff;
-  outline: none;
-  transition: border-color 0.15s, box-shadow 0.15s;
-}
-
-.otp-digit:focus {
-  border-color: #1f3f8d;
-  box-shadow: 0 0 0 3px rgba(31, 63, 141, 0.14);
-}
-
-.otp-resend-wrap {
-  margin-top: 0.8rem;
-  display: flex;
-  justify-content: center;
-}
-
-.otp-resend {
-  border: none;
-  background: transparent;
-  color: #1f3f8d;
-  font-size: 0.82rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.otp-submit {
-  margin-top: 0.9rem;
-  width: 100%;
-  border: none;
-  border-radius: 10px;
-  padding: 0.7rem 0.85rem;
-  background: linear-gradient(135deg, #1f3f8d, #2f8a3d);
-  color: #fff;
-  font-size: 0.9rem;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.otp-submit:disabled,
-.otp-resend:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.otp-illu {
-  display: flex;
-  justify-content: center;
-  margin: 0.2rem 0 0.8rem;
-}
-
-.otp-illu svg {
-  width: 120px;
-  max-width: 42%;
-}
-/* OTP step — RMA palette (navy + forest green), modal-style card */
+/* OTP modal-like card to match attached design */
 
 .otp-card {
   position: relative;
-  width: 100%;
-  max-width: 440px;
+  width: min(520px, 94vw);
   max-height: var(--auth-card-max, calc(100dvh - 1.5rem));
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-  padding: clamp(1.25rem, 3vh, 1.75rem) clamp(1.15rem, 4vw, 1.65rem) clamp(1rem, 2.5vh, 1.35rem);
-  border-radius: clamp(18px, 4vw, 26px);
+  padding: clamp(1rem, 2.1vh, 1.25rem) clamp(0.8rem, 2.1vw, 1rem) clamp(0.9rem, 2vh, 1.05rem);
+  border-radius: 16px;
   background: #fff;
-  border: 1px solid rgba(20, 40, 74, 0.08);
+  border: 1px solid #edf0ee;
   box-shadow:
-    0 12px 40px rgba(20, 40, 74, 0.1),
-    0 2px 0 rgba(255, 255, 255, 0.9) inset;
+    0 30px 68px rgba(16, 30, 27, 0.12),
+    0 8px 20px rgba(16, 30, 27, 0.08);
+  animation: otpCardIn 0.35s ease-out both;
 }
 
 .otp-close {
   position: absolute;
-  top: clamp(0.65rem, 2vh, 1rem);
-  right: clamp(0.65rem, 2vw, 1rem);
-  width: 36px;
-  height: 36px;
-  display: flex;
+  top: 0.8rem;
+  right: 0.8rem;
+  width: 38px;
+  height: 38px;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: none;
-  border-radius: 10px;
-  background: #f1f3f6;
-  color: #64748b;
+  border: 1.5px solid #dce2df;
+  border-radius: 999px;
+  background: #fff;
+  color: #6b7280;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
 }
 
 .otp-close:hover {
-  background: #e8ecf1;
-  color: #14284a;
+  background: #f8faf9;
+  color: #374151;
+  border-color: #cfd7d2;
 }
 
 .otp-illu {
   display: flex;
   justify-content: center;
-  margin: 0.25rem 0 0.85rem;
+  align-items: center;
+  margin: 0 0 0.45rem;
 }
 
 .otp-illu svg {
-  width: min(120px, 38vw);
+  width: min(108px, 28vw);
   height: auto;
 }
 
 .otp-title {
-  margin: 0 0 0.45rem;
-  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
-  font-size: clamp(1.15rem, 3vw + 0.5rem, 1.35rem);
-  font-weight: 700;
-  color: #14284a;
+  margin: 0;
   text-align: center;
-  letter-spacing: -0.02em;
+  font-size: clamp(1.3rem, 0.75vw + 1.05rem, 1.55rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: #061b2a;
 }
 
 .otp-sub {
-  margin: 0 0 1.1rem;
-  font-size: clamp(0.78rem, 1vw + 0.55rem, 0.88rem);
+  margin: 0.35rem 0 0.08rem;
+  text-align: center;
+  font-size: 0.8rem;
   line-height: 1.45;
-  color: #64748b;
-  text-align: center;
-  max-width: 36ch;
-  margin-left: auto;
-  margin-right: auto;
+  color: #6b7280;
 }
 
-.otp-section-label {
-  margin: 0 0 0.4rem;
-  font-size: clamp(0.72rem, 0.8vw + 0.5rem, 0.82rem);
-  font-weight: 600;
-  color: #14284a;
-  text-align: center;
-  letter-spacing: 0.02em;
+.otp-contact {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  color: #0f6657;
+  font-weight: 700;
+  font-size: 0.86rem;
 }
 
-.otp-timer {
-  margin: 0 0 1rem;
-  padding: 0.5rem 0.75rem;
-  border-radius: 10px;
-  background: #f0fdf4;
-  border: 1px solid rgba(45, 106, 79, 0.2);
-  font-size: clamp(0.8rem, 1vw + 0.55rem, 0.88rem);
-  font-weight: 600;
-  color: #166534;
-  text-align: center;
+.otp-contact-icon {
+  display: inline-flex;
+  width: 21px;
+  height: 21px;
+  color: #15976e;
 }
 
-.otp-timer--expired {
-  background: #fef2f2;
-  border-color: rgba(185, 28, 28, 0.25);
-  color: #b91c1c;
+.otp-contact-icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+.otp-note {
+  margin: 0.3rem 0 0.72rem;
+  text-align: center;
+  font-size: 0.84rem;
+  color: #4b5563;
+}
+
+.otp-alerts {
+  margin-bottom: 0.55rem;
 }
 
 .otp-inputs {
-  display: flex;
-  justify-content: center;
-  gap: clamp(0.35rem, 2vw, 0.55rem);
-  margin-bottom: 1rem;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: clamp(0.3rem, 0.8vw, 0.52rem);
 }
 
 .otp-digit {
-  width: clamp(40px, 11vw, 48px);
-  height: clamp(46px, 12vw, 54px);
-  border-radius: 12px;
-  border: 1px solid #dce3eb;
-  background: #f8fafc;
-  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
-  font-size: clamp(1.1rem, 3vw + 0.5rem, 1.35rem);
-  font-weight: 600;
-  color: #14284a;
+  width: 100%;
+  height: clamp(44px, 7vw, 56px);
+  border-radius: 9px;
+  border: 1.5px solid #d8dedb;
+  background: #fff;
   text-align: center;
+  font-size: clamp(1.05rem, 0.6vw + 0.9rem, 1.25rem);
+  font-weight: 700;
+  color: #111827;
   outline: none;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
 .otp-digit:focus {
-  border-color: #2d6a4f;
-  background: #fff;
-  box-shadow: 0 0 0 3px rgba(45, 106, 79, 0.18);
+  border-color: #15976e;
+  box-shadow: 0 0 0 3px rgba(21, 151, 110, 0.14);
+}
+
+.otp-digit[data-filled] {
+  border-color: #9bc7b5;
+  background: #f8fffb;
 }
 
 .otp-digit:disabled {
-  opacity: 0.65;
-}
-
-.otp-resend-wrap {
-  text-align: center;
-  margin-bottom: 1rem;
-}
-
-.otp-resend {
-  background: none;
-  border: none;
-  padding: 0;
-  font-family: inherit;
-  font-size: clamp(0.8rem, 1vw + 0.55rem, 0.88rem);
-  font-weight: 600;
-  color: #2d6a4f;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-
-.otp-resend:disabled {
-  color: #94a3b8;
-  text-decoration: none;
+  opacity: 0.64;
   cursor: not-allowed;
+}
+
+.otp-inputs--shake {
+  animation: otpShake 0.45s ease both;
+}
+
+.otp-security {
+  margin-top: 0.72rem;
+  min-height: 42px;
+  padding: 0.55rem 0.65rem;
+  border-radius: 10px;
+  border: 1px solid #dce7e2;
+  background: #f3f9f7;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  color: #3c4b47;
+  font-size: 0.79rem;
+}
+
+.otp-security strong {
+  color: #0f6657;
+}
+
+.otp-security-icon {
+  display: inline-flex;
+  width: 20px;
+  height: 20px;
+  color: #1f946e;
+  flex-shrink: 0;
+}
+
+.otp-security-icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+.otp-submit-wrap {
+  margin-top: 0.72rem;
 }
 
 .otp-submit {
   width: 100%;
-  min-height: clamp(46px, 11vh, 52px);
+  min-height: 46px;
   border: none;
-  border-radius: 999px;
-  background: #2d6a4f;
+  border-radius: 9px;
+  background: linear-gradient(135deg, #0f6657 0%, #0b5a4c 100%);
   color: #fff;
-  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
-  font-size: clamp(0.88rem, 1vw + 0.65rem, 0.95rem);
-  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 700;
   cursor: pointer;
-  transition: background 0.15s ease, transform 0.1s ease;
+  transition: filter 0.16s ease, transform 0.16s ease, opacity 0.16s ease;
 }
 
 .otp-submit:hover:not(:disabled) {
-  background: #246345;
-}
-
-.otp-submit:active:not(:disabled) {
-  transform: scale(0.99);
+  filter: brightness(1.04);
+  transform: translateY(-1px);
 }
 
 .otp-submit:disabled {
   opacity: 0.6;
   cursor: not-allowed;
-  transform: none;
 }
 
-@media (max-height: 560px) {
-  .otp-illu {
-    display: none;
+.otp-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  margin: 0.72rem 0 0.62rem;
+}
+
+.otp-divider::before,
+.otp-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: #e2e8e5;
+}
+
+.otp-divider span {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #6b7280;
+}
+
+.otp-resend-wrap {
+  margin: 0;
+}
+
+.otp-resend {
+  width: 100%;
+  min-height: 44px;
+  border-radius: 9px;
+  border: 1.5px solid #d8dfdc;
+  background: #fff;
+  color: #0f6657;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  font-family: inherit;
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+}
+
+.otp-resend span {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+}
+
+.otp-resend span svg {
+  width: 100%;
+  height: 100%;
+}
+
+.otp-resend:hover:not(:disabled) {
+  background: #f6fbf9;
+  border-color: #c8d7d1;
+}
+
+.otp-resend:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.otp-resend-hint {
+  margin: 0.52rem 0 0;
+  text-align: center;
+  color: #6b7280;
+  font-size: 0.8rem;
+}
+
+.otp-resend-hint strong {
+  color: #0f6657;
+}
+
+@keyframes otpCardIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes otpShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-6px); }
+  40% { transform: translateX(6px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(4px); }
+}
+
+@media (max-width: 900px) {
+  .otp-card {
+    width: min(500px, 95vw);
+    border-radius: 14px;
+    padding: 0.9rem 0.72rem 0.82rem;
+  }
+
+  .otp-close {
+    width: 34px;
+    height: 34px;
+    top: 0.62rem;
+    right: 0.62rem;
+  }
+
+  .otp-illu svg {
+    width: min(96px, 30vw);
+  }
+
+  .otp-title {
+    font-size: 1.2rem;
+  }
+
+  .otp-contact {
+    font-size: 0.82rem;
+  }
+
+  .otp-note {
+    font-size: 0.78rem;
+  }
+
+  .otp-inputs {
+    gap: 0.34rem;
+  }
+
+  .otp-digit {
+    height: clamp(40px, 11vw, 52px);
+    border-radius: 8px;
+  }
+
+  .otp-submit,
+  .otp-resend {
+    min-height: 42px;
+    font-size: 0.84rem;
+  }
+
+  .otp-security {
+    font-size: 0.75rem;
+    min-height: 40px;
+  }
+
+  .otp-resend-hint {
+    font-size: 0.74rem;
+  }
+}
+
+@media (max-width: 560px) {
+  .otp-card {
+    width: 100%;
+    padding: 1rem 0.75rem 0.85rem;
+    border-radius: 14px;
+  }
+
+  .otp-title {
+    font-size: 1.1rem;
   }
 
   .otp-sub {
-    margin-bottom: 0.75rem;
+    font-size: 0.74rem;
+  }
+
+  .otp-contact {
+    font-size: 0.76rem;
+  }
+
+  .otp-note {
+    font-size: 0.74rem;
+    margin-bottom: 0.85rem;
+  }
+
+  .otp-inputs {
+    gap: 0.28rem;
+  }
+
+  .otp-digit {
+    height: clamp(36px, 12.5vw, 46px);
+    border-radius: 7px;
+    font-size: 0.95rem;
+  }
+
+  .otp-divider {
+    margin: 0.8rem 0 0.7rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .otp-card,
+  .otp-inputs--shake {
+    animation: none !important;
+  }
+
+  .otp-close,
+  .otp-digit,
+  .otp-submit,
+  .otp-resend {
+    transition: none !important;
   }
 }

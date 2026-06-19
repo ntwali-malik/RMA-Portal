@@ -1,27 +1,21 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import AuthLayout from '../auth/AuthLayout';
-import { AUTH_LOGO_SRC } from '../auth/authLogo';
+import { AUTH_LOGO_HEIGHT, AUTH_LOGO_SRC, AUTH_LOGO_WIDTH } from '../auth/authLogo';
 import {
   getLoginChallenge,
+  getMustChangePassword,
   getStoredToken,
   isPendingOtp,
   setLoginChallenge,
   setPendingOtpRequired,
-  setStoredToken,
 } from '../auth/authStorage';
 import { getAuthErrorMessage } from '../auth/authErrors';
+import { applyAuthResponse } from '../auth/authSessionHelpers';
 import { extractLoginToken, loginResponseDebugHint } from '../auth/loginToken';
 import { login } from '../services/userService';
-import {
-  IconEnvelope,
-  IconEye,
-  IconEyeOff,
-  IconLock,
-  GoogleIcon,
-  FacebookIcon,
-  AppleIcon,
-} from '../auth/AuthIcons';
+import './loginPage.css';
+import { IconEnvelope, IconEye, IconEyeOff, IconLock } from '../auth/AuthIcons';
 
 export default function LoginPage() {
   const navigate = useNavigate();
@@ -32,6 +26,10 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const formPanelRef = useRef(null);
+  const brandBackgroundStyle = {
+    backgroundImage: `linear-gradient(160deg, rgba(8, 39, 35, 0.85) 0%, rgba(18, 74, 66, 0.76) 45%, rgba(37, 104, 89, 0.66) 100%), url(${process.env.PUBLIC_URL}/login.png)`,
+  };
 
   const readLoginToken = useCallback((body) => extractLoginToken(body), []);
 
@@ -42,9 +40,28 @@ export default function LoginPage() {
       return;
     }
     if (getStoredToken()) {
-      navigate('/dashboard', { replace: true });
+      navigate(getMustChangePassword() ? '/change-password' : '/dashboard', { replace: true });
     }
   }, [navigate]);
+
+  useEffect(() => {
+    if (formPanelRef.current) {
+      formPanelRef.current.scrollTop = 0;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!error) return undefined;
+
+    function onKeyDown(ev) {
+      if (ev.key === 'Escape') {
+        setError('');
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [error]);
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -57,18 +74,14 @@ export default function LoginPage() {
     setSubmitting(true);
     try {
       const data = await login({ email: trimmedEmail, password });
-      // Spring OTP step 1: challengeId + expiresInSeconds (no JWT yet)
       if (data && typeof data.challengeId === 'string' && data.challengeId) {
         setLoginChallenge(data.challengeId, data.expiresInSeconds);
         setPendingOtpRequired();
-        const emailHint =
-          data.user?.email &&
-          `Check your inbox at ${data.user.email} and your registered phone number.`;
         navigate('/verify-otp', {
           replace: true,
           state: {
-            maskedContact: emailHint || undefined,
-            serverMessage: data.message,
+            maskedContact: trimmedEmail ? `Signed in as ${trimmedEmail}.` : undefined,
+            serverMessage: typeof data.message === 'string' ? data.message : undefined,
           },
         });
         return;
@@ -82,8 +95,8 @@ export default function LoginPage() {
         );
         return;
       }
-      setStoredToken(token);
-      navigate('/dashboard', { replace: true });
+      const { mustChangePassword } = applyAuthResponse(data);
+      navigate(mustChangePassword ? '/change-password' : '/dashboard', { replace: true });
     } catch (err) {
       setError(getAuthErrorMessage(err));
     } finally {
@@ -93,117 +106,162 @@ export default function LoginPage() {
 
   return (
     <AuthLayout>
-      <div className="auth-card">
-        <div className="auth-card-logo-wrap">
+      <div className="login-split">
+        <aside className="login-brand-panel" style={brandBackgroundStyle}>
+          <div className="login-brand-overlay" aria-hidden="true" />
           <img
             src={AUTH_LOGO_SRC}
             alt="Rwanda Mining Association"
-            className="auth-card-logo"
-            width={200}
-            height={80}
+            className="login-logo"
+            width={AUTH_LOGO_WIDTH}
+            height={AUTH_LOGO_HEIGHT}
             decoding="async"
           />
-        </div>
-        <h1 className="auth-card-title">Sign in with email</h1>
-        <p className="auth-card-sub">
-          Make a new doc to bring your words, data, and teams together. For free.
-        </p>
-
-        {signupNotice ? (
-          <div className="auth-form-success" role="status">
-            {signupNotice}
+          <div className="login-brand-content">
+            <p className="login-brand-kicker">Rwanda Mining Association</p>
+            <h1>Drive mining operations with confidence</h1>
+            <p>
+              Access members, transactions, financial activity, and reports in one secure
+              professional workspace.
+            </p>
+            <ul className="login-brand-points">
+              <li>Secure account access</li>
+              <li>Accurate operational records</li>
+              <li>Real-time reporting workflow</li>
+            </ul>
           </div>
-        ) : null}
+        </aside>
 
-        {error ? (
-          <div className="auth-form-error" role="alert">
-            {error}
+        <section className="login-form-panel" ref={formPanelRef}>
+          <div className="login-card">
+            <header className="login-intro">
+              <h2>Welcome back</h2>
+              <p>Sign in to continue to your dashboard</p>
+            </header>
+
+            {signupNotice ? (
+              <div className="login-alert login-alert--success" role="status">
+                {signupNotice}
+              </div>
+            ) : null}
+
+            <form onSubmit={handleSubmit} noValidate className="login-form">
+              <div className="login-field">
+                <label htmlFor="login-email">Email address</label>
+                <div className="login-input">
+                  <span className="login-input-icon" aria-hidden="true">
+                    <IconEnvelope />
+                  </span>
+                  <input
+                    id="login-email"
+                    name="email"
+                    type="email"
+                    autoComplete="email"
+                    placeholder="you@example.com"
+                    value={email}
+                    onChange={(ev) => setEmail(ev.target.value)}
+                    disabled={submitting}
+                  />
+                </div>
+              </div>
+
+              <div className="login-field">
+                <label htmlFor="login-password">Password</label>
+                <div className="login-input">
+                  <span className="login-input-icon" aria-hidden="true">
+                    <IconLock />
+                  </span>
+                  <input
+                    id="login-password"
+                    name="password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    placeholder="Enter your password"
+                    value={password}
+                    onChange={(ev) => setPassword(ev.target.value)}
+                    disabled={submitting}
+                  />
+                  <button
+                    type="button"
+                    className="login-toggle-password"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    disabled={submitting}
+                  >
+                    {showPassword ? <IconEyeOff /> : <IconEye />}
+                  </button>
+                </div>
+              </div>
+
+              <div className="login-options">
+                <label className="login-remember">
+                  <input type="checkbox" name="remember" />
+                  <span className="login-remember-box" aria-hidden="true" />
+                  <span>Remember me</span>
+                </label>
+                <a className="login-forgot" href="#forgot">
+                  Forgot password?
+                </a>
+              </div>
+
+              <button type="submit" className="login-submit" disabled={submitting}>
+                {submitting ? (
+                  <>
+                    <span className="login-spinner" aria-hidden="true" />
+                    Signing in...
+                  </>
+                ) : (
+                  <>
+                    <span className="login-submit-arrow" aria-hidden="true">
+                      <svg viewBox="0 0 24 24">
+                        <path d="M4 12h14m-5-5 5 5-5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                      </svg>
+                    </span>
+                    Sign in
+                  </>
+                )}
+              </button>
+            </form>
+
+            <p className="login-footer">
+              Don&apos;t have an account? <Link to="/signup">Create account</Link>
+            </p>
           </div>
-        ) : null}
+        </section>
+      </div>
 
-        <form onSubmit={handleSubmit} noValidate>
-          <div className="auth-field">
-            <label htmlFor="login-email" className="visually-hidden">
-              Email
-            </label>
-            <div className="auth-input-row">
-              <span className="auth-input-icon">
-                <IconEnvelope />
-              </span>
-              <input
-                id="login-email"
-                name="email"
-                type="email"
-                autoComplete="email"
-                placeholder="Email"
-                value={email}
-                onChange={(ev) => setEmail(ev.target.value)}
-                disabled={submitting}
-              />
+      {error ? (
+        <div className="login-error-modal-backdrop" role="presentation" onClick={() => setError('')}>
+          <div
+            className="login-error-modal"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="login-error-title"
+            aria-describedby="login-error-message"
+            onClick={(ev) => ev.stopPropagation()}
+          >
+            <div className="login-error-modal-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <path
+                  d="M12 9v4m0 4h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.72 3h16.92a2 2 0 0 0 1.72-3L13.71 3.86a2 2 0 0 0-3.42 0Z"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
             </div>
-          </div>
-
-          <div className="auth-field">
-            <label htmlFor="login-password" className="visually-hidden">
-              Password
-            </label>
-            <div className="auth-input-row">
-              <span className="auth-input-icon">
-                <IconLock />
-              </span>
-              <input
-                id="login-password"
-                name="password"
-                type={showPassword ? 'text' : 'password'}
-                autoComplete="current-password"
-                placeholder="Password"
-                value={password}
-                onChange={(ev) => setPassword(ev.target.value)}
-                disabled={submitting}
-              />
-              <button
-                type="button"
-                className="auth-toggle-password"
-                onClick={() => setShowPassword((v) => !v)}
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
-                disabled={submitting}
-              >
-                {showPassword ? <IconEyeOff /> : <IconEye />}
+            <h3 id="login-error-title">Unable to sign in</h3>
+            <p id="login-error-message">{error}</p>
+            <div className="login-error-modal-actions">
+              <button type="button" className="login-error-modal-btn" onClick={() => setError('')}>
+                OK
               </button>
             </div>
           </div>
-
-          <div className="auth-row-link">
-            <a className="auth-link-muted" href="#forgot">
-              Forgot password?
-            </a>
-          </div>
-
-          <button type="submit" className="auth-primary" disabled={submitting}>
-            {submitting ? 'Signing in…' : 'Get Started'}
-          </button>
-        </form>
-
-        <div className="auth-divider" role="separator">
-          <span>Or sign in with</span>
         </div>
-
-        <div className="auth-social-row">
-          <button type="button" className="auth-social-btn" aria-label="Continue with Google">
-            <GoogleIcon />
-          </button>
-          <button type="button" className="auth-social-btn" aria-label="Continue with Facebook">
-            <FacebookIcon />
-          </button>
-          <button type="button" className="auth-social-btn" aria-label="Continue with Apple">
-            <AppleIcon />
-          </button>
-        </div>
-
-        <p className="auth-footer-text">
-          Don&apos;t have an account? <Link to="/signup">Sign up</Link>
-        </p>
-      </div>
+      ) : null}
     </AuthLayout>
   );
 }

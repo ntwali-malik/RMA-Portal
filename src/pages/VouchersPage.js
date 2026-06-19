@@ -8,7 +8,8 @@ import {
   updateVoucher,
 } from '../services/voucherService';
 import { ApiError } from '../services/userService';
-import { getCurrentRole } from '../auth/authSession';
+import { canAccessVouchers } from '../auth/authSession';
+import { formatRwf } from '../utils/currencyFormat';
 import './membersPage.css';
 
 const SIG_ROLES = ['COMPTOIR_REP', 'VERIFIER', 'MINE_MEMBER'];
@@ -88,13 +89,6 @@ function normalizeError(error) {
   return 'Unexpected error. Please try again.';
 }
 
-function formatMoney(n) {
-  if (n == null || n === '') return '—';
-  const num = Number(n);
-  if (Number.isNaN(num)) return String(n);
-  return num.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
-}
-
 function formatGps(lat, lng) {
   if (lat == null || lng == null) return '—';
   return `${Number(lat).toFixed(5)}, ${Number(lng).toFixed(5)}`;
@@ -110,10 +104,10 @@ function apiLineDisplayTotal(item) {
   const q = Number(item?.quantityKg);
   const u = Number(item?.unitPrice);
   if (Number.isFinite(q) && Number.isFinite(u) && q > 0 && u > 0) {
-    return formatMoney(Math.round(q * u * 10000) / 10000);
+    return formatRwf(Math.round(q * u * 10000) / 10000);
   }
-  if (item?.lineTotal != null) return formatMoney(item.lineTotal);
-  if (item?.amount != null) return formatMoney(item.amount);
+  if (item?.lineTotal != null) return formatRwf(item.lineTotal);
+  if (item?.amount != null) return formatRwf(item.amount);
   return '—';
 }
 
@@ -199,7 +193,7 @@ function hydrateItemsFromApi(items) {
 }
 
 export default function VouchersPage({ embedded = false }) {
-  const isAdmin = getCurrentRole() === 'ADMIN';
+  const canManageVouchers = canAccessVouchers();
   const [rows, setRows] = useState([]);
   const [members, setMembers] = useState([]);
   const [fieldAgents, setFieldAgents] = useState([]);
@@ -352,11 +346,11 @@ export default function VouchersPage({ embedded = false }) {
   }
 
   const statusOptions = useMemo(() => {
-    if (isAdmin) {
+    if (canManageVouchers) {
       return ['DRAFT', 'SUBMITTED', 'APPROVED'];
     }
     return ['DRAFT', 'SUBMITTED'];
-  }, [isAdmin]);
+  }, [canManageVouchers]);
 
   function validateFormForSubmit() {
     const memberId = Number(form.memberId);
@@ -441,7 +435,7 @@ export default function VouchersPage({ embedded = false }) {
           payload.gpsLat = gps.lat;
           payload.gpsLng = gps.lng;
         }
-        if (isAdmin && form.fieldAgentUserId) {
+        if (canManageVouchers && form.fieldAgentUserId) {
           const aid = Number(form.fieldAgentUserId);
           if (Number.isFinite(aid)) {
             payload.fieldAgentUserId = aid;
@@ -547,7 +541,7 @@ export default function VouchersPage({ embedded = false }) {
                           <td data-label="Member">{v.memberCompanyName}</td>
                           <td data-label="Lines">{(v.items || []).length}</td>
                           <td data-label="Date">{v.recordingDate}</td>
-                          <td data-label="Total">{formatMoney(v.totalAmount)}</td>
+                          <td data-label="Total">{formatRwf(v.totalAmount)}</td>
                           <td data-label="Status">
                             <span className={`status-chip status-${String(v.status || '').toLowerCase()}`}>
                               {v.status}
@@ -613,7 +607,7 @@ export default function VouchersPage({ embedded = false }) {
                 </label>
               ) : null}
 
-              {isAdmin && !editing ? (
+              {canManageVouchers && !editing ? (
                 <label style={{ gridColumn: '1 / -1' }}>
                   Field agent (optional)
                   <select name="fieldAgentUserId" value={form.fieldAgentUserId} onChange={onFieldChange}>
@@ -646,7 +640,7 @@ export default function VouchersPage({ embedded = false }) {
                 <div className="voucher-lines-head">
                   <strong>Line items</strong>
                   <span className="voucher-total-pill">
-                    Total (computed): {computedTotal != null ? formatMoney(computedTotal) : '—'}
+                    Total (computed): {computedTotal != null ? formatRwf(computedTotal) : '—'}
                   </span>
                   <button type="button" className="btn-outline btn-sm" onClick={addLine}>
                     Add line
@@ -670,7 +664,7 @@ export default function VouchersPage({ embedded = false }) {
                         <option value="">Select mineral</option>
                         {minerals.map((m) => (
                           <option key={m.id} value={String(m.id)}>
-                            {m.name} ({m.unit}) — {formatMoney(m.price)}
+                            {m.name} ({m.unit}) — {formatRwf(m.price)}
                           </option>
                         ))}
                       </select>
@@ -694,7 +688,7 @@ export default function VouchersPage({ embedded = false }) {
                         onChange={(e) => setLineField(index, 'unitPrice', e.target.value)}
                         aria-label={`Unit price line ${index + 1}`}
                       />
-                      <span className="voucher-line-total">{formatMoney(lineTotal(line))}</span>
+                      <span className="voucher-line-total">{formatRwf(lineTotal(line))}</span>
                       <button
                         type="button"
                         className="btn-outline btn-sm"
@@ -829,7 +823,7 @@ export default function VouchersPage({ embedded = false }) {
                       <dt>Recording date</dt>
                       <dd>{viewData.recordingDate ?? '—'}</dd>
                       <dt>Total amount</dt>
-                      <dd>{formatMoney(viewData.totalAmount)}</dd>
+                      <dd>{formatRwf(viewData.totalAmount)}</dd>
                       <dt>Field agent</dt>
                       <dd>{viewData.fieldAgentEmail ?? '—'}</dd>
                       <dt>GPS</dt>
@@ -865,7 +859,7 @@ export default function VouchersPage({ embedded = false }) {
                               <tr key={line.id ?? idx}>
                                 <td>{line.mineralName || line.mineralId || '—'}</td>
                                 <td className="num">{line.quantityKg != null ? String(line.quantityKg) : '—'}</td>
-                                <td className="num">{formatMoney(line.unitPrice)}</td>
+                                <td className="num">{formatRwf(line.unitPrice)}</td>
                                 <td className="num">{apiLineDisplayTotal(line)}</td>
                               </tr>
                             ))

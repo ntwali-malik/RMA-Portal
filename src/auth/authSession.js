@@ -1,4 +1,6 @@
-import { getStoredToken } from './authStorage';
+import { getStoredToken, getStoredUserRole, setStoredUserRole } from './authStorage';
+import { canOperationManagerMutateMember } from '../utils/memberRoles';
+import { staffFunctionFromApi } from '../utils/staffFunctions';
 
 function decodeBase64Url(input) {
   try {
@@ -29,25 +31,306 @@ export function parseJwtPayload(token) {
   }
 }
 
-export function getCurrentRole() {
-  const payload = parseJwtPayload(getStoredToken());
-  const role = payload?.role;
-  return typeof role === 'string' ? role.toUpperCase() : null;
+export function normalizeRole(role) {
+  if (role == null) {
+    return null;
+  }
+  const raw = String(role).trim().toUpperCase();
+  if (!raw) {
+    return null;
+  }
+  return raw.startsWith('ROLE_') ? raw.slice(5) : raw;
 }
 
-export function hasRole(...roles) {
-  const currentRole = getCurrentRole();
+function roleFromJwtPayload(payload) {
+  if (!payload || typeof payload !== 'object') {
+    return null;
+  }
+  const direct = normalizeRole(payload.role);
+  if (direct) {
+    return direct;
+  }
+  const authorities = payload.authorities || payload.roles;
+  if (Array.isArray(authorities)) {
+    for (const entry of authorities) {
+      const parsed = normalizeRole(entry);
+      if (parsed) {
+        return parsed;
+      }
+    }
+  }
+  return null;
+}
+
+/** Prefer cached profile role, then JWT claims. */
+export function getCurrentRole() {
+  const cached = normalizeRole(getStoredUserRole());
+  if (cached) {
+    return cached;
+  }
+  return roleFromJwtPayload(parseJwtPayload(getStoredToken()));
+}
+
+/** Keep cached role aligned with the authenticated profile. */
+export function syncRoleFromUser(user) {
+  const next = normalizeRole(user?.role);
+  if (next) {
+    setStoredUserRole(next);
+    return next;
+  }
+  return getCurrentRole();
+}
+
+export function hasRoleFor(role, ...roles) {
+  const currentRole = normalizeRole(role);
   if (!currentRole) {
     return false;
   }
-  return roles.some((role) => String(role || '').toUpperCase() === currentRole);
+  // ADMIN is super-user on the frontend.
+  if (currentRole === 'ADMIN') {
+    return true;
+  }
+  return roles.some((allowed) => String(allowed || '').toUpperCase() === currentRole);
+}
+
+/** True when the portal role is ADMIN (full access to finance and operations tools). */
+export function isAdminRole(role) {
+  return normalizeRole(role) === 'ADMIN';
+}
+
+export function hasRole(...roles) {
+  return hasRoleFor(getCurrentRole(), ...roles);
+}
+
+/** Full member catalog management (create and all edits). */
+export function canManageMembersFor(role) {
+  return hasRoleFor(role, 'ADMIN');
+}
+
+/** Register new members (Admin: any type; Operation Manager: mining companies only). */
+export function canCreateMembersFor(role) {
+  return hasRoleFor(role, 'ADMIN', 'OPMGR');
 }
 
 export function canManageMembers() {
-  return hasRole('ADMIN');
+  return canManageMembersFor(getCurrentRole());
+}
+
+export function canCreateMembers() {
+  return canCreateMembersFor(getCurrentRole());
+}
+
+/** View members and minerals catalog pages. */
+export function canViewMembersFor(role) {
+  return hasRoleFor(role, 'ADMIN', 'OPMGR');
+}
+
+export function canViewMembers() {
+  return canViewMembersFor(getCurrentRole());
+}
+
+/** @param {string | null | undefined} role @param {{ roles?: string[], memberType?: string } | null | undefined} member */
+export function canMutateMemberFor(role, member) {
+  if (hasRoleFor(role, 'ADMIN')) {
+    return true;
+  }
+  if (hasRoleFor(role, 'OPMGR') && canOperationManagerMutateMember(member)) {
+    return true;
+  }
+  return false;
+}
+
+export function canMutateMember(member) {
+  return canMutateMemberFor(getCurrentRole(), member);
+}
+
+/** Portal user accounts (same access as members catalog). */
+export function canManageUsersFor(role) {
+  return hasRoleFor(role, 'ADMIN');
+}
+
+export function canManageUsers() {
+  return canManageUsersFor(getCurrentRole());
+}
+
+/** View RMA contribution history (read-only roles included). */
+export function canViewMineralTransactionsFor(role, user) {
+  if (hasRoleFor(role, 'ADMIN', 'FINANCE', 'MTRADER', 'EXSEC', 'OPMGR')) return true;
+  return isRecoveryOfficerStaffUser(user);
+}
+
+export function canViewMineralTransactions() {
+  return canViewMineralTransactionsFor(getCurrentRole(), null);
+}
+
+/** Record and edit mineral contributions (buyer batches, seller lines). */
+export function canManageMineralTransactionsFor(role) {
+  return hasRoleFor(role, 'ADMIN', 'MTRADER', 'OPMGR');
+}
+
+export function canManageMineralTransactions() {
+  return canManageMineralTransactionsFor(getCurrentRole());
 }
 
 /** Vouchers API is ADMIN-only (same access level as members and minerals). */
+export function canAccessVouchersFor(role) {
+  return hasRoleFor(role, 'ADMIN', 'OPMGR');
+}
+
 export function canAccessVouchers() {
-  return hasRole('ADMIN');
+  return canAccessVouchersFor(getCurrentRole());
+}
+
+export function canManageExpensesFor(role) {
+  return hasRoleFor(role, 'ADMIN', 'FINANCE', 'EXSEC', 'CHAIRMAN', 'STAFF', 'OPMGR');
+}
+
+/** Expense list and dashboard metrics scoped to the logged-in submitter only. */
+export function viewsOwnExpensesOnlyFor(role) {
+  return hasRoleFor(role, 'STAFF', 'OPMGR');
+}
+
+export function canManageExpenses() {
+  return canManageExpensesFor(getCurrentRole());
+}
+
+/** Payroll roster and salary line-item employees (Finance + Admin). */
+export function canManageEmployeesFor(role) {
+  return hasRoleFor(role, 'ADMIN', 'FINANCE');
+}
+
+export function canManageEmployees() {
+  return canManageEmployeesFor(getCurrentRole());
+}
+
+/** Petty cash wallet, top-ups, and disbursement recording. */
+export function canManagePettyCashFor(role) {
+  return hasRoleFor(role, 'ADMIN', 'FINANCE');
+}
+
+export function canManagePettyCash() {
+  return canManagePettyCashFor(getCurrentRole());
+}
+
+/** Monthly trader invoices (matches backend InvoiceController). */
+export function canManageInvoicesFor(role) {
+  return hasRoleFor(role, 'ADMIN', 'FINANCE');
+}
+
+export function canManageInvoices() {
+  return canManageInvoicesFor(getCurrentRole());
+}
+
+/** Mineral trader portal: view own issued invoices and submit payments. */
+export function canViewOwnInvoicesFor(role) {
+  // Trader-only — do not use hasRoleFor (ADMIN bypass would show UI the /my API rejects).
+  return normalizeRole(role) === 'MTRADER';
+}
+
+export function canViewOwnInvoices() {
+  return canViewOwnInvoicesFor(getCurrentRole());
+}
+
+/** Operational and financial reporting views. */
+export function canAccessReportsFor(role) {
+  return hasRoleFor(role, 'ADMIN', 'FINANCE', 'EXSEC', 'STAFF', 'MTRADER', 'OPMGR');
+}
+
+/** Read invoice data inside Reports (no invoice management UI). */
+export function canViewReportInvoicesFor(role) {
+  return hasRoleFor(role, 'ADMIN', 'FINANCE', 'EXSEC');
+}
+
+/** Load members/minerals catalog into the shared overview for report tabs. */
+export function canLoadReportCatalogFor(role) {
+  return hasRoleFor(role, 'ADMIN', 'OPMGR', 'EXSEC');
+}
+
+export function canAccessReports() {
+  return canAccessReportsFor(getCurrentRole());
+}
+
+/** Logged-in portal user is a mineral trader (MTRADER role). */
+export function isMineralTraderUser() {
+  return getCurrentRole() === 'MTRADER';
+}
+
+/** RMA field staff with geologist function. */
+export function isGeologistStaffUser(user) {
+  if (!user) return false;
+  if (normalizeRole(user.role) !== 'STAFF') return false;
+  return staffFunctionFromApi(user.staffFunction) === 'GEOLOGIST';
+}
+
+/** RMA field staff with environmentalist function. */
+export function isEnvironmentalistStaffUser(user) {
+  if (!user) return false;
+  if (normalizeRole(user.role) !== 'STAFF') return false;
+  return staffFunctionFromApi(user.staffFunction) === 'ENVIRONMENTALIST';
+}
+
+/** RMA field staff with environmental coordinator function. */
+export function isEnvironmentalCoordinatorStaffUser(user) {
+  if (!user) return false;
+  if (normalizeRole(user.role) !== 'STAFF') return false;
+  return staffFunctionFromApi(user.staffFunction) === 'ENVIRONMENTAL_COORDINATOR';
+}
+
+/** RMA field staff with mine engineer function. */
+export function isMineEngineerStaffUser(user) {
+  if (!user) return false;
+  if (normalizeRole(user.role) !== 'STAFF') return false;
+  return staffFunctionFromApi(user.staffFunction) === 'MINE_ENGINEER';
+}
+
+/** RMA field staff with recovery officer function. */
+export function isRecoveryOfficerStaffUser(user) {
+  if (!user) return false;
+  if (normalizeRole(user.role) !== 'STAFF') return false;
+  return staffFunctionFromApi(user.staffFunction) === 'RECOVERY_OFFICER';
+}
+
+/** Record and review geology field visits. */
+export function canAccessFieldVisitsFor(role, user) {
+  if (isAdminRole(role) || role === 'OPMGR') return true;
+  return isGeologistStaffUser(user);
+}
+
+/** Record and review environmental inspections. */
+export function canAccessEnvironmentalInspectionsFor(role, user) {
+  if (isAdminRole(role) || role === 'OPMGR') return true;
+  return isEnvironmentalistStaffUser(user) || isEnvironmentalCoordinatorStaffUser(user);
+}
+
+/** Record and review mining operational incidents. */
+export function canAccessMiningIncidentsFor(role, user) {
+  if (isAdminRole(role) || role === 'OPMGR') return true;
+  return isMineEngineerStaffUser(user);
+}
+
+/** Field visit register in Reports (all staff visits). */
+export function canViewFieldVisitReportsFor(role) {
+  return hasRoleFor(role, 'ADMIN', 'OPMGR', 'EXSEC');
+}
+
+/** Environmental inspection register in Reports (all staff inspections). */
+export function canViewEnvironmentalInspectionReportsFor(role, user) {
+  if (hasRoleFor(role, 'ADMIN', 'OPMGR', 'EXSEC')) return true;
+  return isEnvironmentalCoordinatorStaffUser(user);
+}
+
+/** Mining incident register in Reports (all staff incidents). */
+export function canViewMiningIncidentReportsFor(role) {
+  return hasRoleFor(role, 'ADMIN', 'OPMGR', 'EXSEC');
+}
+
+/** Record and review contribution recovery cases. */
+export function canAccessRecoveryCasesFor(role, user) {
+  if (isAdminRole(role) || role === 'OPMGR' || role === 'FINANCE') return true;
+  return isRecoveryOfficerStaffUser(user);
+}
+
+/** Recovery case register in Reports (all staff cases). */
+export function canViewRecoveryCaseReportsFor(role) {
+  return hasRoleFor(role, 'ADMIN', 'OPMGR', 'EXSEC', 'FINANCE');
 }

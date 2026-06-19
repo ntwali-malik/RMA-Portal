@@ -1,37 +1,30 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import AuthLayout from '../auth/AuthLayout';
-import { AUTH_LOGO_SRC } from '../auth/authLogo';
+import AuthSplitShell from '../auth/AuthSplitShell';
 import { getLoginChallenge, getStoredToken, isPendingOtp } from '../auth/authStorage';
 import { getAuthErrorMessage } from '../auth/authErrors';
 import { signUp } from '../services/userService';
+import './signupPage.css';
 import {
   IconEnvelope,
   IconEye,
   IconEyeOff,
   IconLock,
   IconPhone,
+  IconSignupCard,
   IconUser,
-  GoogleIcon,
-  FacebookIcon,
-  AppleIcon,
 } from '../auth/AuthIcons';
 
-/**
- * Maps UI "full name" to {@code User} first/last name (entity requires both).
- */
 function splitFullName(full) {
   const t = full.trim();
-  if (!t) {
-    return { firstName: undefined, lastName: undefined };
-  }
+  if (!t) return { firstName: undefined, lastName: undefined };
   const i = t.indexOf(' ');
-  if (i === -1) {
-    return { firstName: t, lastName: '.' };
-  }
-  const firstName = t.slice(0, i).trim();
-  const lastName = t.slice(i + 1).trim() || '.';
-  return { firstName, lastName };
+  if (i === -1) return { firstName: t, lastName: '.' };
+  return {
+    firstName: t.slice(0, i).trim(),
+    lastName: t.slice(i + 1).trim() || '.',
+  };
 }
 
 export default function SignupPage() {
@@ -81,19 +74,18 @@ export default function SignupPage() {
     const { firstName, lastName } = splitFullName(fullName);
     setSubmitting(true);
     try {
-      /** @type {Record<string, string>} */
-      const payload = {
+      await signUp({
         firstName: firstName || 'User',
         lastName: lastName || '.',
         email: trimmedEmail,
         phone: trimmedPhone,
         password,
-      };
-      await signUp(payload);
+      });
       navigate('/login', {
         replace: false,
         state: {
-          signupNotice: 'Account created. Sign in with your email and password (you will verify with email + SMS codes).',
+          signupNotice:
+            'Account created. Sign in with your email and password (you will verify with email + SMS codes).',
         },
       });
     } catch (err) {
@@ -105,43 +97,26 @@ export default function SignupPage() {
 
   return (
     <AuthLayout>
-      <div className="auth-card auth-card--signup">
-        <div className="auth-card-logo-wrap">
-          <img
-            src={AUTH_LOGO_SRC}
-            alt="Rwanda Mining Association"
-            className="auth-card-logo"
-            width={200}
-            height={80}
-            decoding="async"
-          />
-        </div>
-        <h1 className="auth-card-title">Sign up with email</h1>
-        <p className="auth-card-sub">
-          Create your workspace in minutes. Invite your team when you&apos;re ready.
-        </p>
-
+      <AuthSplitShell mode="signup" title="Sign up" icon={<IconSignupCard />}>
         {error ? (
           <div className="auth-form-error" role="alert">
             {error}
           </div>
         ) : null}
 
-        <form onSubmit={handleSubmit} noValidate>
-          <div className="auth-field">
-            <label htmlFor="signup-name" className="visually-hidden">
+        <form onSubmit={handleSubmit} noValidate className="auth-split-form-body">
+          <div className="auth-form-field">
+            <label htmlFor="signup-name">
+              <IconUser />
               Full name
             </label>
-            <div className="auth-input-row">
-              <span className="auth-input-icon">
-                <IconUser />
-              </span>
+            <div className="auth-form-input">
               <input
                 id="signup-name"
                 name="name"
                 type="text"
                 autoComplete="name"
-                placeholder="Full name"
+                placeholder="First and last name"
                 value={fullName}
                 onChange={(ev) => setFullName(ev.target.value)}
                 disabled={submitting}
@@ -149,20 +124,18 @@ export default function SignupPage() {
             </div>
           </div>
 
-          <div className="auth-field">
-            <label htmlFor="signup-email" className="visually-hidden">
+          <div className="auth-form-field">
+            <label htmlFor="signup-email">
+              <IconEnvelope />
               Email
             </label>
-            <div className="auth-input-row">
-              <span className="auth-input-icon">
-                <IconEnvelope />
-              </span>
+            <div className="auth-form-input">
               <input
                 id="signup-email"
                 name="email"
                 type="email"
                 autoComplete="email"
-                placeholder="Email"
+                placeholder="you@example.com"
                 value={email}
                 onChange={(ev) => setEmail(ev.target.value)}
                 disabled={submitting}
@@ -171,20 +144,18 @@ export default function SignupPage() {
             </div>
           </div>
 
-          <div className="auth-field">
-            <label htmlFor="signup-phone" className="visually-hidden">
+          <div className="auth-form-field">
+            <label htmlFor="signup-phone">
+              <IconPhone />
               Phone
             </label>
-            <div className="auth-input-row">
-              <span className="auth-input-icon">
-                <IconPhone />
-              </span>
+            <div className="auth-form-input">
               <input
                 id="signup-phone"
                 name="phone"
                 type="tel"
                 autoComplete="tel"
-                placeholder="Phone (e.g. +250782008357)"
+                placeholder="+250782000000"
                 value={phone}
                 onChange={(ev) => setPhone(ev.target.value)}
                 disabled={submitting}
@@ -193,20 +164,18 @@ export default function SignupPage() {
             </div>
           </div>
 
-          <div className="auth-field">
-            <label htmlFor="signup-password" className="visually-hidden">
+          <div className="auth-form-field">
+            <label htmlFor="signup-password">
+              <IconLock />
               Password
             </label>
-            <div className="auth-input-row">
-              <span className="auth-input-icon">
-                <IconLock />
-              </span>
+            <div className="auth-form-input">
               <input
                 id="signup-password"
                 name="password"
                 type={showPassword ? 'text' : 'password'}
                 autoComplete="new-password"
-                placeholder="Password"
+                placeholder="Create a password"
                 value={password}
                 onChange={(ev) => setPassword(ev.target.value)}
                 disabled={submitting}
@@ -224,20 +193,18 @@ export default function SignupPage() {
             </div>
           </div>
 
-          <div className="auth-field">
-            <label htmlFor="signup-confirm" className="visually-hidden">
+          <div className="auth-form-field">
+            <label htmlFor="signup-confirm">
+              <IconLock />
               Confirm password
             </label>
-            <div className="auth-input-row">
-              <span className="auth-input-icon">
-                <IconLock />
-              </span>
+            <div className="auth-form-input">
               <input
                 id="signup-confirm"
                 name="confirmPassword"
                 type={showConfirm ? 'text' : 'password'}
                 autoComplete="new-password"
-                placeholder="Confirm password"
+                placeholder="Repeat your password"
                 value={confirmPassword}
                 onChange={(ev) => setConfirmPassword(ev.target.value)}
                 disabled={submitting}
@@ -255,31 +222,25 @@ export default function SignupPage() {
             </div>
           </div>
 
-          <button type="submit" className="auth-primary" disabled={submitting}>
-            {submitting ? 'Creating account…' : 'Create account'}
+          <button type="submit" className="auth-form-submit" disabled={submitting}>
+            {submitting ? 'Creating account…' : 'Sign up'}
+          </button>
+
+          <div className="auth-form-divider" aria-hidden="true">
+            <span>OR</span>
+          </div>
+
+          <button type="button" className="auth-form-google" disabled={submitting}>
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+              <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
+              <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
+              <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/>
+              <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
+            </svg>
+            Google
           </button>
         </form>
-
-        <div className="auth-divider" role="separator">
-          <span>Or sign up with</span>
-        </div>
-
-        <div className="auth-social-row">
-          <button type="button" className="auth-social-btn" aria-label="Continue with Google">
-            <GoogleIcon />
-          </button>
-          <button type="button" className="auth-social-btn" aria-label="Continue with Facebook">
-            <FacebookIcon />
-          </button>
-          <button type="button" className="auth-social-btn" aria-label="Continue with Apple">
-            <AppleIcon />
-          </button>
-        </div>
-
-        <p className="auth-footer-text">
-          Already have an account? <Link to="/login">Sign in</Link>
-        </p>
-      </div>
+      </AuthSplitShell>
     </AuthLayout>
   );
 }

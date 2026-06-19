@@ -1,0 +1,59 @@
+/* RMA global design tokens — dashboard teal + warm neutrals */
+
+:root {
+  /* Brand */
+  --rma-primary: #2d7d6f;
+  --rma-primary-hover: #256859;
+  --rma-primary-rgb: 45, 125, 111;
+  --rma-primary-soft: #eef6f4;
+  --rma-primary-border: #d4e8e4;
+
+  /* Surfaces & text */
+  --rma-bg: #f8f7f4;
+  --rma-surface: #ffffff;
+  --rma-border: #e8e6e1;
+  --rma-border-strong: #d9d5ce;
+  --rma-text: #1c2333;
+  --rma-text-heading: #1c2333;
+  --rma-muted: #686f7b;
+  --rma-muted-light: #8a9099;
+
+  /* Semantic */
+  --rma-success: #2d7d6f;
+  --rma-success-bg: #ecfdf3;
+  --rma-success-border: #bbf7d0;
+  --rma-warning: #b27a2a;
+  --rma-warning-bg: #fffbeb;
+  --rma-warning-border: #fde68a;
+  --rma-danger: #b44f4f;
+  --rma-danger-bg: #fff1f2;
+  --rma-danger-border: #fecaca;
+  --rma-info: #256859;
+  --rma-info-bg: #eef6f4;
+
+  /* Layout */
+  --rma-radius: 12px;
+  --rma-radius-lg: 16px;
+  --rma-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+  --rma-shadow-md: 0 4px 16px rgba(28, 35, 51, 0.06);
+
+  /* Shared controls (buttons, inputs) */
+  --rma-btn-primary-bg: var(--rma-primary);
+  --rma-btn-primary-hover: var(--rma-primary-hover);
+  --rma-focus-ring: 0 0 0 3px rgba(var(--rma-primary-rgb), 0.12);
+  --rma-focus-ring-sm: 0 0 0 2px rgba(var(--rma-primary-rgb), 0.12);
+
+  /* Secondary teal (charts, alternate KPIs) */
+  --rma-secondary: #256859;
+  --rma-secondary-soft: #e8f2ef;
+
+  /* Inputs & chrome */
+  --rma-input-border: var(--rma-border);
+  --rma-input-hover: var(--rma-border-strong);
+  --rma-placeholder: var(--rma-muted-light);
+  --rma-surface-muted: var(--rma-bg);
+
+  /* Badges */
+  --rma-badge-primary-bg: var(--rma-primary-soft);
+  --rma-badge-primary-text: var(--rma-primary-hover);
+}

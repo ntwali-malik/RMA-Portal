@@ -1,0 +1,44 @@
+.location-cascade {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.location-cascade-row {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+}
+
+.location-cascade-field select {
+  width: 100%;
+}
+
+.location-cascade-hint {
+  color: var(--text-muted, #64748b);
+  font-size: 0.8125rem;
+  margin: 0;
+}
+
+.location-cascade-error {
+  color: var(--danger, #b91c1c);
+  font-size: 0.8125rem;
+  margin: 0;
+}
+
+.location-cascade-readonly {
+  width: 100%;
+  border: 1px solid var(--rma-border, #dce5f0);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 0.88rem;
+  background: #f8fafc;
+  color: var(--rma-text, #1e293b);
+}
+
+.location-cascade-locked-hint {
+  display: block;
+  margin-top: 0.3rem;
+  font-size: 0.72rem;
+  color: var(--rma-muted, #64748b);
+}

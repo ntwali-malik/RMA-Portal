@@ -149,7 +149,7 @@ async function requestFormData(path, formData, init = {}) {
 
 /** @returns {Promise<object[]>} */
 export function findAllUsers() {
-  return request('/api/users');
+  return request('/api/v1/users');
 }
 
 /** @returns {Promise<object[]>} */
@@ -162,32 +162,32 @@ export function findPendingApprovalUsers() {
  * @returns {Promise<object>}
  */
 export function findUserById(id) {
-  return request(`/api/users/${encodeURIComponent(id)}`);
+  return request(`/api/v1/users/${encodeURIComponent(id)}`);
 }
 
 /**
- * @param {object} user - {@code User} JSON (password optional)
+ * @param {object} user - {@code User} JSON (password required for create)
  * @returns {Promise<object>}
  */
 export function createUser(user) {
-  return request('/api/users', { method: 'POST', json: user });
+  return request('/api/v1/users', { method: 'POST', json: user });
 }
 
 /**
- * @param {string} id - UUID
+ * @param {string} id
  * @param {object} user
  * @returns {Promise<object>}
  */
 export function updateUser(id, user) {
-  return request(`/api/users/${encodeURIComponent(id)}`, { method: 'PUT', json: user });
+  return request(`/api/v1/users/${encodeURIComponent(id)}`, { method: 'PUT', json: user });
 }
 
 /**
- * @param {string} id - UUID
+ * @param {string} id
  * @returns {Promise<null>}
  */
 export function deleteUser(id) {
-  return request(`/api/users/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  return request(`/api/v1/users/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
 /**
@@ -234,6 +234,18 @@ export function verifyLoginOtp(body) {
 }
 
 /**
+ * Resend OTP for an active login challenge (no password required).
+ * @param {{ challengeId: string }} body
+ * @returns {Promise<{ challengeId: string, expiresInSeconds: number, message?: string }>}
+ */
+export function resendLoginOtp(body) {
+  return request('/api/users/login/resend', {
+    method: 'POST',
+    json: body,
+  });
+}
+
+/**
  * Self-service registration (backend sets PENDING_APPROVAL).
  * @param {object} user - {@code User} fields: email, password, optional firstName, lastName, role, department, …
  * @returns {Promise<{ message?: string, user?: object }>} shape depends on {@code SignupResponse} serialization
@@ -248,6 +260,14 @@ export function signUp(user) {
  */
 export function getCurrentUser() {
   return request('/api/users/me');
+}
+
+/**
+ * @param {{ currentPassword: string, newPassword: string }} body
+ * @returns {Promise<{ accessToken?: string, user?: object }>}
+ */
+export function changePassword(body) {
+  return request('/api/users/me/change-password', { method: 'POST', json: body });
 }
 
 /**

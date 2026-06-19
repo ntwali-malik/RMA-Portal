@@ -1,4 +1,6 @@
 const AUTH_TOKEN_KEY = 'rma_auth_token';
+const USER_ROLE_KEY = 'rma_user_role';
+const MUST_CHANGE_PASSWORD_KEY = 'rma_must_change_password';
 const PENDING_OTP_KEY = 'rma_pending_otp';
 const LOGIN_CHALLENGE_KEY = 'rma_login_challenge';
 
@@ -88,8 +90,51 @@ export function clearLoginChallenge() {
   }
 }
 
+export function setStoredUserRole(role) {
+  try {
+    const normalized = role == null ? '' : String(role).trim().toUpperCase();
+    if (normalized) {
+      localStorage.setItem(USER_ROLE_KEY, normalized);
+    } else {
+      localStorage.removeItem(USER_ROLE_KEY);
+    }
+  } catch {
+    /* ignore quota / private mode */
+  }
+}
+
+export function getStoredUserRole() {
+  try {
+    return localStorage.getItem(USER_ROLE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setMustChangePassword(required) {
+  try {
+    if (required) {
+      localStorage.setItem(MUST_CHANGE_PASSWORD_KEY, '1');
+    } else {
+      localStorage.removeItem(MUST_CHANGE_PASSWORD_KEY);
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+export function getMustChangePassword() {
+  try {
+    return localStorage.getItem(MUST_CHANGE_PASSWORD_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 export function clearStoredToken() {
   setStoredToken(null);
+  setStoredUserRole(null);
+  setMustChangePassword(false);
   clearPendingOtp();
   clearLoginChallenge();
 }

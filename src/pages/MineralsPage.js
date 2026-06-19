@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createMineral, deleteMineral, listMinerals, updateMineral } from '../services/mineralService';
 import { ApiError } from '../services/userService';
+import { formatMoney } from '../utils/currencyFormat';
 import './membersPage.css';
 
 const emptyForm = {
@@ -8,13 +9,6 @@ const emptyForm = {
   unit: '',
   price: '',
 };
-
-function formatMoney(n) {
-  if (n == null || n === '') return '—';
-  const num = Number(n);
-  if (Number.isNaN(num)) return String(n);
-  return num.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 4 });
-}
 
 function formatInstant(iso) {
   if (!iso) return '—';
@@ -37,7 +31,7 @@ function normalizeError(error) {
   return 'Unexpected error. Please try again.';
 }
 
-export default function MineralsPage({ embedded = false }) {
+export default function MineralsPage({ embedded = false, readOnly = false }) {
   const [minerals, setMinerals] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -161,9 +155,11 @@ export default function MineralsPage({ embedded = false }) {
           <header className="members-header">
             <div />
             <div className="members-header-actions">
-              <button type="button" className="btn-primary" onClick={openCreateModal}>
-                Add Mineral
-              </button>
+              {!readOnly ? (
+                <button type="button" className="btn-primary" onClick={openCreateModal}>
+                  Add Mineral
+                </button>
+              ) : null}
             </div>
           </header>
 
@@ -176,7 +172,7 @@ export default function MineralsPage({ embedded = false }) {
             />
           </section>
 
-          {error ? <p className="members-error" role="alert">{error}</p> : null}
+          {error && !isModalOpen ? <p className="members-error" role="alert">{error}</p> : null}
 
           <section className="members-table-card">
             {loading ? (
@@ -236,30 +232,111 @@ export default function MineralsPage({ embedded = false }) {
 
       {isModalOpen && (
         <div className="member-modal-overlay" role="presentation" onClick={closeModal}>
-          <div className="member-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
-            <h2>{editingMineral ? 'Update Mineral' : 'Create Mineral'}</h2>
+          <div className="member-modal mineral-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <div className="member-modal-head">
+              <div>
+                <h2>{editingMineral ? 'Update Mineral' : 'Create Mineral'}</h2>
+                <p>Add a mineral type with its unit and reference price for the catalog.</p>
+              </div>
+              <button
+                type="button"
+                className="member-modal-close"
+                onClick={closeModal}
+                disabled={saving}
+                aria-label="Close mineral form"
+              >
+                ×
+              </button>
+            </div>
+
             <form onSubmit={onSubmit}>
-              <label>
-                Name
-                <input name="name" value={form.name} onChange={onFieldChange} required maxLength={100} />
-              </label>
-              <label>
-                Unit (optional)
-                <input name="unit" value={form.unit} onChange={onFieldChange} maxLength={32} placeholder="e.g. kg" />
-              </label>
-              <label style={{ gridColumn: '1 / -1' }}>
-                Price per unit
-                <input
-                  name="price"
-                  type="number"
-                  inputMode="decimal"
-                  step="any"
-                  min="0"
-                  value={form.price}
-                  onChange={onFieldChange}
-                  required
-                />
-              </label>
+              {error ? (
+                <div className="mineral-modal-error" role="alert">
+                  {error}
+                </div>
+              ) : null}
+
+              <div className="mineral-modal-hero" aria-hidden="true">
+                <span className="mineral-modal-hero-icon">
+                  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.9">
+                    <path d="M12 2l8 4.5v9L12 22l-8-4.5v-9L12 2z" strokeLinecap="round" strokeLinejoin="round" />
+                    <path d="M12 8v8M8 10l8 4" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </span>
+                <div>
+                  <strong>Catalog entry</strong>
+                  <span>Name and unit identify the mineral; price is used as the reference rate.</span>
+                </div>
+              </div>
+
+              <section className="member-form-section">
+                <h3>Mineral details</h3>
+                <div className="member-form-grid member-form-grid--two">
+                  <label className="member-form-field member-form-field--full">
+                    <span className="member-form-label">
+                      Mineral name <span className="field-required">*</span>
+                    </span>
+                    <input
+                      name="name"
+                      value={form.name}
+                      onChange={onFieldChange}
+                      required
+                      maxLength={100}
+                      placeholder="e.g. Tin, Tungsten, Coltan"
+                      autoFocus
+                    />
+                  </label>
+                  <label className="member-form-field">
+                    <span className="member-form-label">Unit of measurement</span>
+                    <input
+                      name="unit"
+                      value={form.unit}
+                      onChange={onFieldChange}
+                      maxLength={32}
+                      placeholder="kg, ton, bag…"
+                      list="unit-suggestions"
+                    />
+                    <datalist id="unit-suggestions">
+                      <option value="kg" />
+                      <option value="g" />
+                      <option value="ton" />
+                      <option value="oz" />
+                      <option value="lb" />
+                      <option value="ct" />
+                      <option value="bag" />
+                      <option value="sack" />
+                    </datalist>
+                  </label>
+                </div>
+              </section>
+
+              <section className="member-form-section">
+                <h3>Reference pricing</h3>
+                <label className="member-form-field">
+                  <span className="member-form-label">
+                    Price per unit <span className="field-required">*</span>
+                  </span>
+                  <div className="mineral-price-input">
+                    <span className="mineral-price-prefix">RWF</span>
+                    <input
+                      name="price"
+                      type="number"
+                      inputMode="decimal"
+                      step="0.01"
+                      min="0"
+                      value={form.price}
+                      onChange={onFieldChange}
+                      required
+                      placeholder="0.00"
+                    />
+                  </div>
+                  <span className="mineral-price-hint">
+                    {form.unit
+                      ? `Reference amount for one ${form.unit} of ${form.name.trim() || 'this mineral'}.`
+                      : 'Set the base reference price per unit (RWF).'}
+                  </span>
+                </label>
+              </section>
 
               <div className="member-modal-actions">
                 <button type="button" className="btn-secondary" onClick={closeModal} disabled={saving}>
@@ -280,12 +357,16 @@ export default function MineralsPage({ embedded = false }) {
             <h3>Choose action</h3>
             <p>{actionMineral.name}</p>
             <div className="row-action-buttons">
-              <button type="button" className="btn-edit" onClick={() => openEditModal(actionMineral)}>
-                Edit
-              </button>
-              <button type="button" className="btn-delete" onClick={() => requestDelete(actionMineral)}>
-                Delete
-              </button>
+              {!readOnly ? (
+                <>
+                  <button type="button" className="btn-edit" onClick={() => openEditModal(actionMineral)}>
+                    Edit
+                  </button>
+                  <button type="button" className="btn-delete" onClick={() => requestDelete(actionMineral)}>
+                    Delete
+                  </button>
+                </>
+              ) : null}
             </div>
           </div>
         </div>

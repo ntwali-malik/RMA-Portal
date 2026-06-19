@@ -1,8 +1,9 @@
 import { useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { getLoginChallenge, getStoredToken, isPendingOtp } from './auth/authStorage';
-import { setUserServiceAuthTokenGetter } from './services/userService';
+import { getLoginChallenge, getMustChangePassword, getStoredToken, isPendingOtp, setMustChangePassword, setStoredUserRole } from './auth/authStorage';
+import { getCurrentUser, setUserServiceAuthTokenGetter } from './services/userService';
 import LoginPage from './pages/LoginPage';
+import ChangePasswordPage from './pages/ChangePasswordPage';
 import SignupPage from './pages/SignupPage';
 import RmaDashboard from './pages/RmaDashboard';
 import VerifyOtpPage from './pages/VerifyOtpPage';
@@ -10,6 +11,19 @@ import VerifyOtpPage from './pages/VerifyOtpPage';
 function ProtectedRoute({ children }) {
   if (!getStoredToken()) {
     return <Navigate to="/login" replace />;
+  }
+  if (getMustChangePassword()) {
+    return <Navigate to="/change-password" replace />;
+  }
+  return children;
+}
+
+function ChangePasswordRoute({ children }) {
+  if (!getStoredToken()) {
+    return <Navigate to="/login" replace />;
+  }
+  if (!getMustChangePassword()) {
+    return <Navigate to="/dashboard" replace />;
   }
   return children;
 }
@@ -27,6 +41,23 @@ function App() {
     setUserServiceAuthTokenGetter(getStoredToken);
   }, []);
 
+  useEffect(() => {
+    async function syncSessionFlags() {
+      if (!getStoredToken()) return;
+      try {
+        const me = await getCurrentUser();
+        const user = me?.user;
+        if (user?.role) {
+          setStoredUserRole(user.role);
+        }
+        setMustChangePassword(Boolean(user?.mustChangePassword));
+      } catch {
+        /* token invalid — login page will handle on next navigation */
+      }
+    }
+    syncSessionFlags();
+  }, []);
+
   return (
     <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <Routes>
@@ -42,11 +73,43 @@ function App() {
           }
         />
         <Route
+          path="/change-password"
+          element={
+            <ChangePasswordRoute>
+              <ChangePasswordPage />
+            </ChangePasswordRoute>
+          }
+        />
+        <Route
           path="/home"
           element={<Navigate to="/dashboard" replace />}
         />
         <Route
           path="/dashboard"
+          element={
+            <ProtectedRoute>
+              <RmaDashboard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/users"
+          element={
+            <ProtectedRoute>
+              <RmaDashboard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/invoices"
+          element={
+            <ProtectedRoute>
+              <RmaDashboard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/my-invoices"
           element={
             <ProtectedRoute>
               <RmaDashboard />
@@ -74,6 +137,94 @@ function App() {
           element={
             <ProtectedRoute>
               <RmaDashboard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/expense-requests"
+          element={
+            <ProtectedRoute>
+              <RmaDashboard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/petty-cash"
+          element={
+            <ProtectedRoute>
+              <RmaDashboard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/expenses"
+          element={
+            <ProtectedRoute>
+              <RmaDashboard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/employees"
+          element={
+            <ProtectedRoute>
+              <RmaDashboard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/mineral-transactions"
+          element={
+            <ProtectedRoute>
+              <RmaDashboard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/reports"
+          element={
+            <ProtectedRoute>
+              <RmaDashboard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/field-visits"
+          element={
+            <ProtectedRoute>
+              <RmaDashboard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/environmental-inspections"
+          element={
+            <ProtectedRoute>
+              <RmaDashboard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/mining-incidents"
+          element={
+            <ProtectedRoute>
+              <RmaDashboard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/recovery-cases"
+          element={
+            <ProtectedRoute>
+              <RmaDashboard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/transaction-batches"
+          element={
+            <ProtectedRoute>
+              <Navigate to="/mineral-transactions" replace />
             </ProtectedRoute>
           }
         />
