@@ -1,0 +1,35 @@
+package rma.project.rma.security;
+
+/** SpEL role expressions reused in {@code @PreAuthorize}. */
+public final class RoleExpressions {
+
+	public static final String ADMIN = "hasRole('ADMIN')";
+
+	public static final String OPERATION_ACCESS = "hasAnyRole('ADMIN', 'OPMGR')";
+
+	public static final String MEMBER_CREATE = "hasAnyRole('ADMIN', 'OPMGR')";
+
+	public static final String MINERAL_TRANSACTION_READ_ACCESS = "hasAnyRole('ADMIN', 'FINANCE', 'MTRADER', 'EXSEC', 'OPMGR')";
+
+	/** Recovery officers assisting finance — read-only staff access. */
+	public static final String RECOVERY_OFFICER_ACCESS =
+			"(hasRole('STAFF') and @staffFunctionAuth.isRecoveryOfficer(authentication))";
+
+	/** List/get contributions — recovery officers see the full register (same scope as finance). */
+	public static final String MINERAL_TRANSACTION_LIST_ACCESS =
+			"hasAnyRole('ADMIN', 'FINANCE', 'MTRADER', 'EXSEC', 'OPMGR') or " + RECOVERY_OFFICER_ACCESS;
+
+	/** Members/minerals catalog for contribution screens (read-only for recovery officers). */
+	public static final String MINERAL_CATALOG_READ_ACCESS = MINERAL_TRANSACTION_LIST_ACCESS;
+
+	public static final String MINERAL_TRANSACTION_WRITE_ACCESS = "hasAnyRole('ADMIN', 'MTRADER', 'OPMGR')";
+
+	/** @deprecated use {@link #MINERAL_TRANSACTION_READ_ACCESS} or {@link #MINERAL_TRANSACTION_WRITE_ACCESS} */
+	public static final String MINERAL_TRANSACTION_ACCESS = MINERAL_TRANSACTION_READ_ACCESS;
+
+	public static final String MEMBER_MUTATE = "hasRole('ADMIN') or @memberAuth.canMutateMember(#id)";
+
+	public static final String INVOICE_READ_ACCESS = "hasAnyRole('ADMIN', 'FINANCE', 'EXSEC')";
+
+	private RoleExpressions() {}
+}

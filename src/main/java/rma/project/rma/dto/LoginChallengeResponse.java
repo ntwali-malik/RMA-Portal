@@ -1,0 +1,5 @@
+package rma.project.rma.dto;
+
+import java.util.UUID;
+
+public record LoginChallengeResponse(UUID challengeId, int expiresInSeconds, String message) {}

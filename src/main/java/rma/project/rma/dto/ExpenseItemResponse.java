@@ -1,0 +1,22 @@
+package rma.project.rma.dto;
+
+import java.math.BigDecimal;
+import rma.project.rma.entity.ExpenseItem;
+
+public record ExpenseItemResponse(
+		Long id,
+		String label,
+		BigDecimal amount,
+		Long employeeId,
+		String employeeName
+) {
+
+	public static ExpenseItemResponse from(ExpenseItem item) {
+		return new ExpenseItemResponse(
+				item.getId(),
+				item.getLabel(),
+				item.getAmount(),
+				item.getEmployee() != null ? item.getEmployee().getId() : null,
+				item.getEmployee() != null ? item.getEmployee().getFullName() : null);
+	}
+}
