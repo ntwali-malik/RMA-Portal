@@ -35,13 +35,13 @@ public class EnvironmentalInspectionController {
 	}
 
 	@GetMapping
-	@PreAuthorize("hasAnyRole('ADMIN', 'OPMGR', 'EXSEC', 'STAFF')")
+	@PreAuthorize("hasAnyRole('ADMIN', 'OPMGR', 'EXSEC', 'CHAIRMAN', 'STAFF')")
 	public List<EnvironmentalInspectionResponse> list(@AuthenticationPrincipal UserPrincipal principal) {
 		return inspectionCrudService.listAll(principal);
 	}
 
 	@GetMapping("/{id:\\d+}")
-	@PreAuthorize("hasAnyRole('ADMIN', 'OPMGR', 'EXSEC', 'STAFF')")
+	@PreAuthorize("hasAnyRole('ADMIN', 'OPMGR', 'EXSEC', 'CHAIRMAN', 'STAFF')")
 	public EnvironmentalInspectionResponse get(@PathVariable Long id, @AuthenticationPrincipal UserPrincipal principal) {
 		return inspectionCrudService.getById(id, principal);
 	}

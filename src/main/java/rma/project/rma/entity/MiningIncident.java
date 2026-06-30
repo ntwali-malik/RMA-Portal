@@ -74,6 +74,12 @@ public class MiningIncident {
 	@Column(nullable = false)
 	private Integer fatalities = 0;
 
+	@Column(name = "injured_person_names", length = 2000)
+	private String injuredPersonNames;
+
+	@Column(name = "deceased_person_names", length = 2000)
+	private String deceasedPersonNames;
+
 	@Column(name = "equipment_involved", length = 300)
 	private String equipmentInvolved;
 

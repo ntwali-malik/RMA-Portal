@@ -22,6 +22,8 @@ public record MiningIncidentRequest(
 		@NotBlank @Size(max = 100) String village,
 		@NotNull @Min(0) Integer personsInjured,
 		@NotNull @Min(0) Integer fatalities,
+		@Size(max = 2000) String injuredPersonNames,
+		@Size(max = 2000) String deceasedPersonNames,
 		@Size(max = 300) String equipmentInvolved,
 		@Size(max = 2000) String immediateCause,
 		@Size(max = 2000) String correctiveActions,

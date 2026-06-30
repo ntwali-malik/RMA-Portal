@@ -199,7 +199,10 @@ public class FieldVisitCrudService {
 	}
 
 	private boolean canViewAllFieldVisits(UserPrincipal current) {
-		return current.role() == UserRole.ADMIN || current.role() == UserRole.OPMGR;
+		return current.role() == UserRole.ADMIN
+				|| current.role() == UserRole.OPMGR
+				|| current.role() == UserRole.EXSEC
+				|| current.role() == UserRole.CHAIRMAN;
 	}
 
 	private boolean isGeologistStaff(UserPrincipal current) {

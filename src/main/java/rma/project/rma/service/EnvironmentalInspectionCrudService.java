@@ -183,7 +183,8 @@ public class EnvironmentalInspectionCrudService {
 	private boolean canViewAll(UserPrincipal current) {
 		return current.role() == UserRole.ADMIN
 				|| current.role() == UserRole.OPMGR
-				|| current.role() == UserRole.EXSEC;
+				|| current.role() == UserRole.EXSEC
+				|| current.role() == UserRole.CHAIRMAN;
 	}
 
 	private boolean isEnvironmentalistStaff(UserPrincipal current) {

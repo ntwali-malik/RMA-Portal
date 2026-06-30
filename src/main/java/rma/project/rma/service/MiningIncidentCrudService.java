@@ -116,6 +116,11 @@ public class MiningIncidentCrudService {
 		incident.setVillage(request.village().trim());
 		incident.setPersonsInjured(request.personsInjured() != null ? request.personsInjured() : 0);
 		incident.setFatalities(request.fatalities() != null ? request.fatalities() : 0);
+		incident.setInjuredPersonNames(trimToNull(request.injuredPersonNames()));
+		incident.setDeceasedPersonNames(trimToNull(request.deceasedPersonNames()));
+		if (incident.getFatalities() > 0 && !StringUtils.hasText(incident.getDeceasedPersonNames())) {
+			throw new IllegalArgumentException("Enter the full names of people who died when fatalities are recorded.");
+		}
 		incident.setEquipmentInvolved(trimToNull(request.equipmentInvolved()));
 		incident.setImmediateCause(trimToNull(request.immediateCause()));
 		incident.setCorrectiveActions(trimToNull(request.correctiveActions()));
@@ -192,7 +197,8 @@ public class MiningIncidentCrudService {
 	private boolean canViewAll(UserPrincipal current) {
 		return current.role() == UserRole.ADMIN
 				|| current.role() == UserRole.OPMGR
-				|| current.role() == UserRole.EXSEC;
+				|| current.role() == UserRole.EXSEC
+				|| current.role() == UserRole.CHAIRMAN;
 	}
 
 	private boolean isMineEngineerStaff(UserPrincipal current) {

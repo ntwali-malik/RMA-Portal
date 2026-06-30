@@ -9,7 +9,7 @@ public enum UserRole {
 	STAFF("Staff", "Expense request submitters"),
 	FINANCE("Finance", "Financial operations and reporting"),
 	EXSEC("E.S", "E.S operations and approvals"),
-	CHAIRMAN("Chairman", "Chairman approvals for high-value expenses"),
+	CHAIRMAN("Chairman", "Executive oversight and final approval for high-value expenses"),
 	MTRADER("Mineral Trader", "Mineral trader operations"),
 	OPMGR("Operation Manager", "Operational oversight without finance access");
 

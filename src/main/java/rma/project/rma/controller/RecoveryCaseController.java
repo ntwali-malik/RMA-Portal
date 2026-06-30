@@ -35,13 +35,13 @@ public class RecoveryCaseController {
 	}
 
 	@GetMapping
-	@PreAuthorize("hasAnyRole('ADMIN', 'OPMGR', 'EXSEC', 'FINANCE', 'STAFF')")
+	@PreAuthorize("hasAnyRole('ADMIN', 'OPMGR', 'EXSEC', 'FINANCE', 'CHAIRMAN', 'STAFF')")
 	public List<RecoveryCaseResponse> list(@AuthenticationPrincipal UserPrincipal principal) {
 		return recoveryCaseCrudService.listAll(principal);
 	}
 
 	@GetMapping("/{id:\\d+}")
-	@PreAuthorize("hasAnyRole('ADMIN', 'OPMGR', 'EXSEC', 'FINANCE', 'STAFF')")
+	@PreAuthorize("hasAnyRole('ADMIN', 'OPMGR', 'EXSEC', 'FINANCE', 'CHAIRMAN', 'STAFF')")
 	public RecoveryCaseResponse get(@PathVariable Long id, @AuthenticationPrincipal UserPrincipal principal) {
 		return recoveryCaseCrudService.getById(id, principal);
 	}

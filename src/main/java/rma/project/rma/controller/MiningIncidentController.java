@@ -35,13 +35,13 @@ public class MiningIncidentController {
 	}
 
 	@GetMapping
-	@PreAuthorize("hasAnyRole('ADMIN', 'OPMGR', 'EXSEC', 'STAFF')")
+	@PreAuthorize("hasAnyRole('ADMIN', 'OPMGR', 'EXSEC', 'CHAIRMAN', 'STAFF')")
 	public List<MiningIncidentResponse> list(@AuthenticationPrincipal UserPrincipal principal) {
 		return incidentCrudService.listAll(principal);
 	}
 
 	@GetMapping("/{id:\\d+}")
-	@PreAuthorize("hasAnyRole('ADMIN', 'OPMGR', 'EXSEC', 'STAFF')")
+	@PreAuthorize("hasAnyRole('ADMIN', 'OPMGR', 'EXSEC', 'CHAIRMAN', 'STAFF')")
 	public MiningIncidentResponse get(@PathVariable Long id, @AuthenticationPrincipal UserPrincipal principal) {
 		return incidentCrudService.getById(id, principal);
 	}

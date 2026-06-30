@@ -1,6 +1,7 @@
 package rma.project.rma.controller;
 
-import static rma.project.rma.security.RoleExpressions.MINERAL_TRANSACTION_ACCESS;
+import static rma.project.rma.security.RoleExpressions.MINERAL_TRANSACTION_LIST_ACCESS;
+import static rma.project.rma.security.RoleExpressions.MINERAL_TRANSACTION_WRITE_ACCESS;
 
 import jakarta.validation.Valid;
 import java.util.List;
@@ -29,33 +30,33 @@ public class TransactionBatchController {
 	private final TransactionBatchCrudService transactionBatchCrudService;
 
 	@GetMapping
-	@PreAuthorize(MINERAL_TRANSACTION_ACCESS)
+	@PreAuthorize(MINERAL_TRANSACTION_LIST_ACCESS)
 	public List<TransactionBatchResponse> list() {
 		return transactionBatchCrudService.listAll();
 	}
 
 	@GetMapping("/{id}")
-	@PreAuthorize(MINERAL_TRANSACTION_ACCESS)
+	@PreAuthorize(MINERAL_TRANSACTION_LIST_ACCESS)
 	public TransactionBatchResponse get(@PathVariable Long id) {
 		return transactionBatchCrudService.getById(id);
 	}
 
 	@PostMapping
 	@ResponseStatus(HttpStatus.CREATED)
-	@PreAuthorize(MINERAL_TRANSACTION_ACCESS)
+	@PreAuthorize(MINERAL_TRANSACTION_WRITE_ACCESS)
 	public TransactionBatchResponse create(@Valid @RequestBody CreateTransactionBatchRequest request) {
 		return transactionBatchCrudService.create(request);
 	}
 
 	@PutMapping("/{id}")
-	@PreAuthorize(MINERAL_TRANSACTION_ACCESS)
+	@PreAuthorize(MINERAL_TRANSACTION_WRITE_ACCESS)
 	public TransactionBatchResponse update(@PathVariable Long id, @Valid @RequestBody UpdateTransactionBatchRequest request) {
 		return transactionBatchCrudService.update(id, request);
 	}
 
 	@DeleteMapping("/{id}")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
-	@PreAuthorize(MINERAL_TRANSACTION_ACCESS)
+	@PreAuthorize(MINERAL_TRANSACTION_WRITE_ACCESS)
 	public void delete(@PathVariable Long id) {
 		transactionBatchCrudService.delete(id);
 	}

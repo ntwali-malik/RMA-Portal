@@ -36,19 +36,19 @@ public class FieldVisitController {
 	}
 
 	@GetMapping
-	@PreAuthorize("hasAnyRole('ADMIN', 'OPMGR', 'STAFF')")
+	@PreAuthorize("hasAnyRole('ADMIN', 'OPMGR', 'EXSEC', 'CHAIRMAN', 'STAFF')")
 	public List<FieldVisitResponse> list(@AuthenticationPrincipal UserPrincipal principal) {
 		return fieldVisitCrudService.listAll(principal);
 	}
 
 	@GetMapping("/{id:\\d+}")
-	@PreAuthorize("hasAnyRole('ADMIN', 'OPMGR', 'STAFF')")
+	@PreAuthorize("hasAnyRole('ADMIN', 'OPMGR', 'EXSEC', 'CHAIRMAN', 'STAFF')")
 	public FieldVisitResponse get(@PathVariable Long id, @AuthenticationPrincipal UserPrincipal principal) {
 		return fieldVisitCrudService.getById(id, principal);
 	}
 
 	@GetMapping("/{id:\\d+}/pdf")
-	@PreAuthorize("hasAnyRole('ADMIN', 'OPMGR', 'STAFF')")
+	@PreAuthorize("hasAnyRole('ADMIN', 'OPMGR', 'EXSEC', 'CHAIRMAN', 'STAFF')")
 	public ResponseEntity<byte[]> pdf(@PathVariable Long id, @AuthenticationPrincipal UserPrincipal principal) {
 		return fieldVisitCrudService.getPdf(id, principal);
 	}

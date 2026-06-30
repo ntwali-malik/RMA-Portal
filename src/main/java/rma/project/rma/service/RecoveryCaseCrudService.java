@@ -191,7 +191,8 @@ public class RecoveryCaseCrudService {
 		return current.role() == UserRole.ADMIN
 				|| current.role() == UserRole.OPMGR
 				|| current.role() == UserRole.EXSEC
-				|| current.role() == UserRole.FINANCE;
+				|| current.role() == UserRole.FINANCE
+				|| current.role() == UserRole.CHAIRMAN;
 	}
 
 	private boolean isRecoveryOfficerStaff(UserPrincipal current) {
