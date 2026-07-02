@@ -139,22 +139,18 @@ export async function buildInvoicePdfDocument(data) {
   // Header logos + title
   if (rmaLogo) {
     const type = rmaLogo.startsWith('data:image/jpeg') ? 'JPEG' : 'PNG';
-    pdf.addImage(rmaLogo, type, margin, y, 18, 14);
+    pdf.addImage(rmaLogo, type, margin, y, 36, 28);
   }
   if (psfLogo) {
     const type = psfLogo.startsWith('data:image/jpeg') ? 'JPEG' : 'PNG';
-    pdf.addImage(psfLogo, type, pageW - margin - 20, y, 20, 12);
+    pdf.addImage(psfLogo, type, pageW - margin - 20, y + 4, 20, 12);
   }
 
   pdf.setFont('helvetica', 'bold');
   pdf.setFontSize(14);
   pdf.setTextColor(...INK);
-  pdf.text(organizationName, pageW / 2, y + 5, { align: 'center' });
-  pdf.setFont('helvetica', 'normal');
-  pdf.setFontSize(9);
-  pdf.setTextColor(...MUTED);
-  pdf.text('Official Monthly Trading Invoice', pageW / 2, y + 10, { align: 'center' });
-  y += 18;
+  pdf.text(organizationName, pageW / 2, y + 14, { align: 'center' });
+  y += 30;
 
   pdf.setDrawColor(...GREEN);
   pdf.setLineWidth(0.6);

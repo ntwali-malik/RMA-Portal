@@ -53,7 +53,6 @@ const InvoiceGenerator = forwardRef(function InvoiceGenerator({
           </div>
           <div className="rma-inv-header-title">
             <h1>{organizationName}</h1>
-            <p>Official Monthly Trading Invoice</p>
           </div>
           <div className="rma-inv-header-logo rma-inv-header-logo--right">
             <img src={`${process.env.PUBLIC_URL}/psf.png`} alt="PSF" className="rma-inv-logo-psf" />

@@ -26,10 +26,10 @@
 /* Header */
 .rma-inv-header {
   display: grid;
-  grid-template-columns: 72px 1fr 72px;
+  grid-template-columns: 130px 1fr 80px;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 6px;
+  gap: 12px;
+  margin-bottom: 8px;
 }
 
 .rma-inv-header-logo {
@@ -43,8 +43,8 @@
 }
 
 .rma-inv-logo-rma {
-  width: 58px;
-  height: auto;
+  width: 120px;
+  height: 96px;
   object-fit: contain;
 }
 
@@ -67,9 +67,7 @@
 }
 
 .rma-inv-header-title p {
-  margin: 2px 0 0;
-  font-size: 0.82rem;
-  color: var(--inv-muted);
+  display: none;
 }
 
 .rma-inv-rule {
@@ -325,16 +323,17 @@
   }
 
   .rma-inv-header {
-    grid-template-columns: 48px 1fr 48px;
-    gap: 6px;
+    grid-template-columns: 72px 1fr 56px;
+    gap: 8px;
+  }
+
+  .rma-inv-logo-rma {
+    width: 72px;
+    height: 58px;
   }
 
   .rma-inv-header-title h1 {
     font-size: 1rem;
-  }
-
-  .rma-inv-header-title p {
-    font-size: 0.72rem;
   }
 
   .rma-inv-columns {
