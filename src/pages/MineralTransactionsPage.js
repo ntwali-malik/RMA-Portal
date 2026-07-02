@@ -1020,7 +1020,7 @@ export default function MineralTransactionsPage({ embedded = false, readOnly = f
                             type="number"
                             min="0.0001"
                             step="0.0001"
-                            placeholder="RWF"
+                            placeholder="Rwf"
                             className={`mtb-inline-input${rowErrors[index]?.unitPrice ? ' mtb-inline-input--err' : ''}`}
                             value={r.unitPrice}
                             onChange={(e) => setDraftField(index, 'unitPrice', e.target.value)}

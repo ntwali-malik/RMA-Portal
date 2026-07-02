@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { clearStoredToken } from '../auth/authStorage';
 import { isMineEngineerStaffUser } from '../auth/authSession';
 import LocationCascade from '../components/LocationCascade';
+import FeedbackModal from '../components/FeedbackModal';
+import { useFeedbackModal, VALIDATION_FEEDBACK_TITLE } from '../hooks/useFeedbackModal';
 import {
   createMiningIncident,
   deleteMiningIncident,
@@ -9,13 +11,14 @@ import {
   listMiningIncidents,
   updateMiningIncident,
 } from '../services/miningIncidentService';
-import { formatLocationPath } from '../services/locationService';
 import { ApiError } from '../services/userService';
 import {
   INCIDENT_TYPES,
   INVESTIGATION_STATUS,
   SEVERITY_LEVELS,
   SHIFT_OPTIONS,
+  formatMiningIncidentLocation,
+  formatPersonNamesList,
   incidentTypeLabel,
   investigationStatusClass,
   investigationStatusLabel,
@@ -59,6 +62,8 @@ function emptyForm(user) {
     location: staffAssignedLocation(user),
     personsInjured: '0',
     fatalities: '0',
+    injuredPersonNames: '',
+    deceasedPersonNames: '',
     equipmentInvolved: '',
     immediateCause: '',
     correctiveActions: '',
@@ -69,7 +74,7 @@ function emptyForm(user) {
 }
 
 function incidentLocationLabel(row) {
-  return formatLocationPath([row?.sector, row?.cell, row?.village]) || '—';
+  return formatMiningIncidentLocation(row);
 }
 
 function normalizeError(error) {
@@ -97,7 +102,7 @@ export default function MiningIncidentsPage({
   const [incidents, setIncidents] = useState([]);
   const [members, setMembers] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const { feedback, showFeedback, clearFeedback } = useFeedbackModal();
   const [saving, setSaving] = useState(false);
   const [query, setQuery] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -108,7 +113,7 @@ export default function MiningIncidentsPage({
 
   const fetchData = useCallback(async () => {
     setLoading(true);
-    setError('');
+    clearFeedback();
     try {
       const [incidentData, memberData] = await Promise.all([
         listMiningIncidents(),
@@ -122,7 +127,7 @@ export default function MiningIncidentsPage({
         window.location.assign('/login');
         return;
       }
-      setError(normalizeError(e));
+      showFeedback(normalizeError(e), 'Could not load mining incidents');
       setIncidents([]);
       setMembers([]);
     } finally {
@@ -151,6 +156,9 @@ export default function MiningIncidentsPage({
         row.severity,
         row.workArea,
         row.notes,
+        row.injuredPersonNames,
+        row.deceasedPersonNames,
+        row.district,
         row.incidentDate,
         incidentTypeLabel(row.incidentType),
         severityLabel(row.severity),
@@ -165,7 +173,7 @@ export default function MiningIncidentsPage({
   function openCreateModal() {
     setEditingIncident(null);
     setForm(emptyForm(currentUser));
-    setError('');
+    clearFeedback();
     setIsModalOpen(true);
   }
 
@@ -188,6 +196,8 @@ export default function MiningIncidentsPage({
       },
       personsInjured: incident.personsInjured != null ? String(incident.personsInjured) : '0',
       fatalities: incident.fatalities != null ? String(incident.fatalities) : '0',
+      injuredPersonNames: incident.injuredPersonNames || '',
+      deceasedPersonNames: incident.deceasedPersonNames || '',
       equipmentInvolved: incident.equipmentInvolved || '',
       immediateCause: incident.immediateCause || '',
       correctiveActions: incident.correctiveActions || '',
@@ -195,7 +205,7 @@ export default function MiningIncidentsPage({
       investigationStatus: incident.investigationStatus || 'OPEN',
       notes: incident.notes || '',
     });
-    setError('');
+    clearFeedback();
     setIsModalOpen(true);
   }
 
@@ -233,6 +243,8 @@ export default function MiningIncidentsPage({
       village: location.village.trim(),
       personsInjured: Number(form.personsInjured) || 0,
       fatalities: Number(form.fatalities) || 0,
+      injuredPersonNames: form.injuredPersonNames.trim() || null,
+      deceasedPersonNames: form.deceasedPersonNames.trim() || null,
       equipmentInvolved: form.equipmentInvolved.trim() || null,
       immediateCause: form.immediateCause.trim() || null,
       correctiveActions: form.correctiveActions.trim() || null,
@@ -245,26 +257,38 @@ export default function MiningIncidentsPage({
   async function onSubmit(e) {
     e.preventDefault();
     setSaving(true);
-    setError('');
+    clearFeedback();
 
     if (!form.memberId) {
-      setError('Select the mining company where the incident occurred.');
+      showFeedback('Select the mining company where the incident occurred.', VALIDATION_FEEDBACK_TITLE);
       setSaving(false);
       return;
     }
     if (!form.incidentDate || !form.incidentType || !form.severity || !form.investigationStatus) {
-      setError('Incident date, type, severity, and investigation status are required.');
+      showFeedback('Incident date, type, severity, and investigation status are required.', VALIDATION_FEEDBACK_TITLE);
       setSaving(false);
       return;
     }
     const { location } = form;
     if (!location.province || !location.district) {
-      setError('Province and district are required. Ask an administrator to set your operating area if they are missing.');
+      showFeedback('Province and district are required. Ask an administrator to set your operating area if they are missing.', VALIDATION_FEEDBACK_TITLE);
       setSaving(false);
       return;
     }
     if (!location.sector || !location.cell || !location.village) {
-      setError('Select sector, cell, and village for the incident location.');
+      showFeedback('Select district, sector, cell, and village for the incident location.', VALIDATION_FEEDBACK_TITLE);
+      setSaving(false);
+      return;
+    }
+    const fatalitiesCount = Number(form.fatalities) || 0;
+    if (fatalitiesCount > 0 && !form.deceasedPersonNames.trim()) {
+      showFeedback('Enter the full names of people who died in the accident.', VALIDATION_FEEDBACK_TITLE);
+      setSaving(false);
+      return;
+    }
+    const injuredCount = Number(form.personsInjured) || 0;
+    if (injuredCount > 0 && !form.injuredPersonNames.trim()) {
+      showFeedback('Enter the names of injured persons when injuries are recorded.', VALIDATION_FEEDBACK_TITLE);
       setSaving(false);
       return;
     }
@@ -279,7 +303,7 @@ export default function MiningIncidentsPage({
       setIsModalOpen(false);
       await fetchData();
     } catch (err) {
-      setError(normalizeError(err));
+      showFeedback(normalizeError(err), editingIncident ? 'Could not update incident' : 'Could not record incident');
     } finally {
       setSaving(false);
     }
@@ -291,7 +315,7 @@ export default function MiningIncidentsPage({
       setDeleteTarget(null);
       await fetchData();
     } catch (e) {
-      setError(normalizeError(e));
+      showFeedback(normalizeError(e), 'Could not delete mining incident');
     }
   }
 
@@ -310,9 +334,12 @@ export default function MiningIncidentsPage({
         incidentType: incidentTypeLabel(row.incidentType),
         severity: severityLabel(row.severity),
         workArea: row.workArea || '—',
+        district: row.district || '—',
         location: incidentLocationLabel(row),
         personsInjured: row.personsInjured ?? 0,
+        injuredNames: formatPersonNamesList(row.injuredPersonNames),
         fatalities: row.fatalities ?? 0,
+        deceasedNames: formatPersonNamesList(row.deceasedPersonNames),
         investigationStatus: investigationStatusLabel(row.investigationStatus),
         notes: row.notes || '—',
       })),
@@ -329,9 +356,12 @@ export default function MiningIncidentsPage({
       { key: 'incidentType', label: 'Incident type' },
       { key: 'severity', label: 'Severity' },
       { key: 'workArea', label: 'Work area' },
-      { key: 'location', label: 'Location' },
+      { key: 'district', label: 'District' },
+      { key: 'location', label: 'Sector · Cell · Village' },
       { key: 'personsInjured', label: 'Injured' },
+      { key: 'injuredNames', label: 'Injured persons' },
       { key: 'fatalities', label: 'Fatalities' },
+      { key: 'deceasedNames', label: 'Deceased persons' },
       { key: 'investigationStatus', label: 'Investigation' },
       { key: 'notes', label: 'Notes' }
     );
@@ -381,7 +411,7 @@ export default function MiningIncidentsPage({
           <header className="members-header">
             <div className="mining-incidents-header-text">
               <p>
-                Record operational accidents and safety incidents at mining companies. Province and district are taken from your operating area.
+                Record operational accidents with Rwanda administrative location (district, sector, cell, village) and document injured persons and fatalities by name.
               </p>
             </div>
             <div className="members-header-actions mining-incidents-header-actions">
@@ -408,8 +438,6 @@ export default function MiningIncidentsPage({
             />
           </section>
 
-          {error && !isModalOpen ? <p className="members-error" role="alert">{error}</p> : null}
-
           <section className="members-table-card">
             {loading ? (
               <p className="members-loading">Loading mining incidents…</p>
@@ -423,8 +451,9 @@ export default function MiningIncidentsPage({
                       <th>Mining company</th>
                       <th>Type</th>
                       <th>Severity</th>
+                      <th>District</th>
                       <th>Location</th>
-                      <th>Injuries</th>
+                      <th>Casualties</th>
                       <th>Status</th>
                       <th aria-label="Actions" />
                     </tr>
@@ -432,7 +461,7 @@ export default function MiningIncidentsPage({
                   <tbody>
                     {filteredIncidents.length === 0 ? (
                       <tr>
-                        <td colSpan={showEngineerColumn ? 9 : 8} className="members-empty">
+                        <td colSpan={showEngineerColumn ? 10 : 9} className="members-empty">
                           No mining incidents recorded yet.
                         </td>
                       </tr>
@@ -446,11 +475,26 @@ export default function MiningIncidentsPage({
                           <td data-label="Severity">
                             <span className={severityClass(row.severity)}>{severityLabel(row.severity)}</span>
                           </td>
+                          <td data-label="District">{row.district || '—'}</td>
                           <td data-label="Location">{incidentLocationLabel(row)}</td>
-                          <td data-label="Injuries" className="mining-incidents-impact">
-                            {row.personsInjured ?? 0}
-                            {Number(row.fatalities) > 0 ? (
-                              <span className="mining-incidents-fatal" title="Fatalities">{` / ${row.fatalities} fatal`}</span>
+                          <td data-label="Casualties" className="mining-incidents-impact">
+                            <div className="mining-incidents-casualty-summary">
+                              <span>{row.personsInjured ?? 0} injured</span>
+                              {Number(row.fatalities) > 0 ? (
+                                <span className="mining-incidents-fatal">{row.fatalities} deceased</span>
+                              ) : (
+                                <span className="mining-incidents-casualty-muted">No fatalities</span>
+                              )}
+                            </div>
+                            {row.injuredPersonNames ? (
+                              <p className="mining-incidents-names" title="Injured persons">
+                                {formatPersonNamesList(row.injuredPersonNames)}
+                              </p>
+                            ) : null}
+                            {row.deceasedPersonNames ? (
+                              <p className="mining-incidents-names mining-incidents-names--deceased" title="Deceased persons">
+                                {formatPersonNamesList(row.deceasedPersonNames)}
+                              </p>
                             ) : null}
                           </td>
                           <td data-label="Status">
@@ -498,7 +542,6 @@ export default function MiningIncidentsPage({
             </div>
 
             <form onSubmit={onSubmit} className="member-modal-form mining-incident-form">
-              {error ? <div className="member-modal-error" role="alert">{error}</div> : null}
 
               <div className="mining-incident-form-section">
                 <h3 className="mining-incident-section-title">Incident details</h3>
@@ -567,7 +610,17 @@ export default function MiningIncidentsPage({
               </div>
 
               <div className="mining-incident-form-section">
-                <h3 className="mining-incident-section-title">Incident location</h3>
+                <h3 className="mining-incident-section-title">Site location (Rwanda)</h3>
+                <p className="mining-incident-section-hint">
+                  Record the exact administrative location of the incident — district, sector, cell, and village.
+                  {lockStaffLocation ? ' Province and district are set from your operating area.' : ''}
+                </p>
+                {form.location.district && form.location.sector && form.location.cell && form.location.village ? (
+                  <div className="mining-incident-location-preview" aria-live="polite">
+                    <span className="mining-incident-location-preview-label">Selected location</span>
+                    <strong>{formatMiningIncidentLocation(form.location)}</strong>
+                  </div>
+                ) : null}
                 <LocationCascade
                   value={form.location}
                   onChange={onLocationChange}
@@ -578,8 +631,11 @@ export default function MiningIncidentsPage({
                 />
               </div>
 
-              <div className="mining-incident-form-section">
-                <h3 className="mining-incident-section-title">Impact & response</h3>
+              <div className="mining-incident-form-section mining-incident-form-section--casualties">
+                <h3 className="mining-incident-section-title">Casualties & affected persons</h3>
+                <p className="mining-incident-section-hint">
+                  Record counts and full names. Use one name per line when listing multiple people.
+                </p>
                 <div className="mining-incident-form-grid">
                   <label className="member-form-field">
                     <span className="member-form-label">Persons injured</span>
@@ -587,10 +643,46 @@ export default function MiningIncidentsPage({
                   </label>
 
                   <label className="member-form-field">
-                    <span className="member-form-label">Fatalities</span>
+                    <span className="member-form-label">
+                      Fatalities{Number(form.fatalities) > 0 ? <span className="required"> *</span> : null}
+                    </span>
                     <input type="number" name="fatalities" min="0" value={form.fatalities} onChange={onFieldChange} />
                   </label>
 
+                  <label className="member-form-field mining-incident-field-wide">
+                    <span className="member-form-label">
+                      Names of injured persons{Number(form.personsInjured) > 0 ? <span className="required"> *</span> : null}
+                    </span>
+                    <textarea
+                      name="injuredPersonNames"
+                      value={form.injuredPersonNames}
+                      onChange={onFieldChange}
+                      rows={3}
+                      maxLength={2000}
+                      placeholder={'Jean Baptiste Uwimana\nMarie Claire Mukamana'}
+                    />
+                  </label>
+
+                  <label className="member-form-field mining-incident-field-wide">
+                    <span className="member-form-label">
+                      Names of people who died{Number(form.fatalities) > 0 ? <span className="required"> *</span> : null}
+                    </span>
+                    <textarea
+                      name="deceasedPersonNames"
+                      value={form.deceasedPersonNames}
+                      onChange={onFieldChange}
+                      rows={3}
+                      maxLength={2000}
+                      placeholder={'Full legal name of each person who died in the accident'}
+                      className={Number(form.fatalities) > 0 ? 'mining-incident-textarea--required' : ''}
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div className="mining-incident-form-section">
+                <h3 className="mining-incident-section-title">Impact & response</h3>
+                <div className="mining-incident-form-grid">
                   <label className="member-form-field mining-incident-field-wide">
                     <span className="member-form-label">Equipment involved</span>
                     <input
@@ -720,6 +812,14 @@ export default function MiningIncidentsPage({
           </div>
         </div>
       )}
+
+      <FeedbackModal
+        open={!!feedback?.message}
+        title={feedback?.title}
+        message={feedback?.message}
+        variant={feedback?.variant || 'error'}
+        onClose={clearFeedback}
+      />
     </>
   );
 }

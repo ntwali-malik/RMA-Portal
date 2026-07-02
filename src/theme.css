@@ -32,6 +32,11 @@
   --rma-info-bg: #eef6f4;
 
   /* Layout */
+  --bp-sm: 480px;
+  --bp-md: 768px;
+  --bp-lg: 900px;
+  --bp-xl: 1024px;
+  --bp-2xl: 1280px;
   --rma-radius: 12px;
   --rma-radius-lg: 16px;
   --rma-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);

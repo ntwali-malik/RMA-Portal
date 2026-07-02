@@ -1,5 +1,5 @@
 import { getStoredToken } from '../auth/authStorage';
-import { ApiError, getUserApiBaseUrl } from './userService';
+import { ApiError, applyApiTunnelHeaders, getUserApiBaseUrl } from './userService';
 
 const BASE = '/api/v1/field-visits';
 
@@ -15,6 +15,7 @@ async function fieldVisitRequest(path = '', options = {}) {
   if (json !== undefined && json !== null) {
     headers['Content-Type'] = 'application/json';
   }
+  applyApiTunnelHeaders(headers);
 
   const res = await fetch(url, {
     ...rest,
@@ -83,6 +84,7 @@ export async function fetchFieldVisitPdfBlob(id) {
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
+  applyApiTunnelHeaders(headers);
   const res = await fetch(url, { headers });
   if (!res.ok) {
     throw new ApiError(res.statusText || 'Failed to load PDF', { status: res.status });

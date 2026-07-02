@@ -21,6 +21,7 @@ export default function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const signupNotice = location.state?.signupNotice;
+  const sessionExpired = location.state?.sessionExpired;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -138,6 +139,12 @@ export default function LoginPage() {
               <h2>Welcome back</h2>
               <p>Sign in to continue to your dashboard</p>
             </header>
+
+            {sessionExpired ? (
+              <div className="login-alert login-alert--info" role="status">
+                Your session ended due to inactivity. Please sign in again.
+              </div>
+            ) : null}
 
             {signupNotice ? (
               <div className="login-alert login-alert--success" role="status">

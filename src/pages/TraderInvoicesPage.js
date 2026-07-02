@@ -385,7 +385,7 @@ export default function TraderInvoicesPage({ embedded = false }) {
             </header>
             <form className="invoice-modal-form" onSubmit={handleSubmitPayment}>
               <label>
-                Amount you paid (RWF)
+                Amount you paid (Rwf)
                 <input
                   type="number"
                   min="0.01"

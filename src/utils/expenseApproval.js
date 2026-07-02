@@ -1,4 +1,6 @@
-/** Expense requests at or above this amount (RWF) require chairman approval after E.S. */
+import { formatCompactRwf } from './currencyFormat';
+
+/** Expense requests at or above this amount (Rwf) require chairman approval after E.S. */
 export const CHAIRMAN_APPROVAL_THRESHOLD = 2_500_000;
 
 export function requiresChairmanApproval(amount) {
@@ -7,13 +9,5 @@ export function requiresChairmanApproval(amount) {
 }
 
 export function chairmanApprovalThresholdLabel() {
-  return formatRwfThreshold(CHAIRMAN_APPROVAL_THRESHOLD);
-}
-
-function formatRwfThreshold(value) {
-  return new Intl.NumberFormat('en-RW', {
-    style: 'currency',
-    currency: 'RWF',
-    maximumFractionDigits: 0,
-  }).format(value);
+  return formatCompactRwf(CHAIRMAN_APPROVAL_THRESHOLD);
 }

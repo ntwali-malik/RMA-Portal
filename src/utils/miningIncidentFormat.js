@@ -1,3 +1,5 @@
+import { formatLocationPath } from '../services/locationService';
+
 export const INCIDENT_TYPES = [
   { value: 'COLLAPSE', label: 'Ground collapse / cave-in' },
   { value: 'EQUIPMENT_FAILURE', label: 'Equipment failure' },
@@ -8,6 +10,7 @@ export const INCIDENT_TYPES = [
   { value: 'VEHICLE', label: 'Vehicle / haulage incident' },
   { value: 'ELECTRICAL', label: 'Electrical incident' },
   { value: 'FLOODING', label: 'Flooding / water ingress' },
+  { value: 'THEFT', label: 'Theft' },
   { value: 'OTHER', label: 'Other operational incident' },
 ];
 
@@ -69,4 +72,27 @@ export function investigationStatusClass(value) {
   if (s === 'IN_PROGRESS') return 'incident-status incident-status--progress';
   if (s === 'OPEN') return 'incident-status incident-status--open';
   return 'incident-status';
+}
+
+/** Full Rwanda admin path for display (district → village). */
+export function formatMiningIncidentLocation(row) {
+  return formatLocationPath([row?.district, row?.sector, row?.cell, row?.village]) || '—';
+}
+
+/** Normalize newline- or comma-separated person names for tables and exports. */
+export function formatPersonNamesList(text) {
+  if (!text || !String(text).trim()) return '—';
+  return String(text)
+    .split(/\n|,/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(', ');
+}
+
+export function countPersonNames(text) {
+  if (!text || !String(text).trim()) return 0;
+  return String(text)
+    .split(/\n|,/)
+    .map((part) => part.trim())
+    .filter(Boolean).length;
 }

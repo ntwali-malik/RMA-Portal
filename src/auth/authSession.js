@@ -155,7 +155,7 @@ export function canManageUsers() {
 
 /** View RMA contribution history (read-only roles included). */
 export function canViewMineralTransactionsFor(role, user) {
-  if (hasRoleFor(role, 'ADMIN', 'FINANCE', 'MTRADER', 'EXSEC', 'OPMGR')) return true;
+  if (hasRoleFor(role, 'ADMIN', 'FINANCE', 'MTRADER', 'EXSEC', 'OPMGR', 'CHAIRMAN')) return true;
   return isRecoveryOfficerStaffUser(user);
 }
 
@@ -233,17 +233,17 @@ export function canViewOwnInvoices() {
 
 /** Operational and financial reporting views. */
 export function canAccessReportsFor(role) {
-  return hasRoleFor(role, 'ADMIN', 'FINANCE', 'EXSEC', 'STAFF', 'MTRADER', 'OPMGR');
+  return hasRoleFor(role, 'ADMIN', 'FINANCE', 'EXSEC', 'CHAIRMAN', 'STAFF', 'MTRADER', 'OPMGR');
 }
 
 /** Read invoice data inside Reports (no invoice management UI). */
 export function canViewReportInvoicesFor(role) {
-  return hasRoleFor(role, 'ADMIN', 'FINANCE', 'EXSEC');
+  return hasRoleFor(role, 'ADMIN', 'FINANCE', 'EXSEC', 'CHAIRMAN');
 }
 
 /** Load members/minerals catalog into the shared overview for report tabs. */
 export function canLoadReportCatalogFor(role) {
-  return hasRoleFor(role, 'ADMIN', 'OPMGR', 'EXSEC');
+  return hasRoleFor(role, 'ADMIN', 'OPMGR', 'EXSEC', 'CHAIRMAN');
 }
 
 export function canAccessReports() {
@@ -308,20 +308,26 @@ export function canAccessMiningIncidentsFor(role, user) {
   return isMineEngineerStaffUser(user);
 }
 
+/** Read mining incidents in the staff member's assigned province and district (geologists — view only). */
+export function canViewAreaMiningIncidentsFor(role, user) {
+  if (isAdminRole(role) || role === 'OPMGR' || role === 'EXSEC' || role === 'CHAIRMAN') return true;
+  return isGeologistStaffUser(user);
+}
+
 /** Field visit register in Reports (all staff visits). */
 export function canViewFieldVisitReportsFor(role) {
-  return hasRoleFor(role, 'ADMIN', 'OPMGR', 'EXSEC');
+  return hasRoleFor(role, 'ADMIN', 'OPMGR', 'EXSEC', 'CHAIRMAN');
 }
 
 /** Environmental inspection register in Reports (all staff inspections). */
 export function canViewEnvironmentalInspectionReportsFor(role, user) {
-  if (hasRoleFor(role, 'ADMIN', 'OPMGR', 'EXSEC')) return true;
+  if (hasRoleFor(role, 'ADMIN', 'OPMGR', 'EXSEC', 'CHAIRMAN')) return true;
   return isEnvironmentalCoordinatorStaffUser(user);
 }
 
 /** Mining incident register in Reports (all staff incidents). */
 export function canViewMiningIncidentReportsFor(role) {
-  return hasRoleFor(role, 'ADMIN', 'OPMGR', 'EXSEC');
+  return hasRoleFor(role, 'ADMIN', 'OPMGR', 'EXSEC', 'CHAIRMAN');
 }
 
 /** Record and review contribution recovery cases. */
@@ -332,5 +338,15 @@ export function canAccessRecoveryCasesFor(role, user) {
 
 /** Recovery case register in Reports (all staff cases). */
 export function canViewRecoveryCaseReportsFor(role) {
-  return hasRoleFor(role, 'ADMIN', 'OPMGR', 'EXSEC', 'FINANCE');
+  return hasRoleFor(role, 'ADMIN', 'OPMGR', 'EXSEC', 'FINANCE', 'CHAIRMAN');
+}
+
+/** Submit and manage own weekly activity reports (all staff). */
+export function canAccessWeeklyReportsFor(role) {
+  return hasRoleFor(role, 'ADMIN', 'OPMGR', 'STAFF');
+}
+
+/** Review all staff weekly reports (executive / operations oversight). */
+export function canViewAllWeeklyReportsFor(role) {
+  return hasRoleFor(role, 'ADMIN', 'OPMGR', 'EXSEC', 'CHAIRMAN');
 }

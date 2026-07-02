@@ -104,8 +104,10 @@
   overflow: auto;
 }
 
-.recovery-cases-page .members-table-card table {
-  min-width: 960px;
+@media (min-width: 769px) {
+  .recovery-cases-page .members-table-card table {
+    min-width: 960px;
+  }
 }
 
 @media (max-width: 640px) {

@@ -11,6 +11,8 @@ import {
   updateFieldVisit,
 } from '../services/fieldVisitService';
 import PdfViewerModal from '../components/PdfViewerModal';
+import FeedbackModal from '../components/FeedbackModal';
+import { useFeedbackModal, VALIDATION_FEEDBACK_TITLE } from '../hooks/useFeedbackModal';
 import { captureDeviceGps, formatGps } from '../utils/deviceGps';
 import { extractCoordinatesFromPdf } from '../utils/pdfCoordinates';
 import { exportReportToExcel, exportReportToPdf } from '../utils/reportExport';
@@ -65,7 +67,7 @@ export default function FieldVisitsPage({
   const [visits, setVisits] = useState([]);
   const [members, setMembers] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const { feedback, showFeedback, clearFeedback } = useFeedbackModal();
   const [saving, setSaving] = useState(false);
   const [query, setQuery] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -126,7 +128,7 @@ export default function FieldVisitsPage({
 
   const fetchData = useCallback(async () => {
     setLoading(true);
-    setError('');
+    clearFeedback();
     try {
       const [visitData, memberData] = await Promise.all([
         listFieldVisits(),
@@ -140,7 +142,7 @@ export default function FieldVisitsPage({
         window.location.assign('/login');
         return;
       }
-      setError(normalizeError(e));
+      showFeedback(normalizeError(e), 'Could not load field visits');
       setVisits([]);
       setMembers([]);
     } finally {
@@ -179,7 +181,7 @@ export default function FieldVisitsPage({
     setForm({ ...emptyForm, visitDate: todayIso() });
     setPdfFile(null);
     setGpsMessage('');
-    setError('');
+    clearFeedback();
     setIsModalOpen(true);
   }
 
@@ -194,7 +196,7 @@ export default function FieldVisitsPage({
     });
     setPdfFile(null);
     setGpsMessage('');
-    setError('');
+    clearFeedback();
     setIsModalOpen(true);
   }
 
@@ -212,17 +214,17 @@ export default function FieldVisitsPage({
     const file = e.target.files?.[0];
     if (!file) return;
     if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
-      setError('Please choose a PDF geology report.');
+      showFeedback('Please choose a PDF geology report.', VALIDATION_FEEDBACK_TITLE);
       e.target.value = '';
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
-      setError('PDF must be 5 MB or smaller.');
+      showFeedback('PDF must be 5 MB or smaller.', VALIDATION_FEEDBACK_TITLE);
       e.target.value = '';
       return;
     }
     setPdfFile(file);
-    setError('');
+    clearFeedback();
     const fromPdf = await extractCoordinatesFromPdf(file);
     if (fromPdf) {
       setForm((prev) => ({
@@ -282,20 +284,20 @@ export default function FieldVisitsPage({
   async function onSubmit(e) {
     e.preventDefault();
     setSaving(true);
-    setError('');
+    clearFeedback();
 
     if (!form.memberId) {
-      setError('Select the mining site (member) you visited.');
+      showFeedback('Select the mining site (member) you visited.', VALIDATION_FEEDBACK_TITLE);
       setSaving(false);
       return;
     }
     if (!form.visitDate) {
-      setError('Visit date is required.');
+      showFeedback('Visit date is required.', VALIDATION_FEEDBACK_TITLE);
       setSaving(false);
       return;
     }
     if (!editingVisit && !pdfFile) {
-      setError('Attach the geology report PDF.');
+      showFeedback('Attach the geology report PDF.', VALIDATION_FEEDBACK_TITLE);
       setSaving(false);
       return;
     }
@@ -310,7 +312,7 @@ export default function FieldVisitsPage({
       setIsModalOpen(false);
       await fetchData();
     } catch (err) {
-      setError(normalizeError(err));
+      showFeedback(normalizeError(err), editingVisit ? 'Could not update field visit' : 'Could not record field visit');
     } finally {
       setSaving(false);
     }
@@ -322,7 +324,7 @@ export default function FieldVisitsPage({
       setDeleteTarget(null);
       await fetchData();
     } catch (e) {
-      setError(normalizeError(e));
+      showFeedback(normalizeError(e), 'Could not delete field visit');
     }
   }
 
@@ -423,8 +425,6 @@ export default function FieldVisitsPage({
             />
           </section>
 
-          {error && !isModalOpen ? <p className="members-error" role="alert">{error}</p> : null}
-
           <section className="members-table-card">
             {loading ? (
               <p className="members-loading">Loading field visits…</p>
@@ -508,7 +508,6 @@ export default function FieldVisitsPage({
             </div>
 
             <form onSubmit={onSubmit} className="member-modal-form field-visit-form">
-              {error ? <div className="member-modal-error" role="alert">{error}</div> : null}
 
               <label className="member-form-field">
                 <span className="member-form-label">Mining site <span className="required">*</span></span>
@@ -668,6 +667,14 @@ export default function FieldVisitsPage({
           onDownload={pdfViewer.download}
         />
       ) : null}
+
+      <FeedbackModal
+        open={!!feedback?.message}
+        title={feedback?.title}
+        message={feedback?.message}
+        variant={feedback?.variant || 'error'}
+        onClose={clearFeedback}
+      />
     </>
   );
 }

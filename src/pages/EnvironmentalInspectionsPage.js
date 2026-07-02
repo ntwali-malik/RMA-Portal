@@ -9,8 +9,10 @@ import {
   updateEnvironmentalInspection,
 } from '../services/environmentalInspectionService';
 import LocationCascade from '../components/LocationCascade';
+import FeedbackModal from '../components/FeedbackModal';
+import { useFeedbackModal, VALIDATION_FEEDBACK_TITLE } from '../hooks/useFeedbackModal';
 import { formatLocationPath } from '../services/locationService';
-import { isEnvironmentalistStaffUser, isEnvironmentalCoordinatorStaffUser } from '../auth/authSession';
+import { isEnvironmentalistStaffUser } from '../auth/authSession';
 import { exportReportToExcel, exportReportToPdf } from '../utils/reportExport';
 import './membersPage.css';
 import './environmentalInspectionsPage.css';
@@ -77,7 +79,7 @@ export default function EnvironmentalInspectionsPage({
   const [inspections, setInspections] = useState([]);
   const [members, setMembers] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const { feedback, showFeedback, clearFeedback } = useFeedbackModal();
   const [saving, setSaving] = useState(false);
   const [query, setQuery] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -88,7 +90,7 @@ export default function EnvironmentalInspectionsPage({
 
   const fetchData = useCallback(async () => {
     setLoading(true);
-    setError('');
+    clearFeedback();
     try {
       const [inspectionData, memberData] = await Promise.all([
         listEnvironmentalInspections(),
@@ -102,13 +104,13 @@ export default function EnvironmentalInspectionsPage({
         window.location.assign('/login');
         return;
       }
-      setError(normalizeError(e));
+      showFeedback(normalizeError(e), 'Could not load environmental inspections');
       setInspections([]);
       setMembers([]);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [clearFeedback, showFeedback]);
 
   useEffect(() => {
     fetchData();
@@ -144,7 +146,7 @@ export default function EnvironmentalInspectionsPage({
   function openCreateModal() {
     setEditingInspection(null);
     setForm(emptyForm(currentUser));
-    setError('');
+    clearFeedback();
     setIsModalOpen(true);
   }
 
@@ -162,7 +164,7 @@ export default function EnvironmentalInspectionsPage({
         village: inspection.village || '',
       },
     });
-    setError('');
+    clearFeedback();
     setIsModalOpen(true);
   }
 
@@ -197,26 +199,26 @@ export default function EnvironmentalInspectionsPage({
   async function onSubmit(e) {
     e.preventDefault();
     setSaving(true);
-    setError('');
+    clearFeedback();
 
     if (!form.memberId) {
-      setError('Select the mining site (member) you inspected.');
+      showFeedback('Select the mining site (member) you inspected.', VALIDATION_FEEDBACK_TITLE);
       setSaving(false);
       return;
     }
     if (!form.visitDate) {
-      setError('Visit date is required.');
+      showFeedback('Visit date is required.', VALIDATION_FEEDBACK_TITLE);
       setSaving(false);
       return;
     }
     const { location } = form;
     if (!location.province || !location.district) {
-      setError('Province and district are required. Ask an administrator to set your operating area if they are missing.');
+      showFeedback('Province and district are required. Ask an administrator to set your operating area if they are missing.', VALIDATION_FEEDBACK_TITLE);
       setSaving(false);
       return;
     }
     if (!location.sector || !location.cell || !location.village) {
-      setError('Select sector, cell, and village for the inspection location.');
+      showFeedback('Select sector, cell, and village for the inspection location.', VALIDATION_FEEDBACK_TITLE);
       setSaving(false);
       return;
     }
@@ -231,7 +233,7 @@ export default function EnvironmentalInspectionsPage({
       setIsModalOpen(false);
       await fetchData();
     } catch (err) {
-      setError(normalizeError(err));
+      showFeedback(normalizeError(err), editingInspection ? 'Could not update inspection' : 'Could not record inspection');
     } finally {
       setSaving(false);
     }
@@ -243,7 +245,7 @@ export default function EnvironmentalInspectionsPage({
       setDeleteTarget(null);
       await fetchData();
     } catch (e) {
-      setError(normalizeError(e));
+      showFeedback(normalizeError(e), 'Could not delete environmental inspection');
     }
   }
 
@@ -358,8 +360,6 @@ export default function EnvironmentalInspectionsPage({
             />
           </section>
 
-          {error && !isModalOpen ? <p className="members-error" role="alert">{error}</p> : null}
-
           <section className="members-table-card">
             {loading ? (
               <p className="members-loading">Loading environmental inspections…</p>
@@ -435,7 +435,6 @@ export default function EnvironmentalInspectionsPage({
             </div>
 
             <form onSubmit={onSubmit} className="member-modal-form env-inspection-form">
-              {error ? <div className="member-modal-error" role="alert">{error}</div> : null}
 
               <label className="member-form-field">
                 <span className="member-form-label">Mining site <span className="required">*</span></span>
@@ -541,6 +540,14 @@ export default function EnvironmentalInspectionsPage({
           </div>
         </div>
       )}
+
+      <FeedbackModal
+        open={!!feedback?.message}
+        title={feedback?.title}
+        message={feedback?.message}
+        variant={feedback?.variant || 'error'}
+        onClose={clearFeedback}
+      />
     </>
   );
 }

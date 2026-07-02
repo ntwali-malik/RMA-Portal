@@ -1,0 +1,101 @@
+import { getStoredToken } from '../auth/authStorage';
+import { ApiError, applyApiTunnelHeaders, getUserApiBaseUrl } from './userService';
+
+const BASE = '/api/v1/staff-weekly-reports';
+
+async function weeklyReportRequest(path = '', options = {}) {
+  const { json, headers: initHeaders, ...rest } = options;
+  const url = `${getUserApiBaseUrl()}${BASE}${path}`;
+
+  const headers = { ...(initHeaders || {}) };
+  const token = getStoredToken();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  if (json !== undefined && json !== null) {
+    headers['Content-Type'] = 'application/json';
+  }
+  applyApiTunnelHeaders(headers);
+
+  const res = await fetch(url, {
+    ...rest,
+    headers,
+    body: json !== undefined && json !== null ? JSON.stringify(json) : rest.body,
+  });
+
+  if (res.status === 204) {
+    return null;
+  }
+
+  const contentType = res.headers.get('content-type') || '';
+  const isJson = contentType.includes('application/json');
+  let body;
+  try {
+    if (isJson) {
+      const text = await res.text();
+      body = text ? JSON.parse(text) : null;
+    } else {
+      body = await res.text();
+    }
+  } catch {
+    body = null;
+  }
+
+  if (!res.ok) {
+    const message =
+      (typeof body === 'string' && body) ||
+      (body && typeof body === 'object' && (body.message || body.error || body.status)) ||
+      res.statusText ||
+      'Request failed';
+    throw new ApiError(String(message), { status: res.status, body });
+  }
+
+  return body;
+}
+
+export function listStaffWeeklyReports() {
+  return weeklyReportRequest();
+}
+
+export function getStaffWeeklyReport(id) {
+  return weeklyReportRequest(`/${encodeURIComponent(id)}`);
+}
+
+export function createStaffWeeklyReport(payload) {
+  return weeklyReportRequest('', { method: 'POST', json: payload });
+}
+
+export function updateStaffWeeklyReport(id, payload) {
+  return weeklyReportRequest(`/${encodeURIComponent(id)}`, { method: 'PUT', json: payload });
+}
+
+export function deleteStaffWeeklyReport(id) {
+  return weeklyReportRequest(`/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export async function fetchStaffWeeklyReportPdfBlob(id) {
+  const url = `${getUserApiBaseUrl()}${BASE}/${encodeURIComponent(id)}/pdf`;
+  const headers = {};
+  const token = getStoredToken();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  applyApiTunnelHeaders(headers);
+  const res = await fetch(url, { headers });
+  if (!res.ok) {
+    throw new ApiError(res.statusText || 'Failed to load PDF', { status: res.status });
+  }
+  return res.blob();
+}
+
+export async function downloadStaffWeeklyReportPdf(id, fileName = 'weekly-report.pdf') {
+  const blob = await fetchStaffWeeklyReportPdfBlob(id);
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = objectUrl;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(objectUrl);
+}

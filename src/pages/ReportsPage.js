@@ -5,7 +5,7 @@ import { getMonthlyInvoiceSummary, getReceivablesSummary } from '../services/inv
 import { formatGps } from '../utils/deviceGps';
 import { formatLocationPath } from '../services/locationService';
 import { recoveryStatusLabel, recoveryTypeLabel } from '../utils/recoveryCaseFormat';
-import { incidentTypeLabel, investigationStatusLabel, severityLabel } from '../utils/miningIncidentFormat';
+import { formatMiningIncidentLocation, formatPersonNamesList, incidentTypeLabel, investigationStatusLabel, severityLabel } from '../utils/miningIncidentFormat';
 import { formatPortalUserName } from '../utils/userDisplayName';
 import { formatExpenseAmount, formatRwf } from '../utils/currencyFormat';
 import { formatMemberRoles, memberHasRole } from '../utils/memberRoles';
@@ -102,9 +102,11 @@ function allowedTabsByRole(role, user) {
   if (role === 'ADMIN') return ['supply', 'members', 'expenses', 'invoices', 'field-visits', 'environmental-inspections', 'mining-incidents', 'recovery-cases'];
   if (role === 'FINANCE') return ['expenses', 'invoices', 'recovery-cases'];
   if (role === 'EXSEC') return ['supply', 'members', 'expenses', 'invoices', 'field-visits', 'environmental-inspections', 'mining-incidents', 'recovery-cases'];
-  if (role === 'CHAIRMAN') return ['expenses'];
+  if (role === 'CHAIRMAN') {
+    return ['supply', 'members', 'expenses', 'invoices', 'field-visits', 'environmental-inspections', 'mining-incidents', 'recovery-cases'];
+  }
   if (role === 'STAFF') {
-    if (isGeologistStaffUser(user)) return ['my-field-visits', 'my-expenses'];
+    if (isGeologistStaffUser(user)) return ['my-field-visits', 'area-mining-incidents', 'my-expenses'];
     if (isEnvironmentalistStaffUser(user)) return ['my-environmental-inspections', 'my-expenses'];
     if (isEnvironmentalCoordinatorStaffUser(user)) return ['environmental-inspections', 'my-expenses'];
     if (isMineEngineerStaffUser(user)) return ['my-mining-incidents', 'my-expenses'];
@@ -126,6 +128,7 @@ function tabLabel(tab) {
   if (tab === 'environmental-inspections') return 'Environmental inspections';
   if (tab === 'my-environmental-inspections') return 'My environmental inspections';
   if (tab === 'mining-incidents') return 'Mining incidents';
+  if (tab === 'area-mining-incidents') return 'Area mining incidents';
   if (tab === 'my-mining-incidents') return 'My mining incidents';
   if (tab === 'recovery-cases') return 'Recovery cases';
   if (tab === 'my-recovery-cases') return 'My recovery cases';
@@ -145,7 +148,7 @@ function isEnvInspectionTab(tab) {
 }
 
 function isMiningIncidentTab(tab) {
-  return tab === 'mining-incidents' || tab === 'my-mining-incidents';
+  return tab === 'mining-incidents' || tab === 'area-mining-incidents' || tab === 'my-mining-incidents';
 }
 
 function isRecoveryCaseTab(tab) {
@@ -536,6 +539,9 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
       if (!Number.isFinite(currentUserId)) return [];
       return miningIncidents.filter((row) => Number(row.staffId) === Number(currentUserId));
     }
+    if (activeTab === 'area-mining-incidents') {
+      return miningIncidents;
+    }
     return miningIncidents;
   }, [miningIncidents, activeTab, currentUserId]);
 
@@ -767,7 +773,7 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
           { key: 'mineral', label: 'Mineral' },
           { key: 'quantity', label: 'Qty (kg)' },
           { key: 'unitPrice', label: 'Unit price' },
-          { key: 'total', label: 'Total (RWF)' },
+          { key: 'total', label: 'Total (Rwf)' },
         ],
         rows: umusanzuReport.rows.map((r) => ({
           date: r.date,
@@ -790,6 +796,9 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
         columns: [
           { key: 'company', label: 'Company' },
           { key: 'tin', label: 'TIN' },
+          { key: 'miningLicense', label: 'Mining license' },
+          { key: 'traderLicense', label: 'Trader license' },
+          { key: 'location', label: 'Location' },
           { key: 'district', label: 'District' },
           { key: 'representative', label: 'Representative' },
           { key: 'roles', label: 'Roles' },
@@ -800,6 +809,9 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
         rows: memberRows.map((m) => ({
           company: m.companyName || '—',
           tin: m.tinNumber || '—',
+          miningLicense: m.miningLicenseNumber || '—',
+          traderLicense: m.traderLicenseNumber || '—',
+          location: formatLocationPath([m.province, m.district, m.sector, m.cell, m.village]) || '—',
           district: m.district || '—',
           representative: m.representativeName || '—',
           roles: formatMemberRoles(m) || '—',
@@ -824,7 +836,7 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
             { key: 'trader', label: 'Trader' },
             { key: 'transactions', label: 'Transactions' },
             { key: 'minerals', label: 'Minerals' },
-            { key: 'billable', label: 'Billable (RWF)' },
+            { key: 'billable', label: 'Billable (Rwf)' },
             { key: 'quantity', label: 'Quantity (kg)' },
             { key: 'status', label: 'Invoice status', badge: true, badgeKind: 'invoice' },
             { key: 'reference', label: 'Reference' },
@@ -939,22 +951,28 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
     }
     if (isMiningIncidentTab(activeTab)) {
       const isMy = activeTab === 'my-mining-incidents';
+      const isArea = activeTab === 'area-mining-incidents';
       const columns = [
         { key: 'date', label: 'Incident date' },
         ...(isMy ? [] : [{ key: 'engineer', label: 'Mine engineer' }]),
         { key: 'site', label: 'Mining company' },
         { key: 'type', label: 'Type' },
         { key: 'severity', label: 'Severity' },
-        { key: 'location', label: 'Location' },
+        { key: 'district', label: 'District' },
+        { key: 'location', label: 'Sector · Cell · Village' },
         { key: 'injured', label: 'Injured' },
+        { key: 'injuredNames', label: 'Injured persons' },
         { key: 'fatalities', label: 'Fatalities' },
+        { key: 'deceasedNames', label: 'Deceased persons' },
         { key: 'status', label: 'Investigation' },
         { key: 'notes', label: 'Notes' },
       ];
       return {
-        title: isMy ? 'My mining incidents' : 'Staff mining incidents',
+        title: isMy ? 'My mining incidents' : isArea ? 'Area mining incidents' : 'Staff mining incidents',
         subtitle: isMy
           ? `Your operational accident reports · ${monthLabel(month) || 'all periods'}`
+          : isArea
+            ? `Operational accidents in your assigned province and district · ${monthLabel(month) || 'all periods'}`
           : `RMA mine engineer incident reports across mining companies · ${monthLabel(month) || 'all periods'}`,
         kpiMode: 'mining-incidents',
         miningIncidentStats,
@@ -965,9 +983,12 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
           site: row.memberName || '—',
           type: incidentTypeLabel(row.incidentType),
           severity: severityLabel(row.severity),
-          location: formatLocationPath([row.sector, row.cell, row.village]) || '—',
+          district: row.district || '—',
+          location: formatMiningIncidentLocation(row),
           injured: row.personsInjured ?? 0,
+          injuredNames: formatPersonNamesList(row.injuredPersonNames),
           fatalities: row.fatalities ?? 0,
+          deceasedNames: formatPersonNamesList(row.deceasedPersonNames),
           status: investigationStatusLabel(row.investigationStatus),
           notes: row.notes || '—',
         })),
@@ -982,9 +1003,9 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
         ...(isMy ? [] : [{ key: 'officer', label: 'Recovery officer' }]),
         { key: 'site', label: 'Mineral trader' },
         { key: 'type', label: 'Type' },
-        { key: 'expected', label: 'Expected (RWF)' },
-        { key: 'recovered', label: 'Recovered (RWF)' },
-        { key: 'outstanding', label: 'Outstanding (RWF)' },
+        { key: 'expected', label: 'Expected (Rwf)' },
+        { key: 'recovered', label: 'Recovered (Rwf)' },
+        { key: 'outstanding', label: 'Outstanding (Rwf)' },
         { key: 'status', label: 'Status' },
         { key: 'summary', label: 'Summary' },
       ];
@@ -1250,8 +1271,8 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
         { key: 'trader', label: 'Mineral trader' },
         { key: 'mineral', label: 'Mineral' },
         { key: 'quantity', label: 'Qty (kg)' },
-        { key: 'unitPrice', label: 'Unit price (RWF)' },
-        { key: 'total', label: 'Total (RWF)' },
+        { key: 'unitPrice', label: 'Unit price (Rwf)' },
+        { key: 'total', label: 'Total (Rwf)' },
       ];
       exportRows = umusanzuReport.rows.map((r) => ({
         date: r.date,
@@ -1510,7 +1531,7 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
                 </select>
               </label>
             ) : null}
-            {activeTab === 'mining-incidents' ? (
+            {(activeTab === 'mining-incidents' || activeTab === 'area-mining-incidents') ? (
               <label className="reports-filter">
                 <span>Mine engineer</span>
                 <select value={miningIncidentEngineerId} onChange={(e) => setMiningIncidentEngineerId(e.target.value)}>
@@ -1684,7 +1705,7 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
                 <span className="reports-kpi-label">Mining companies</span>
                 <strong className="reports-kpi-value">{selected.miningIncidentStats.sites.toLocaleString()}</strong>
               </article>
-              {activeTab === 'mining-incidents' ? (
+              {(activeTab === 'mining-incidents' || activeTab === 'area-mining-incidents') ? (
                 <article className="reports-kpi-card">
                   <span className="reports-kpi-label">Mine engineers</span>
                   <strong className="reports-kpi-value">{selected.miningIncidentStats.engineers.toLocaleString()}</strong>
@@ -1762,7 +1783,7 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
                       selected.rows.map((row, idx) => (
                         <tr key={`umusanzu-${idx}`}>
                           {selected.columns.map((col) => (
-                            <td key={`${col.key}-${idx}`}>{String(row[col.key] ?? '—')}</td>
+                            <td key={`${col.key}-${idx}`} data-label={col.label}>{String(row[col.key] ?? '—')}</td>
                           ))}
                         </tr>
                       ))
@@ -1812,7 +1833,7 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
                     selected.rows.map((row, idx) => (
                       <tr key={`report-row-${idx}`}>
                         {selected.columns.map((col) => (
-                          <td key={`${col.key}-${idx}`}>
+                          <td key={`${col.key}-${idx}`} data-label={col.label}>
                           {col.isRowAction ? (
                             row.hasPdf ? (
                               <button

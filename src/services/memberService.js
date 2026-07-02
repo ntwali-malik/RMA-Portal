@@ -1,5 +1,5 @@
 import { getStoredToken } from '../auth/authStorage';
-import { ApiError, getUserApiBaseUrl } from './userService';
+import { ApiError, applyApiTunnelHeaders, getUserApiBaseUrl } from './userService';
 
 /**
  * API client for Spring {@code MemberController} ({@code /api/v1/members}).
@@ -23,6 +23,7 @@ async function memberRequest(path = '', options = {}) {
   if (json !== undefined && json !== null) {
     headers['Content-Type'] = 'application/json';
   }
+  applyApiTunnelHeaders(headers);
 
   const res = await fetch(url, {
     ...rest,

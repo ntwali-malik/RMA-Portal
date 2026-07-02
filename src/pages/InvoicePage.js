@@ -666,7 +666,7 @@ export default function InvoicePage({ embedded = false }) {
             </header>
             <form className="invoice-modal-form" onSubmit={submitPayment}>
               <label>
-                Amount (RWF)
+                Amount (Rwf)
                 <input
                   type="number"
                   min="0.01"

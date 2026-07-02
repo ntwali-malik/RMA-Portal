@@ -187,15 +187,15 @@ export default function EmployeesPage({ embedded = false }) {
                   ) : (
                     filtered.map((row) => (
                       <tr key={row.id}>
-                        <td>{row.fullName}</td>
-                        <td>{row.jobTitle || '—'}</td>
-                        <td>{row.defaultSalary != null ? formatRwf(row.defaultSalary) : '—'}</td>
-                        <td>
+                        <td data-label="Name">{row.fullName}</td>
+                        <td data-label="Job title">{row.jobTitle || '—'}</td>
+                        <td data-label="Default salary">{row.defaultSalary != null ? formatRwf(row.defaultSalary) : '—'}</td>
+                        <td data-label="Status">
                           <span className={`status-chip status-${row.active !== false ? 'active' : 'inactive'}`}>
                             {row.active !== false ? 'Active' : 'Inactive'}
                           </span>
                         </td>
-                        <td className="actions-cell">
+                        <td data-label="Actions" className="actions-cell">
                           <button type="button" className="btn-edit" onClick={() => openEdit(row)}>
                             Edit
                           </button>
@@ -232,7 +232,7 @@ export default function EmployeesPage({ embedded = false }) {
                 <input name="jobTitle" value={form.jobTitle} onChange={onFieldChange} maxLength={120} />
               </label>
               <label className="member-form-field">
-                <span className="member-form-label">Default salary (RWF)</span>
+                <span className="member-form-label">Default salary (Rwf)</span>
                 <input type="number" min="0" step="0.01" name="defaultSalary" value={form.defaultSalary} onChange={onFieldChange} />
               </label>
               <label className="member-form-field member-form-field--checkbox">

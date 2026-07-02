@@ -32,6 +32,7 @@ export default function LocationCascade({
   onChange,
   levels = 5,
   required = false,
+  requireFullLocation = false,
   disabled = false,
   className = '',
   lockProvince = false,
@@ -122,6 +123,8 @@ export default function LocationCascade({
     emit({ ...current, village: e.target.value });
   }
 
+  const provinceDistrictRequired = required || requireFullLocation;
+  const lowerLevelsRequired = requireFullLocation;
   const showDistrict = levels >= 2;
   const showSector = levels >= 3;
   const showCell = levels >= 4;
@@ -141,7 +144,7 @@ export default function LocationCascade({
       <div className="location-cascade-row">
         <label className="member-form-field location-cascade-field">
           <span className="member-form-label">
-            Province{required ? <span className="required"> *</span> : null}
+            Province{provinceDistrictRequired ? <span className="required"> *</span> : null}
           </span>
           {provinceLocked ? (
             <>
@@ -153,7 +156,7 @@ export default function LocationCascade({
               value={current.province}
               onChange={onProvinceChange}
               disabled={disabled || loading || !!loadError}
-              required={required}
+              required={provinceDistrictRequired}
             >
               <option value="">Select province</option>
               {provinces.map((name) => (
@@ -168,7 +171,7 @@ export default function LocationCascade({
         {showDistrict ? (
           <label className="member-form-field location-cascade-field">
             <span className="member-form-label">
-              District{required ? <span className="required"> *</span> : null}
+              District{provinceDistrictRequired ? <span className="required"> *</span> : null}
             </span>
             {districtLocked ? (
               <>
@@ -180,7 +183,7 @@ export default function LocationCascade({
                 value={current.district}
                 onChange={onDistrictChange}
                 disabled={disabled || loading || !!loadError || !current.province}
-                required={required}
+                required={provinceDistrictRequired}
               >
                 <option value="">Select district</option>
                 {districts.map((name) => (
@@ -199,13 +202,13 @@ export default function LocationCascade({
           {showSector ? (
             <label className="member-form-field location-cascade-field">
               <span className="member-form-label">
-                Sector{required ? <span className="required"> *</span> : null}
+                Sector{lowerLevelsRequired ? <span className="required"> *</span> : null}
               </span>
               <select
                 value={current.sector}
                 onChange={onSectorChange}
                 disabled={disabled || loading || !!loadError || !current.district}
-                required={required}
+                required={lowerLevelsRequired}
               >
                 <option value="">Select sector</option>
                 {sectors.map((name) => (
@@ -220,13 +223,13 @@ export default function LocationCascade({
           {showCell ? (
             <label className="member-form-field location-cascade-field">
               <span className="member-form-label">
-                Cell{required ? <span className="required"> *</span> : null}
+                Cell{lowerLevelsRequired ? <span className="required"> *</span> : null}
               </span>
               <select
                 value={current.cell}
                 onChange={onCellChange}
                 disabled={disabled || loading || !!loadError || !current.sector}
-                required={required}
+                required={lowerLevelsRequired}
               >
                 <option value="">Select cell</option>
                 {cells.map((name) => (
@@ -241,13 +244,13 @@ export default function LocationCascade({
           {showVillage ? (
             <label className="member-form-field location-cascade-field">
               <span className="member-form-label">
-                Village{required ? <span className="required"> *</span> : null}
+                Village{lowerLevelsRequired ? <span className="required"> *</span> : null}
               </span>
               <select
                 value={current.village}
                 onChange={onVillageChange}
                 disabled={disabled || loading || !!loadError || !current.cell}
-                required={required}
+                required={lowerLevelsRequired}
               >
                 <option value="">Select village</option>
                 {villages.map((name) => (

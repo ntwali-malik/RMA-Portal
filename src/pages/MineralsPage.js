@@ -317,7 +317,7 @@ export default function MineralsPage({ embedded = false, readOnly = false }) {
                     Price per unit <span className="field-required">*</span>
                   </span>
                   <div className="mineral-price-input">
-                    <span className="mineral-price-prefix">RWF</span>
+                    <span className="mineral-price-prefix">Rwf</span>
                     <input
                       name="price"
                       type="number"
@@ -333,7 +333,7 @@ export default function MineralsPage({ embedded = false, readOnly = false }) {
                   <span className="mineral-price-hint">
                     {form.unit
                       ? `Reference amount for one ${form.unit} of ${form.name.trim() || 'this mineral'}.`
-                      : 'Set the base reference price per unit (RWF).'}
+                      : 'Set the base reference price per unit (Rwf).'}
                   </span>
                 </label>
               </section>

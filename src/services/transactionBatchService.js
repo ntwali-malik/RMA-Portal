@@ -1,5 +1,5 @@
 import { getStoredToken } from '../auth/authStorage';
-import { ApiError, getUserApiBaseUrl } from './userService';
+import { ApiError, applyApiTunnelHeaders, getUserApiBaseUrl } from './userService';
 
 const BASE = '/api/v1/transaction-batches';
 
@@ -11,6 +11,7 @@ async function transactionBatchRequest(path = '', options = {}) {
   const token = getStoredToken();
   if (token) headers.Authorization = `Bearer ${token}`;
   if (json !== undefined && json !== null) headers['Content-Type'] = 'application/json';
+  applyApiTunnelHeaders(headers);
 
   const res = await fetch(url, {
     ...rest,

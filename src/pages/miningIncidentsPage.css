@@ -17,7 +17,7 @@
 }
 
 .mining-incident-modal {
-  width: min(760px, 100%);
+  width: min(820px, 100%);
 }
 
 .mining-incident-form {
@@ -45,6 +45,86 @@
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--rma-muted);
+}
+
+.mining-incident-section-hint {
+  margin: -0.35rem 0 0;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--rma-muted);
+  max-width: 52rem;
+}
+
+.mining-incident-location-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 12px;
+  border: 1px solid rgba(31, 143, 119, 0.22);
+  background: linear-gradient(180deg, rgba(31, 143, 119, 0.08) 0%, #fff 100%);
+}
+
+.mining-incident-location-preview-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #0f766e;
+}
+
+.mining-incident-location-preview strong {
+  font-size: 0.92rem;
+  color: #134e4a;
+  line-height: 1.4;
+}
+
+.mining-incident-form-section--casualties {
+  background: linear-gradient(180deg, rgba(254, 242, 242, 0.35) 0%, transparent 100%);
+  border-radius: 12px;
+  padding: 0.85rem 0.9rem 0.2rem;
+  border: 1px solid rgba(185, 28, 28, 0.1);
+}
+
+.mining-incident-textarea--required {
+  border-color: rgba(185, 28, 28, 0.35);
+  background: #fffbfb;
+}
+
+.mining-incidents-impact {
+  min-width: 10rem;
+  max-width: 16rem;
+  white-space: normal;
+}
+
+.mining-incidents-casualty-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.65rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.mining-incidents-casualty-muted {
+  color: var(--rma-muted);
+  font-weight: 500;
+}
+
+.mining-incidents-names {
+  margin: 0.35rem 0 0;
+  font-size: 0.76rem;
+  line-height: 1.4;
+  color: #475569;
+}
+
+.mining-incidents-names--deceased {
+  color: #991b1b;
+  font-weight: 500;
+}
+
+.mining-incidents-fatal {
+  color: #b91c1c;
+  font-weight: 600;
 }
 
 .mining-incident-form-grid {
@@ -131,24 +211,23 @@
   color: #15803d;
 }
 
-.mining-incidents-impact {
-  white-space: nowrap;
-}
-
-.mining-incidents-fatal {
-  color: #b91c1c;
-  font-weight: 600;
-}
-
 .mining-incidents-page.members-embedded {
   margin: 0;
   padding: 0;
+  flex: 1 1 0;
+  min-height: 0;
+  height: 100%;
+  max-height: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 
 .mining-incidents-page.members-embedded .members-shell {
   flex: 1 1 0;
   min-height: 0;
   max-width: none;
+  max-height: 100%;
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -175,6 +254,7 @@
   min-height: 140px;
   overflow: auto;
   scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
 }
 
 .mining-incidents-page.members-embedded .members-table-card thead th {
@@ -187,8 +267,141 @@
   overflow-x: auto;
 }
 
-.mining-incidents-page .members-table-card table {
-  min-width: 980px;
+@media (min-width: 769px) {
+  .mining-incidents-page .members-table-card table {
+    min-width: 980px;
+  }
+}
+
+@media (max-width: 900px) {
+  .mining-incidents-page.members-embedded .members-shell {
+    overflow-x: hidden;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    padding: 12px 14px calc(24px + env(safe-area-inset-bottom, 0px));
+    gap: 12px;
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 transparent;
+  }
+
+  .mining-incidents-page.members-embedded .members-shell::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  .mining-incidents-page.members-embedded .members-shell::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border-radius: 3px;
+  }
+
+  .mining-incidents-page.members-embedded .members-table-card {
+    flex: none;
+    min-height: auto;
+    overflow: visible;
+  }
+
+  .mining-incidents-page.members-embedded .members-table-card > .members-table-wrap {
+    flex: none;
+    min-height: auto;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .mining-incidents-page .members-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .mining-incidents-header-text p {
+    max-width: none;
+    line-height: 1.45;
+  }
+
+  .mining-incidents-header-actions {
+    width: 100%;
+    justify-content: stretch;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .mining-incidents-header-actions .btn-primary {
+    grid-column: 1 / -1;
+  }
+
+  .mining-incidents-header-actions .btn-secondary,
+  .mining-incidents-header-actions .btn-primary {
+    width: 100%;
+    justify-content: center;
+    text-align: center;
+    padding: 10px 12px;
+    font-size: 0.8125rem;
+  }
+
+  .mining-incidents-page .members-toolbar input {
+    width: 100%;
+  }
+
+  .mining-incidents-page .members-table-wrap {
+    overflow: visible;
+  }
+
+  .mining-incidents-page .members-table-card table {
+    min-width: 0 !important;
+  }
+
+  .mining-incidents-impact {
+    min-width: 0;
+    max-width: none;
+    text-align: left;
+  }
+
+  .mining-incidents-page .members-table-card td.mining-incidents-impact {
+    flex-direction: column;
+    align-items: stretch;
+    text-align: left;
+  }
+
+  .mining-incidents-page .members-table-card td.mining-incidents-impact::before {
+    margin-bottom: 4px;
+  }
+
+  .mining-incidents-casualty-summary {
+    justify-content: flex-start;
+  }
+
+  .mining-incidents-names {
+    text-align: left;
+    word-break: break-word;
+  }
+
+  .mining-incident-modal {
+    width: 100%;
+    max-width: 100%;
+    max-height: 92dvh;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .mining-incident-form {
+    max-height: none;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .mining-incident-section-hint {
+    max-width: none;
+  }
+
+  .mining-incidents-page:not(.members-embedded) .members-shell {
+    padding: 12px 14px 24px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
 }
 
 @media (max-width: 640px) {
@@ -198,5 +411,15 @@
 
   .mining-incident-checkbox {
     padding-top: 0;
+  }
+}
+
+@media (max-width: 480px) {
+  .mining-incidents-header-actions {
+    grid-template-columns: 1fr;
+  }
+
+  .mining-incidents-header-actions .btn-primary {
+    grid-column: auto;
   }
 }

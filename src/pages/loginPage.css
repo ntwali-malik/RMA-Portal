@@ -181,6 +181,12 @@
   border: 1px solid var(--rma-success-border);
 }
 
+.login-alert--info {
+  color: #1e40af;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+}
+
 /* Error popup modal */
 .login-error-modal-backdrop {
   position: fixed;

@@ -12,12 +12,16 @@ import { formatMemberRoles, memberRoles } from '../utils/memberRoles';
 import { canMutateMemberFor, canCreateMembersFor, getCurrentRole } from '../auth/authSession';
 import { OPMGR_MUTABLE_MEMBER_ROLE } from '../utils/memberRoles';
 import LocationCascade from '../components/LocationCascade';
+import FeedbackModal from '../components/FeedbackModal';
+import { VALIDATION_FEEDBACK_TITLE, REQUEST_FEEDBACK_TITLE } from '../hooks/useFeedbackModal';
 import { formatLocationPath, findProvinceForDistrict, loadRwandaLocations } from '../services/locationService';
 import './membersPage.css';
 
 const emptyForm = {
   companyName: '',
   tinNumber: '',
+  miningLicenseNumber: '',
+  traderLicenseNumber: '',
   province: '',
   district: '',
   sector: '',
@@ -65,6 +69,26 @@ function blankFields(keys) {
   return Object.fromEntries(keys.map((k) => [k, '']));
 }
 
+function normalizeLocationPart(value) {
+  return String(value || '').trim().toLowerCase();
+}
+
+function findMiningLocationConflict(members, form, excludeId) {
+  if (!form.roleMiningCompany) return null;
+  if (!form.province?.trim() || !form.district?.trim() || !form.sector?.trim() || !form.cell?.trim() || !form.village?.trim()) {
+    return null;
+  }
+  return members.find((member) => {
+    if (excludeId != null && Number(member.id) === Number(excludeId)) return false;
+    if (!memberRoles(member).includes('MINING_COMPANY')) return false;
+    return normalizeLocationPart(member.province) === normalizeLocationPart(form.province)
+      && normalizeLocationPart(member.district) === normalizeLocationPart(form.district)
+      && normalizeLocationPart(member.sector) === normalizeLocationPart(form.sector)
+      && normalizeLocationPart(member.cell) === normalizeLocationPart(form.cell)
+      && normalizeLocationPart(member.village) === normalizeLocationPart(form.village);
+  }) || null;
+}
+
 function buildMemberPayload(form) {
   const roles = [];
   if (form.roleMiningCompany) roles.push('MINING_COMPANY');
@@ -84,19 +108,23 @@ function buildMemberPayload(form) {
     status: form.status,
   };
   if (form.roleMiningCompany) {
+    payload.miningLicenseNumber = form.miningLicenseNumber?.trim() || null;
     MINING_FIELD_KEYS.forEach((key) => {
       payload[key] = form[key]?.trim() || null;
     });
   } else {
+    payload.miningLicenseNumber = null;
     MINING_FIELD_KEYS.forEach((key) => {
       payload[key] = null;
     });
   }
   if (form.roleMineralTrader) {
+    payload.traderLicenseNumber = form.traderLicenseNumber?.trim() || null;
     TRADER_FIELD_KEYS.forEach((key) => {
       payload[key] = form[key]?.trim() || null;
     });
   } else {
+    payload.traderLicenseNumber = null;
     TRADER_FIELD_KEYS.forEach((key) => {
       payload[key] = null;
     });
@@ -158,7 +186,7 @@ export default function MembersPage({
   const miningCompanyOnly = isOpMgrUser;
   const [members, setMembers] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [feedback, setFeedback] = useState(null);
   const [saving, setSaving] = useState(false);
   const [query, setQuery] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -168,9 +196,18 @@ export default function MembersPage({
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [form, setForm] = useState(emptyForm);
 
+  function showFeedback(message, title = REQUEST_FEEDBACK_TITLE) {
+    if (!message) return;
+    setFeedback({ message, title, variant: 'error' });
+  }
+
+  function clearFeedback() {
+    setFeedback(null);
+  }
+
   async function fetchMembers() {
     setLoading(true);
-    setError('');
+    clearFeedback();
     try {
       const data = await listMembers();
       setMembers(Array.isArray(data) ? data : []);
@@ -180,7 +217,7 @@ export default function MembersPage({
         navigate('/login', { replace: true });
         return;
       }
-      setError(normalizeError(e));
+      showFeedback(normalizeError(e), 'Could not load members');
     } finally {
       setLoading(false);
     }
@@ -196,7 +233,7 @@ export default function MembersPage({
     setForm(miningCompanyOnly
       ? { ...emptyForm, roleMiningCompany: true, roleMineralTrader: false }
       : emptyForm);
-    setError('');
+    clearFeedback();
     setIsModalOpen(true);
   }
 
@@ -215,6 +252,8 @@ export default function MembersPage({
     setForm({
       companyName: member.companyName || '',
       tinNumber: member.tinNumber || '',
+      miningLicenseNumber: member.miningLicenseNumber || '',
+      traderLicenseNumber: member.traderLicenseNumber || '',
       province,
       district: member.district || '',
       sector: member.sector || '',
@@ -239,7 +278,7 @@ export default function MembersPage({
       roleMineralTrader: memberRoles(member).includes('MINERAL_TRADER'),
       status: member.status || 'ACTIVE',
     });
-    setError('');
+    clearFeedback();
     setIsModalOpen(true);
   }
 
@@ -256,10 +295,10 @@ export default function MembersPage({
         [name]: type === 'checkbox' ? checked : value,
       };
       if (name === 'roleMiningCompany' && !checked) {
-        Object.assign(next, blankFields(MINING_FIELD_KEYS));
+        Object.assign(next, blankFields(MINING_FIELD_KEYS), { miningLicenseNumber: '' });
       }
       if (name === 'roleMineralTrader' && !checked) {
-        Object.assign(next, blankFields(TRADER_FIELD_KEYS));
+        Object.assign(next, blankFields(TRADER_FIELD_KEYS), { traderLicenseNumber: '' });
       }
       return next;
     });
@@ -279,27 +318,56 @@ export default function MembersPage({
   async function onSubmit(e) {
     e.preventDefault();
     setSaving(true);
-    setError('');
+    clearFeedback();
     const payload = buildMemberPayload(form);
     if (!payload.roles.length) {
-      setError(miningCompanyOnly
-        ? 'Mining company role is required.'
-        : 'Select at least one role (mining company and/or mineral trader).');
+      showFeedback(
+        miningCompanyOnly
+          ? 'Mining company role is required.'
+          : 'Select at least one role (mining company and/or mineral trader).',
+        VALIDATION_FEEDBACK_TITLE,
+      );
       setSaving(false);
       return;
     }
     if (miningCompanyOnly && !payload.roles.includes(OPMGR_MUTABLE_MEMBER_ROLE)) {
-      setError('Operation managers can only register mining companies.');
+      showFeedback('Operation managers can only register mining companies.', VALIDATION_FEEDBACK_TITLE);
       setSaving(false);
       return;
     }
     if (!payload.district?.trim()) {
-      setError('District is required. Select the full company location.');
+      showFeedback('District is required. Select the full company location.', VALIDATION_FEEDBACK_TITLE);
       setSaving(false);
       return;
     }
     if (!payload.province?.trim()) {
-      setError('Province is required. Select the full company location.');
+      showFeedback('Province is required. Select the full company location.', VALIDATION_FEEDBACK_TITLE);
+      setSaving(false);
+      return;
+    }
+    if (payload.roles.includes('MINING_COMPANY')) {
+      if (!payload.miningLicenseNumber?.trim()) {
+        showFeedback('Mining license number is required for mining companies.', VALIDATION_FEEDBACK_TITLE);
+        setSaving(false);
+        return;
+      }
+      if (!payload.sector?.trim() || !payload.cell?.trim() || !payload.village?.trim()) {
+        showFeedback('Mining companies require the full site location down to village level.', VALIDATION_FEEDBACK_TITLE);
+        setSaving(false);
+        return;
+      }
+      const locationConflict = findMiningLocationConflict(members, form, editingMember?.id);
+      if (locationConflict) {
+        showFeedback(
+          `Another mining company (${locationConflict.companyName}) is already registered at this location.`,
+          VALIDATION_FEEDBACK_TITLE,
+        );
+        setSaving(false);
+        return;
+      }
+    }
+    if (payload.roles.includes('MINERAL_TRADER') && !payload.traderLicenseNumber?.trim()) {
+      showFeedback('Trader license number is required for mineral traders.', VALIDATION_FEEDBACK_TITLE);
       setSaving(false);
       return;
     }
@@ -317,7 +385,7 @@ export default function MembersPage({
         navigate('/login', { replace: true });
         return;
       }
-      setError(normalizeError(err));
+      showFeedback(normalizeError(err), editingMember ? 'Could not update member' : 'Could not create member');
     } finally {
       setSaving(false);
     }
@@ -335,7 +403,7 @@ export default function MembersPage({
         navigate('/login', { replace: true });
         return;
       }
-      setError(normalizeError(e));
+      showFeedback(normalizeError(e), 'Could not delete member');
     }
   }
 
@@ -348,7 +416,7 @@ export default function MembersPage({
     const q = query.trim().toLowerCase();
     if (!q) return members;
     return members.filter((m) =>
-      [m.companyName, m.tinNumber, m.district, m.representativeName, m.email, m.phone, m.status]
+      [m.companyName, m.tinNumber, m.miningLicenseNumber, m.traderLicenseNumber, m.district, m.representativeName, m.email, m.phone, m.status]
         .concat([
           ...memberRoles(m),
           m.mineManager,
@@ -387,13 +455,11 @@ export default function MembersPage({
           <section className="members-toolbar">
             <input
               type="search"
-              placeholder="Search by company, TIN, district, email..."
+              placeholder="Search by company, TIN, license, district, email..."
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
           </section>
-
-          {error ? <p className="members-error" role="alert">{error}</p> : null}
 
           <section className="members-table-card">
             {loading ? (
@@ -405,6 +471,7 @@ export default function MembersPage({
                     <tr>
                       <th>Company</th>
                       <th>TIN Number</th>
+                      <th>License</th>
                       <th>Location</th>
                       <th>Representative</th>
                       <th>Phone</th>
@@ -416,7 +483,7 @@ export default function MembersPage({
                   <tbody>
                     {filteredMembers.length === 0 ? (
                       <tr>
-                        <td colSpan={8} className="members-empty">
+                        <td colSpan={9} className="members-empty">
                           No members found.
                         </td>
                       </tr>
@@ -428,6 +495,21 @@ export default function MembersPage({
                           </td>
                           <td data-label="TIN Number">
                             <span className="member-tin">{member.tinNumber}</span>
+                          </td>
+                          <td data-label="License">
+                            <div className="member-license-stack">
+                              {memberRoles(member).includes('MINING_COMPANY') && member.miningLicenseNumber ? (
+                                <span className="member-license-chip" title="Mining license">
+                                  M: {member.miningLicenseNumber}
+                                </span>
+                              ) : null}
+                              {memberRoles(member).includes('MINERAL_TRADER') && member.traderLicenseNumber ? (
+                                <span className="member-license-chip member-license-chip--trader" title="Trader license">
+                                  T: {member.traderLicenseNumber}
+                                </span>
+                              ) : null}
+                              {!member.miningLicenseNumber && !member.traderLicenseNumber ? '—' : null}
+                            </div>
                           </td>
                           <td data-label="Location">
                             {formatLocationPath([
@@ -507,6 +589,7 @@ export default function MembersPage({
                     <span className="member-form-label">Company location</span>
                     <LocationCascade
                       required
+                      requireFullLocation={form.roleMiningCompany}
                       value={{
                         province: form.province,
                         district: form.district,
@@ -516,6 +599,11 @@ export default function MembersPage({
                       }}
                       onChange={onLocationChange}
                     />
+                    {form.roleMiningCompany ? (
+                      <p className="member-form-hint">
+                        Mining companies must have a unique site address. No two mining companies can share the same province, district, sector, cell, and village.
+                      </p>
+                    ) : null}
                   </label>
                   <label className="member-form-field">
                     <span className="member-form-label">Representative Name</span>
@@ -564,7 +652,20 @@ export default function MembersPage({
 
               {form.roleMiningCompany ? (
                 <section className="member-form-section">
-                  <h3>Mining company personnel</h3>
+                  <h3>Mining company license & personnel</h3>
+                  <div className="member-form-grid member-form-grid--two">
+                    <label className="member-form-field">
+                      <span className="member-form-label">Mining license number</span>
+                      <input
+                        name="miningLicenseNumber"
+                        value={form.miningLicenseNumber}
+                        onChange={onFieldChange}
+                        required
+                        maxLength={64}
+                        placeholder="Unique mining company license"
+                      />
+                    </label>
+                  </div>
                   <div className="member-personnel-grid">
                     <PersonnelContactRow
                       nameLabel="Mine Manager"
@@ -604,7 +705,20 @@ export default function MembersPage({
 
               {form.roleMineralTrader ? (
                 <section className="member-form-section">
-                  <h3>Mineral trader personnel</h3>
+                  <h3>Mineral trader license & personnel</h3>
+                  <div className="member-form-grid member-form-grid--two">
+                    <label className="member-form-field">
+                      <span className="member-form-label">Trader license number</span>
+                      <input
+                        name="traderLicenseNumber"
+                        value={form.traderLicenseNumber}
+                        onChange={onFieldChange}
+                        required
+                        maxLength={64}
+                        placeholder="Unique mineral trader license"
+                      />
+                    </label>
+                  </div>
                   <div className="member-personnel-grid">
                     <PersonnelContactRow
                       nameLabel="Operations Manager"
@@ -727,6 +841,16 @@ export default function MembersPage({
                 <dl className="member-view-dl">
                   <dt>Company Name</dt><dd>{viewMember.companyName || '—'}</dd>
                   <dt>TIN Number</dt><dd>{viewMember.tinNumber || '—'}</dd>
+                  {memberRoles(viewMember).includes('MINING_COMPANY') ? (
+                    <>
+                      <dt>Mining license</dt><dd>{viewMember.miningLicenseNumber || '—'}</dd>
+                    </>
+                  ) : null}
+                  {memberRoles(viewMember).includes('MINERAL_TRADER') ? (
+                    <>
+                      <dt>Trader license</dt><dd>{viewMember.traderLicenseNumber || '—'}</dd>
+                    </>
+                  ) : null}
                   <dt>Location</dt>
                   <dd>
                     {formatLocationPath([
@@ -836,6 +960,14 @@ export default function MembersPage({
           </div>
         </div>
       )}
+
+      <FeedbackModal
+        open={!!feedback?.message}
+        title={feedback?.title}
+        message={feedback?.message}
+        variant={feedback?.variant || 'error'}
+        onClose={clearFeedback}
+      />
     </>
   );
 }

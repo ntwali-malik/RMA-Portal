@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import SessionTimeoutGuard from './components/SessionTimeoutGuard';
 import { getLoginChallenge, getMustChangePassword, getStoredToken, isPendingOtp, setMustChangePassword, setStoredUserRole } from './auth/authStorage';
 import { getCurrentUser, setUserServiceAuthTokenGetter } from './services/userService';
 import LoginPage from './pages/LoginPage';
@@ -60,6 +61,7 @@ function App() {
 
   return (
     <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <SessionTimeoutGuard>
       <Routes>
         <Route path="/" element={<Navigate to="/login" replace />} />
         <Route path="/login" element={<LoginPage />} />
@@ -221,6 +223,14 @@ function App() {
           }
         />
         <Route
+          path="/weekly-reports"
+          element={
+            <ProtectedRoute>
+              <RmaDashboard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
           path="/transaction-batches"
           element={
             <ProtectedRoute>
@@ -230,6 +240,7 @@ function App() {
         />
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Routes>
+      </SessionTimeoutGuard>
     </BrowserRouter>
   );
 }

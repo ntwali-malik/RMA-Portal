@@ -1,5 +1,5 @@
 import { getStoredToken } from '../auth/authStorage';
-import { ApiError, getUserApiBaseUrl } from './userService';
+import { ApiError, applyApiTunnelHeaders, getUserApiBaseUrl } from './userService';
 
 const BASE = '/api/v1/expenses';
 
@@ -15,6 +15,7 @@ async function expenseRequest(path = '', options = {}) {
   if (json !== undefined && json !== null) {
     headers['Content-Type'] = 'application/json';
   }
+  applyApiTunnelHeaders(headers);
 
   const res = await fetch(url, {
     ...rest,
@@ -90,10 +91,13 @@ export function markExpensePaid(id) {
 
 export async function downloadExpenseAttachment(id, fileName = 'expense-attachment.pdf') {
   const url = `${getUserApiBaseUrl()}${BASE}/${encodeURIComponent(id)}/attachment`;
+  const headers = {};
   const token = getStoredToken();
-  const res = await fetch(url, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  applyApiTunnelHeaders(headers);
+  const res = await fetch(url, { headers });
 
   if (!res.ok) {
     let body = null;

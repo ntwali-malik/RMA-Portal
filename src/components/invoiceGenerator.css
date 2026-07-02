@@ -314,6 +314,58 @@
   color: var(--inv-muted);
 }
 
+@media screen and (max-width: 768px) {
+  .rma-invoice {
+    max-width: 100%;
+  }
+
+  .rma-invoice-sheet {
+    min-height: auto;
+    padding: 8mm 6mm;
+  }
+
+  .rma-inv-header {
+    grid-template-columns: 48px 1fr 48px;
+    gap: 6px;
+  }
+
+  .rma-inv-header-title h1 {
+    font-size: 1rem;
+  }
+
+  .rma-inv-header-title p {
+    font-size: 0.72rem;
+  }
+
+  .rma-inv-columns {
+    grid-template-columns: 1fr;
+  }
+
+  .rma-inv-footer-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .rma-inv-footer-col--right {
+    text-align: left;
+  }
+
+  .rma-inv-signature {
+    width: 100%;
+    max-width: 220px;
+  }
+
+  .rma-inv-table th,
+  .rma-inv-table td {
+    padding: 6px 8px;
+    font-size: 0.68rem;
+    white-space: normal;
+  }
+
+  .rma-inv-table thead th {
+    font-size: 0.55rem;
+  }
+}
+
 /* Print */
 @media print {
   .rma-invoice {

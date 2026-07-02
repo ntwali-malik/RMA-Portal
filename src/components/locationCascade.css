@@ -10,6 +10,12 @@
   grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
 }
 
+@media (max-width: 480px) {
+  .location-cascade-row {
+    grid-template-columns: 1fr;
+  }
+}
+
 .location-cascade-field select {
   width: 100%;
 }

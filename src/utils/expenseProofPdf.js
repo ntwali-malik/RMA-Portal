@@ -1,5 +1,5 @@
 import { jsPDF } from 'jspdf';
-import { formatExpenseAmount } from './currencyFormat';
+import { formatExpenseAmount, normalizeCurrencyCode } from './currencyFormat';
 import { ES_LABEL } from './roleLabels';
 import { requiresChairmanApproval } from './expenseApproval';
 
@@ -120,7 +120,7 @@ export async function exportExpenseProofPdf(expense, options = {}) {
   const reference = buildExpenseReference(expense);
   const logoDataUrl = await loadImageAsDataUrl(getLogoUrl());
   const items = lineItemsForPdf(expense);
-  const currency = expense.currency || 'RWF';
+  const currency = expense.currency ? normalizeCurrencyCode(expense.currency) : 'Rwf';
 
   const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
   const pageWidth = pdf.internal.pageSize.getWidth();

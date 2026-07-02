@@ -443,16 +443,16 @@ export default function UsersPage({ embedded = false }) {
                   <tbody>
                     {pendingUsers.map((u) => (
                       <tr key={`pending-${u.id}`}>
-                        <td>
+                        <td data-label="Name">
                           <div className="users-name-cell">
                             <span className="users-avatar" aria-hidden="true">{userInitials(u)}</span>
                             <span>{userDisplayName(u)}</span>
                           </div>
                         </td>
-                        <td>{u.email || '—'}</td>
-                        <td>{u.phone || '—'}</td>
-                        <td>{ROLE_LABELS[normalizeRole(u.role)] || u.role || '—'}</td>
-                        <td className="users-pending-actions">
+                        <td data-label="Email">{u.email || '—'}</td>
+                        <td data-label="Phone">{u.phone || '—'}</td>
+                        <td data-label="Requested role">{ROLE_LABELS[normalizeRole(u.role)] || u.role || '—'}</td>
+                        <td data-label="Actions" className="users-pending-actions">
                           <button type="button" className="btn-primary users-approve-btn" onClick={() => onApprove(u)}>
                             Approve
                           </button>

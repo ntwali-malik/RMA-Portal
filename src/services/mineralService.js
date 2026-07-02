@@ -1,5 +1,5 @@
 import { getStoredToken } from '../auth/authStorage';
-import { ApiError, getUserApiBaseUrl } from './userService';
+import { ApiError, applyApiTunnelHeaders, getUserApiBaseUrl } from './userService';
 
 const MINERALS_BASE_PATH = '/api/v1/minerals';
 
@@ -20,6 +20,7 @@ async function mineralRequest(path = '', options = {}) {
   if (json !== undefined && json !== null) {
     headers['Content-Type'] = 'application/json';
   }
+  applyApiTunnelHeaders(headers);
 
   const res = await fetch(url, {
     ...rest,

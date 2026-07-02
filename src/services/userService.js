@@ -5,11 +5,17 @@
 
 import { getStoredToken } from '../auth/authStorage';
 
-const DEFAULT_BASE = 'http://localhost:8080';
+const DEFAULT_BASE = 'https://counting-morality-crystal.ngrok-free.dev';
 
 function getBaseUrl() {
   const base = process.env.REACT_APP_API_BASE_URL || DEFAULT_BASE;
   return base.replace(/\/$/, '');
+}
+
+function applyTunnelHeaders(headers) {
+  if (getBaseUrl().includes('ngrok')) {
+    headers['ngrok-skip-browser-warning'] = 'true';
+  }
 }
 
 /** Default reads JWT from storage so requests work before {@link setUserServiceAuthTokenGetter} runs (child effects vs parent). */
@@ -56,6 +62,8 @@ async function request(path, options = {}) {
   if (json !== undefined && json !== null) {
     headers['Content-Type'] = 'application/json';
   }
+
+  applyTunnelHeaders(headers);
 
   const res = await fetch(url, {
     ...rest,
@@ -110,6 +118,7 @@ async function requestFormData(path, formData, init = {}) {
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
+  applyTunnelHeaders(headers);
   // Let browser set multipart boundary — do not set Content-Type
 
   const res = await fetch(url, {
@@ -312,6 +321,7 @@ export async function getMyAvatarBlob() {
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
+  applyTunnelHeaders(headers);
   const res = await fetch(url, { headers });
   if (res.status === 404) {
     return null;
@@ -355,4 +365,4 @@ export function getMyAvatarUrl() {
   return `${getBaseUrl()}/api/users/me/avatar`;
 }
 
-export { getBaseUrl as getUserApiBaseUrl };
+export { getBaseUrl as getUserApiBaseUrl, applyTunnelHeaders as applyApiTunnelHeaders };

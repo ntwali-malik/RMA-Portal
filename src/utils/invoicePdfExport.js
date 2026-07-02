@@ -215,7 +215,7 @@ export async function buildInvoicePdfDocument(data) {
   const tableX = margin;
   const colPositions = buildColPositions(tableX, colWidths);
   const cellAligns = ['center', 'left', 'left', 'right', 'right', 'right'];
-  const headers = ['#', 'PERIOD', 'MINERAL', 'WEIGHT (KG)', 'PRICE/KG (RWF)', 'TOTAL (RWF)'];
+  const headers = ['#', 'PERIOD', 'MINERAL', 'WEIGHT (KG)', 'PRICE/KG (Rwf)', 'TOTAL (Rwf)'];
 
   drawBox(pdf, tableX, y, contentW, tableH);
 

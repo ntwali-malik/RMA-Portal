@@ -66,6 +66,49 @@
   flex: 1;
 }
 
+.expenses-header-filters {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.expenses-status-filter {
+  border: 1px solid #c7d2fe;
+  border-radius: 12px;
+  background: #eef2ff;
+  color: #312e81;
+  padding: 10px 12px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.expenses-chairman-banner {
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid #c7d2fe;
+  background: linear-gradient(180deg, #eef2ff 0%, #f8fafc 100%);
+}
+
+.expenses-chairman-banner-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.expenses-chairman-banner-text strong {
+  font-size: 0.88rem;
+  color: #312e81;
+}
+
+.expenses-chairman-banner-text span {
+  font-size: 0.8rem;
+  color: #4338ca;
+  line-height: 1.45;
+}
+
 .expenses-header input {
   width: min(480px, 100%);
   border: 1px solid var(--rma-border);
@@ -1645,19 +1688,21 @@
   }
 
   .expenses-actions {
-    width: 1%;
+    width: auto;
   }
 
-  .expenses-table-card .exp-table {
-    min-width: 720px;
-  }
+  @media (min-width: 901px) {
+    .expenses-table-card .exp-table {
+      min-width: 720px;
+    }
 
-  .exp-col-request {
-    min-width: 280px;
-  }
+    .exp-col-request {
+      min-width: 280px;
+    }
 
-  .exp-col-status {
-    min-width: 300px;
+    .exp-col-status {
+      min-width: 300px;
+    }
   }
 }
 

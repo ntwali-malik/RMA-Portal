@@ -1436,6 +1436,21 @@
     padding: 12px;
   }
 
+  .members-embedded .members-shell {
+    padding: 12px;
+  }
+
+  .members-embedded .members-table-card {
+    overflow: visible;
+    min-height: auto;
+  }
+
+  .members-embedded .members-table-card > .members-table-wrap {
+    overflow: visible;
+    flex: none;
+    min-height: auto;
+  }
+
   .members-table-wrap {
     overflow: visible;
   }
@@ -1518,5 +1533,35 @@
   .member-modal-actions .btn-primary {
     flex: 1;
   }
+}
+
+.member-form-hint {
+  margin: 8px 0 0;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--rma-muted, #64748b);
+}
+
+.member-license-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.member-license-chip {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #0f766e;
+  background: rgba(15, 118, 110, 0.1);
+}
+
+.member-license-chip--trader {
+  color: #1d4ed8;
+  background: rgba(29, 78, 216, 0.1);
 }
 

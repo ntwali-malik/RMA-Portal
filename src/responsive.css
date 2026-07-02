@@ -1,0 +1,422 @@
+/* Global responsive utilities — loaded after page styles */
+
+/* ── Shell ─────────────────────────────────────────────────── */
+.rma-root,
+.rma-splash {
+  min-height: 100dvh;
+  height: 100dvh;
+}
+
+.rma-main {
+  min-width: 0;
+  overflow-x: clip;
+}
+
+.dash-content {
+  min-width: 0;
+}
+
+/* Sidebar column width only on desktop (mobile drawer uses fixed positioning) */
+@media (min-width: 901px) {
+  .rma-root {
+    grid-template-columns: 210px 1fr;
+  }
+}
+
+@media (max-width: 900px) {
+  .rma-root {
+    grid-template-columns: 1fr;
+  }
+
+  .dash-content {
+    padding: 12px;
+  }
+}
+
+@media (max-width: 480px) {
+  .rma-topbar {
+    padding: 10px 12px;
+  }
+
+  .dash-content {
+    padding: 10px;
+  }
+}
+
+/* ── Embedded list pages (dashboard routes) ────────────────── */
+@media (max-width: 768px) {
+  .members-embedded .members-shell {
+    padding: 12px !important;
+    overflow: auto;
+  }
+
+  .members-embedded .members-table-card {
+    overflow: visible;
+    min-height: auto;
+  }
+
+  .members-embedded .members-table-card > .members-table-wrap,
+  .members-embedded .users-pending-card .members-table-wrap {
+    overflow: visible !important;
+    flex: none !important;
+    min-height: auto !important;
+  }
+
+  .members-page .members-table-card table,
+  .users-page .members-table-card table,
+  .field-visits-page .members-table-card table,
+  .env-inspections-page .members-table-card table,
+  .mining-incidents-page .members-table-card table,
+  .recovery-cases-page .members-table-card table,
+  .weekly-reports-page .members-table-card table {
+    min-width: 0 !important;
+  }
+
+  .users-page .members-table-wrap,
+  .field-visits-page .members-table-wrap,
+  .env-inspections-page .members-table-wrap,
+  .mining-incidents-page .members-table-wrap,
+  .recovery-cases-page .members-table-wrap,
+  .weekly-reports-page .members-table-wrap {
+    overflow-x: visible;
+  }
+
+  .members-header {
+    flex-direction: column;
+    align-items: stretch !important;
+    gap: 10px;
+  }
+
+  .members-header-actions {
+    width: 100%;
+    justify-content: stretch;
+  }
+
+  .field-visits-header-actions,
+  .env-inspections-header-actions,
+  .mining-incidents-header-actions,
+  .recovery-cases-header-actions,
+  .weekly-reports-header-actions {
+    justify-content: stretch;
+  }
+
+  .field-visits-header-actions .btn-primary,
+  .env-inspections-header-actions .btn-primary,
+  .mining-incidents-header-actions .btn-primary,
+  .recovery-cases-header-actions .btn-primary {
+    flex: 1;
+  }
+}
+
+/* ── Dashboard tables & charts ───────────────────────────── */
+@media (max-width: 768px) {
+  .table-card .tbl-wrap,
+  .compact-table-card .tbl-wrap,
+  .staff-requests-card .tbl-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .table-card tbody td,
+  .compact-table-card tbody td,
+  .staff-requests-card tbody td {
+    white-space: normal;
+  }
+
+  .mine-incident-bar-row {
+    grid-template-columns: minmax(0, 1fr) 2fr auto;
+    gap: 6px;
+  }
+
+  .mine-incident-bar-label {
+    font-size: 0.72rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .dash-intro {
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .dash-intro-metrics {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .dash-shortcuts {
+    gap: 8px;
+  }
+
+  .dash-shortcut {
+    flex: 1 1 calc(50% - 4px);
+    min-width: 0;
+    text-align: center;
+    font-size: 0.72rem;
+    padding: 8px 6px;
+  }
+
+  .card-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .card-head .btn-primary {
+    align-self: stretch;
+    text-align: center;
+  }
+}
+
+@media (max-width: 480px) {
+  .dash-shortcut {
+    flex: 1 1 100%;
+  }
+
+  .kpi-card {
+    padding: 12px;
+  }
+
+  .mine-incident-bar-row {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+
+  .mine-incident-bar-track {
+    grid-column: 1 / -1;
+  }
+
+  .mine-incident-bar-value {
+    justify-self: start;
+  }
+}
+
+/* ── Reports card tables ───────────────────────────────────── */
+@media (max-width: 768px) {
+  .reports-page {
+    padding: 0;
+  }
+
+  .reports-table-wrap {
+    overflow: visible;
+    border: none;
+  }
+
+  .reports-table-wrap table,
+  .reports-table-wrap thead,
+  .reports-table-wrap tbody,
+  .reports-table-wrap th,
+  .reports-table-wrap td,
+  .reports-table-wrap tr,
+  .reports-table-wrap tfoot {
+    display: block;
+    width: 100%;
+  }
+
+  .reports-table-wrap thead {
+    display: none;
+  }
+
+  .reports-table-wrap tbody tr {
+    border: 1px solid #f0eeea;
+    border-radius: 10px;
+    margin-bottom: 10px;
+    padding: 10px 12px;
+    background: #fff;
+  }
+
+  .reports-table-wrap tbody tr:hover {
+    background: #fff;
+  }
+
+  .reports-table-wrap tbody tr:nth-child(even) {
+    background: #fcfcfb;
+  }
+
+  .reports-table-wrap td {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    align-items: flex-start;
+    border: none;
+    padding: 6px 0;
+    text-align: right;
+  }
+
+  .reports-table-wrap td::before {
+    content: attr(data-label);
+    font-weight: 700;
+    color: var(--rma-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    font-size: 0.64rem;
+    text-align: left;
+    flex-shrink: 0;
+  }
+
+  .reports-table-wrap td[data-label='']::before,
+  .reports-table-wrap td:not([data-label])::before {
+    display: none;
+  }
+
+  .reports-table-wrap tfoot {
+    display: none;
+  }
+
+  .reports-table-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .reports-kpi-grid,
+  .reports-kpi-grid--supply,
+  .reports-kpi-grid--expenses,
+  .reports-kpi-grid--invoices {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 480px) {
+  .reports-kpi-grid,
+  .reports-kpi-grid--supply,
+  .reports-kpi-grid--expenses,
+  .reports-kpi-grid--invoices {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ── Expense table card layout ─────────────────────────────── */
+@media (max-width: 768px) {
+  .expenses-table-wrap {
+    overflow: visible;
+  }
+
+  .expenses-table-card .exp-table {
+    min-width: 0 !important;
+  }
+
+  .expenses-table-card .exp-table,
+  .expenses-table-card .exp-table thead,
+  .expenses-table-card .exp-table tbody,
+  .expenses-table-card .exp-table th,
+  .expenses-table-card .exp-table td,
+  .expenses-table-card .exp-table tr {
+    display: block;
+    width: 100%;
+  }
+
+  .expenses-table-card .exp-table thead {
+    display: none;
+  }
+
+  .expenses-table-card .exp-table tbody tr {
+    border: 1px solid var(--rma-border);
+    border-radius: 10px;
+    margin-bottom: 10px;
+    padding: 10px 12px;
+    background: #fff;
+  }
+
+  .expenses-table-card .exp-table td {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    align-items: flex-start;
+    border: none;
+    padding: 6px 0;
+    text-align: right;
+  }
+
+  .expenses-table-card .exp-table td::before {
+    content: attr(data-label);
+    font-weight: 700;
+    color: var(--rma-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    font-size: 0.64rem;
+    text-align: left;
+  }
+
+  .expenses-table-card .exp-table td.expenses-actions {
+    justify-content: flex-end;
+    padding-top: 8px;
+  }
+
+  .exp-col-request,
+  .exp-col-status {
+    min-width: 0 !important;
+  }
+
+  .expenses-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .expenses-header-buttons {
+    width: 100%;
+  }
+
+  .expenses-header-buttons .btn-primary {
+    width: 100%;
+  }
+}
+
+/* ── Pending users card table ──────────────────────────────── */
+@media (max-width: 768px) {
+  .users-page.members-embedded .users-pending-card {
+    max-height: none;
+  }
+
+  .users-pending-card .members-table-wrap {
+    overflow: visible;
+  }
+
+  .users-pending-card table,
+  .users-pending-card thead,
+  .users-pending-card tbody,
+  .users-pending-card th,
+  .users-pending-card td,
+  .users-pending-card tr {
+    display: block;
+    width: 100%;
+  }
+
+  .users-pending-card thead {
+    display: none;
+  }
+
+  .users-pending-card tbody tr {
+    border-bottom: 1px solid var(--rma-border);
+    padding: 10px 12px;
+    background: #fffbeb;
+  }
+
+  .users-pending-card td {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    align-items: flex-start;
+    border: none;
+    padding: 6px 0;
+    text-align: right;
+  }
+
+  .users-pending-card td::before {
+    content: attr(data-label);
+    font-weight: 700;
+    color: var(--rma-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    font-size: 0.64rem;
+    text-align: left;
+  }
+
+  .users-pending-actions {
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+}
+
+/* ── Petty cash tables on small screens — see pettyCashPage.css ── */

@@ -16,7 +16,7 @@ import { getCurrentRole, parseJwtPayload } from '../auth/authSession';
 import { getStoredToken } from '../auth/authStorage';
 import { ES_LABEL, formatExpenseStatusLabel, formatRoleLabel } from '../utils/roleLabels';
 import { requiresChairmanApproval } from '../utils/expenseApproval';
-import { formatExpenseAmount, formatRwf } from '../utils/currencyFormat';
+import { formatExpenseAmount, formatRwf, normalizeCurrencyCode } from '../utils/currencyFormat';
 import { canPrintExpenseProof, exportExpenseProofPdf } from '../utils/expenseProofPdf';
 import { buildDailyExpensesReportPdfBlob } from '../utils/dailyExpensesReportPdf';
 import './expensesPage.css';
@@ -184,6 +184,7 @@ export default function ExpensesPage({ embedded = false }) {
   const canFinance = currentRole === 'FINANCE' || isAdmin;
   const canExsec = currentRole === 'EXSEC' || isAdmin;
   const canChairman = currentRole === 'CHAIRMAN' || isAdmin;
+  const isChairmanUser = currentRole === 'CHAIRMAN' && !isAdmin;
 
   function canEditOwnExpense(row) {
     if (!canCreateOrEdit || !row) return false;
@@ -202,6 +203,7 @@ export default function ExpensesPage({ embedded = false }) {
   const [users, setUsers] = useState([]);
   const [currentUserName, setCurrentUserName] = useState('');
   const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState(() => (getCurrentRole() === 'CHAIRMAN' ? 'PENDING_CHAIRMAN' : ''));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -552,8 +554,12 @@ export default function ExpensesPage({ embedded = false }) {
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter((r) =>
+    let list = rows;
+    if (statusFilter) {
+      list = list.filter((r) => String(r.status || '').toUpperCase() === statusFilter);
+    }
+    if (!q) return list;
+    return list.filter((r) =>
       [
         r.description,
         r.category,
@@ -570,7 +576,7 @@ export default function ExpensesPage({ embedded = false }) {
         .filter(Boolean)
         .some((v) => String(v).toLowerCase().includes(q))
     );
-  }, [rows, query]);
+  }, [rows, query, statusFilter]);
 
   function getDisbursementBadge(row) {
     if (row.status !== 'APPROVED') {
@@ -619,12 +625,36 @@ export default function ExpensesPage({ embedded = false }) {
       <section className="expenses-shell">
         <header className="expenses-header">
           <div className="expenses-header-info">
-            <input
-              type="search"
-              placeholder="Search by category, staff, status..."
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
+            {isChairmanUser ? (
+              <div className="expenses-chairman-banner">
+                <div className="expenses-chairman-banner-text">
+                  <strong>Chairman final approval</strong>
+                </div>
+              </div>
+            ) : null}
+            <div className="expenses-header-filters">
+              {isChairmanUser ? (
+                <select
+                  className="expenses-status-filter"
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  aria-label="Filter by status"
+                >
+                  <option value="PENDING_CHAIRMAN">Awaiting my approval</option>
+                  <option value="">All statuses</option>
+                  <option value="APPROVED">Approved</option>
+                  <option value="REJECTED">Rejected</option>
+                  <option value="PENDING_EXSEC">Pending {ES_LABEL}</option>
+                  <option value="PENDING_FINANCE">Pending Finance</option>
+                </select>
+              ) : null}
+              <input
+                type="search"
+                placeholder="Search by category, staff, status..."
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </div>
           </div>
           <div className="expenses-header-buttons">
             {canCreateOrEdit ? (
@@ -665,21 +695,21 @@ export default function ExpensesPage({ embedded = false }) {
                       const normalizedStatus = String(r.status || '').toLowerCase();
                       return (
                         <tr key={r.id} className={normalizedStatus === 'rejected' ? 'exp-row--rejected' : undefined}>
-                          <td>{formatDateShort(r.expenseDate)}</td>
-                          <td>{categoryLabel(r.category) || '—'}</td>
-                          <td>{r.staffName || '—'}</td>
-                          <td className="exp-cell-amount">{formatExpenseAmount(r.amount, r.currency)}</td>
-                          <td>
+                          <td data-label="Date">{formatDateShort(r.expenseDate)}</td>
+                          <td data-label="Category">{categoryLabel(r.category) || '—'}</td>
+                          <td data-label="Submitted by">{r.staffName || '—'}</td>
+                          <td data-label="Amount" className="exp-cell-amount">{formatExpenseAmount(r.amount, r.currency)}</td>
+                          <td data-label="Status">
                             <span className={`expense-pill expense-pill--status expense-pill--status-${normalizedStatus}`}>
                               {formatStatusLabel(r.status)}
                             </span>
                           </td>
-                          <td className="exp-col-payment">
+                          <td data-label="Disbursement" className="exp-col-payment">
                             <span className={`exp-payment-label exp-payment-label--${disbursementBadge.tone}`}>
                               {disbursementBadge.label}
                             </span>
                           </td>
-                          <td className="expenses-actions">{renderRowActions(r)}</td>
+                          <td data-label="Actions" className="expenses-actions">{renderRowActions(r)}</td>
                         </tr>
                       );
                     })
@@ -747,7 +777,7 @@ export default function ExpensesPage({ embedded = false }) {
                     <div className="emc-field">
                       <label className="emc-label" htmlFor="ef-amount">
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2" /><circle cx="12" cy="12" r="2" /></svg>
-                        Amount (RWF)
+                        Amount (Rwf)
                       </label>
                       <input
                         id="ef-amount"
@@ -791,7 +821,7 @@ export default function ExpensesPage({ embedded = false }) {
                           <tr>
                             <th>#</th>
                             <th>{form.category === 'SALARY' ? 'Employee' : 'Item'}</th>
-                            <th>Amount (RWF)</th>
+                            <th>Amount (Rwf)</th>
                             <th aria-label="Remove" />
                           </tr>
                         </thead>
@@ -1319,7 +1349,7 @@ export default function ExpensesPage({ embedded = false }) {
                 <div className="exp-view-header-amount">
                   <span className="exp-view-header-amount-label">Total amount</span>
                   <span className="exp-view-header-amount-value">{formatExpenseAmount(v.amount, v.currency)}</span>
-                  <span className="exp-view-header-amount-currency">{v.currency || 'RWF'}</span>
+                  <span className="exp-view-header-amount-currency">{v.currency ? normalizeCurrencyCode(v.currency) : 'Rwf'}</span>
                 </div>
                 <button type="button" className="exp-view-close" aria-label="Close" onClick={() => setViewTarget(null)}>
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">

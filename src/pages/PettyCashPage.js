@@ -426,7 +426,7 @@ export default function PettyCashPage({ embedded = false }) {
           aria-labelledby="pc-tab-queue"
         >
           <div className="pc-panel-head">
-            <div>
+            <div className="pc-panel-head-text">
               <h3>Approved requests awaiting payment</h3>
               <p>Record payment from daily expenses once cash has been handed to the requester.</p>
             </div>
@@ -441,6 +441,7 @@ export default function PettyCashPage({ embedded = false }) {
               </div>
             ) : null}
           </div>
+          <div className="pc-panel-body">
           {loading ? (
             <p className="pc-loading">Loading…</p>
           ) : queue.length === 0 ? (
@@ -449,7 +450,7 @@ export default function PettyCashPage({ embedded = false }) {
               <p>No approved requests waiting for daily expenses payment.</p>
             </div>
           ) : (
-            <div className="pc-table-wrap pc-table-wrap--queue">
+            <div className="pc-table-wrap pc-table-wrap--queue pc-table-wrap--scroll">
               <table className="pc-table pc-table--queue">
                 <thead>
                   <tr>
@@ -461,7 +462,7 @@ export default function PettyCashPage({ embedded = false }) {
                 <tbody>
                   {queue.map((row) => (
                     <tr key={row.id}>
-                      <td className="pc-queue-request">
+                      <td className="pc-queue-request" data-label="Request">
                         <span className="pc-queue-request-title">{queueRequestLabel(row)}</span>
                         <span className="pc-queue-request-meta" title={queueSummary(row)}>
                           {row.category ? (
@@ -470,10 +471,10 @@ export default function PettyCashPage({ embedded = false }) {
                           <span className="pc-queue-request-summary">{queueSummary(row)}</span>
                         </span>
                       </td>
-                      <td className="pc-cell-amount pc-cell-amount--due">
+                      <td className="pc-cell-amount pc-cell-amount--due" data-label="Amount">
                         {formatExpenseAmount(row.amount, row.currency)}
                       </td>
-                      <td className="pc-cell-actions pc-cell-actions--queue">
+                      <td className="pc-cell-actions pc-cell-actions--queue" data-label="Actions">
                         <div className="pc-cell-actions-inner">
                           <button
                             type="button"
@@ -498,6 +499,7 @@ export default function PettyCashPage({ embedded = false }) {
               </table>
             </div>
           )}
+          </div>
         </section>
         ) : null}
 
@@ -510,17 +512,18 @@ export default function PettyCashPage({ embedded = false }) {
           ref={ledgerPanelRef}
         >
           <div className="pc-panel-head">
-            <div>
+            <div className="pc-panel-head-text">
               <h3>Ledger</h3>
               <p>Top-ups and payments recorded against the daily expenses float.</p>
             </div>
           </div>
+          <div className="pc-panel-body">
           {loading ? (
             <p className="pc-loading">Loading…</p>
           ) : ledger.length === 0 ? (
             <p className="pc-empty">No daily expenses activity yet.</p>
           ) : (
-            <div className="pc-table-wrap">
+            <div className="pc-table-wrap pc-table-wrap--scroll">
               <table className="pc-table pc-table--ledger">
                 <thead>
                   <tr>
@@ -537,20 +540,23 @@ export default function PettyCashPage({ embedded = false }) {
                     const kind = ledgerEntryKind(entry);
                     return (
                       <tr key={entry.id}>
-                        <td className="pc-cell-date">{formatDateShort(entry.createdAt)}</td>
-                        <td>
+                        <td className="pc-cell-date" data-label="Date">{formatDateShort(entry.createdAt)}</td>
+                        <td data-label="Type">
                           <span className={`pc-entry-pill pc-entry-pill--${kind.key}`}>
                             {kind.label}
                           </span>
                         </td>
-                        <td className="pc-cell-summary" title={ledgerSummary(entry)}>
+                        <td className="pc-cell-summary" data-label="Summary" title={ledgerSummary(entry)}>
                           {ledgerSummary(entry)}
                         </td>
-                        <td className={`pc-cell-amount${isFunding ? ' pc-cell-amount--in' : ' pc-cell-amount--out'}`}>
+                        <td
+                          className={`pc-cell-amount${isFunding ? ' pc-cell-amount--in' : ' pc-cell-amount--out'}`}
+                          data-label="Amount"
+                        >
                           {isFunding ? '+' : '−'}
                           {formatRwf(entry.amount, { maximumFractionDigits: 0 })}
                         </td>
-                        <td className="pc-cell-actions">
+                        <td className="pc-cell-actions" data-label="Actions">
                           <div className="pc-cell-actions-inner">
                             <button
                               type="button"
@@ -568,6 +574,7 @@ export default function PettyCashPage({ embedded = false }) {
               </table>
             </div>
           )}
+          </div>
         </section>
         ) : null}
       </section>
@@ -582,7 +589,7 @@ export default function PettyCashPage({ embedded = false }) {
             <form onSubmit={onFundSubmit}>
               <div className="pc-modal-body">
                 <label className="pc-field">
-                  <span>Amount (RWF)</span>
+                  <span>Amount (Rwf)</span>
                   <input
                     type="number"
                     min="1"
@@ -737,7 +744,7 @@ export default function PettyCashPage({ embedded = false }) {
                 </p>
               ) : null}
               <label className="pc-field">
-                <span>MTN charges (RWF)</span>
+                <span>MTN charges (Rwf)</span>
                 <input
                   type="number"
                   min="0"
@@ -813,7 +820,7 @@ export default function PettyCashPage({ embedded = false }) {
                         <tr>
                           <th>#</th>
                           <th>Item</th>
-                          <th>Amount (RWF)</th>
+                          <th>Amount (Rwf)</th>
                           <th aria-label="Remove" />
                         </tr>
                       </thead>
@@ -887,7 +894,7 @@ export default function PettyCashPage({ embedded = false }) {
                 </div>
 
                 <label className="pc-field">
-                  <span>MTN charges (RWF)</span>
+                  <span>MTN charges (Rwf)</span>
                   <input
                     type="number"
                     min="0"
@@ -1065,7 +1072,7 @@ export default function PettyCashPage({ embedded = false }) {
                           <tr>
                             <th>#</th>
                             <th>Item</th>
-                            <th>Amount (RWF)</th>
+                            <th>Amount (Rwf)</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -1190,7 +1197,7 @@ export default function PettyCashPage({ embedded = false }) {
                         <tr>
                           <th>#</th>
                           <th>Item</th>
-                          <th>Amount (RWF)</th>
+                          <th>Amount (Rwf)</th>
                         </tr>
                       </thead>
                       <tbody>

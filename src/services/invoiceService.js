@@ -2,7 +2,7 @@
  * API client for Spring {@code InvoiceController} ({@code /api/v1/invoices}).
  */
 import { getStoredToken } from '../auth/authStorage';
-import { ApiError, getUserApiBaseUrl } from './userService';
+import { ApiError, applyApiTunnelHeaders, getUserApiBaseUrl } from './userService';
 
 const INVOICES_BASE = '/api/v1/invoices';
 
@@ -23,6 +23,7 @@ async function invoiceRequest(path, options = {}) {
   if (json !== undefined && json != null) {
     headers['Content-Type'] = 'application/json';
   }
+  applyApiTunnelHeaders(headers);
 
   const res = await fetch(url, { ...rest, headers, body: json != null ? JSON.stringify(json) : rest.body });
 

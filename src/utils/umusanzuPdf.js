@@ -224,7 +224,7 @@ export async function exportUmusanzuPdf(input) {
     { key: 'mineral', label: 'Mineral', w: 22 },
     { key: 'qty', label: 'Qty (kg)', w: 18 },
     { key: 'unitPrice', label: 'Unit price', w: 22 },
-    { key: 'total', label: 'Total (RWF)', w: 26 },
+    { key: 'total', label: 'Total (Rwf)', w: 26 },
   ];
   const tableWidth = columns.reduce((s, c) => s + c.w, 0);
   const scale = contentWidth / tableWidth;

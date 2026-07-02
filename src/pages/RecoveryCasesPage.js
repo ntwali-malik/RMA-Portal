@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { clearStoredToken } from '../auth/authStorage';
 import { isRecoveryOfficerStaffUser } from '../auth/authSession';
 import LocationCascade from '../components/LocationCascade';
+import FeedbackModal from '../components/FeedbackModal';
+import { useFeedbackModal } from '../hooks/useFeedbackModal';
 import { formatLocationPath } from '../services/locationService';
 import {
   createRecoveryCase,
@@ -116,7 +118,7 @@ export default function RecoveryCasesPage({
   const [members, setMembers] = useState([]);
   const [transactions, setTransactions] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const { feedback, showFeedback, clearFeedback } = useFeedbackModal();
   const [saving, setSaving] = useState(false);
   const [query, setQuery] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -127,7 +129,7 @@ export default function RecoveryCasesPage({
 
   const fetchData = useCallback(async () => {
     setLoading(true);
-    setError('');
+    clearFeedback();
     try {
       const [caseData, memberData, txData] = await Promise.all([
         listRecoveryCases(),
@@ -143,7 +145,7 @@ export default function RecoveryCasesPage({
         window.location.assign('/login');
         return;
       }
-      setError(normalizeError(e));
+      showFeedback(normalizeError(e), 'Could not load recovery cases');
       setCases([]);
       setMembers([]);
       setTransactions([]);
@@ -189,7 +191,7 @@ export default function RecoveryCasesPage({
   function openCreateModal() {
     setEditingCase(null);
     setForm(emptyForm(currentUser));
-    setError('');
+    clearFeedback();
     setIsModalOpen(true);
   }
 
@@ -224,7 +226,7 @@ export default function RecoveryCasesPage({
       summary: row.summary || '',
       notes: row.notes || '',
     });
-    setError('');
+    clearFeedback();
     setIsModalOpen(true);
   }
 
@@ -305,7 +307,7 @@ export default function RecoveryCasesPage({
   async function onSubmit(e) {
     e.preventDefault();
     setSaving(true);
-    setError('');
+    clearFeedback();
     try {
       const payload = buildPayload();
       if (editingCase) {
@@ -316,7 +318,7 @@ export default function RecoveryCasesPage({
       setIsModalOpen(false);
       await fetchData();
     } catch (err) {
-      setError(normalizeError(err));
+      showFeedback(normalizeError(err), editingCase ? 'Could not update recovery case' : 'Could not record recovery case');
     } finally {
       setSaving(false);
     }
@@ -328,7 +330,7 @@ export default function RecoveryCasesPage({
       setDeleteTarget(null);
       await fetchData();
     } catch (e) {
-      setError(normalizeError(e));
+      showFeedback(normalizeError(e), 'Could not delete recovery case');
     }
   }
 
@@ -373,9 +375,9 @@ export default function RecoveryCasesPage({
       { key: 'recoveryType', label: 'Recovery type' },
       { key: 'status', label: 'Status' },
       { key: 'priority', label: 'Priority' },
-      { key: 'expectedAmount', label: 'Expected (RWF)' },
-      { key: 'amountRecovered', label: 'Recovered (RWF)' },
-      { key: 'outstandingBalance', label: 'Outstanding (RWF)' },
+      { key: 'expectedAmount', label: 'Expected (Rwf)' },
+      { key: 'amountRecovered', label: 'Recovered (Rwf)' },
+      { key: 'outstandingBalance', label: 'Outstanding (Rwf)' },
       { key: 'paymentMethod', label: 'Payment method' },
       { key: 'paymentReference', label: 'Payment reference' },
       { key: 'location', label: 'Location' },
@@ -452,8 +454,6 @@ export default function RecoveryCasesPage({
               onChange={(e) => setQuery(e.target.value)}
             />
           </section>
-
-          {error && !isModalOpen ? <p className="members-error" role="alert">{error}</p> : null}
 
           <section className="members-table-card">
             {loading ? (
@@ -536,7 +536,6 @@ export default function RecoveryCasesPage({
             </div>
 
             <form onSubmit={onSubmit} className="member-modal-form recovery-case-form">
-              {error ? <div className="member-modal-error" role="alert">{error}</div> : null}
 
               <div className="recovery-case-form-section">
                 <h3 className="recovery-case-section-title">Case details</h3>
@@ -592,7 +591,7 @@ export default function RecoveryCasesPage({
               </div>
 
               <div className="recovery-case-form-section">
-                <h3 className="recovery-case-section-title">Financial details (RWF)</h3>
+                <h3 className="recovery-case-section-title">Financial details (Rwf)</h3>
                 {form.memberId && form.periodUnderReview ? (
                   <p className="recovery-case-finance-hint">
                     Amounts are auto-filled from RMA contribution records for the selected trader and period. Adjust if needed.
@@ -725,6 +724,14 @@ export default function RecoveryCasesPage({
           </div>
         </div>
       )}
+
+      <FeedbackModal
+        open={!!feedback?.message}
+        title={feedback?.title}
+        message={feedback?.message}
+        variant={feedback?.variant || 'error'}
+        onClose={clearFeedback}
+      />
     </>
   );
 }

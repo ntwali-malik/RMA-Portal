@@ -101,8 +101,8 @@ const InvoiceGenerator = forwardRef(function InvoiceGenerator({
                 <th>Period</th>
                 <th>Mineral</th>
                 <th className="num">Weight (Kg)</th>
-                <th className="num">Price/Kg (RWF)</th>
-                <th className="num">Total (RWF)</th>
+                <th className="num">Price/Kg (Rwf)</th>
+                <th className="num">Total (Rwf)</th>
               </tr>
             </thead>
             <tbody>

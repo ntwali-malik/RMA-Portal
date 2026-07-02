@@ -1,8 +1,8 @@
-/** Rwanda locale for grouping; expense amounts are always shown in RWF. */
+/** Rwanda locale for grouping; expense amounts are always shown in Rwf. */
 const LOCALE = 'en-RW';
-const RWF_LABEL = 'RWF';
+const RWF_LABEL = 'Rwf';
 
-/** Legacy / narrow symbols some APIs or Intl may emit — always show RWF in the UI. */
+/** Legacy / narrow symbols some APIs or Intl may emit — always show Rwf in the UI. */
 const RWF_ALIASES = new Set(['RF', 'FRW', 'RWF']);
 
 /**
@@ -34,7 +34,7 @@ export function formatRwf(amount, options = {}) {
   }
 }
 
-/** Full RWF labels for totals (e.g., 40,000 RWF). */
+/** Full Rwf labels for totals (e.g., 40,000 Rwf). */
 export function formatCompactRwf(amount) {
   if (amount == null || amount === '') return '—';
   const n = Number(amount);
