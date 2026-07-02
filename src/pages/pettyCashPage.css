@@ -516,6 +516,45 @@
   color: #2d7d6f;
 }
 
+.pc-ledger-edit-btn,
+.pc-ledger-delete-btn {
+  border: 1px solid var(--dash-border, #d8e5f2);
+  background: #fff;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.pc-ledger-edit-btn {
+  color: #163b5b;
+}
+
+.pc-ledger-edit-btn:hover:not(:disabled) {
+  background: #f8fafc;
+  border-color: #2d7d6f;
+  color: #2d7d6f;
+}
+
+.pc-ledger-delete-btn {
+  color: #b91c1c;
+  border-color: #fecaca;
+}
+
+.pc-ledger-delete-btn:hover:not(:disabled) {
+  background: #fef2f2;
+  border-color: #f87171;
+  color: #991b1b;
+}
+
+.pc-ledger-edit-btn:disabled,
+.pc-ledger-delete-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .pc-ledger-detail-head {
   display: flex;
   align-items: center;

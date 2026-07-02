@@ -79,3 +79,11 @@ export function disburseFromRequest(expenseId, payload = {}) {
 export function recordPettyCashSpending(payload) {
   return pettyCashRequest('/spending', { method: 'POST', json: payload });
 }
+
+export function updatePettyCashLedgerEntry(id, payload) {
+  return pettyCashRequest(`/ledger/${encodeURIComponent(id)}`, { method: 'PUT', json: payload });
+}
+
+export function deletePettyCashLedgerEntry(id) {
+  return pettyCashRequest(`/ledger/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}

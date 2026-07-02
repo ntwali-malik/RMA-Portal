@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../services/userService';
 import {
+  deletePettyCashLedgerEntry,
   disburseFromRequest,
   fundPettyCash,
   getPettyCashWallet,
   listAwaitingDisbursement,
   listPettyCashLedger,
   recordPettyCashSpending,
+  updatePettyCashLedgerEntry,
 } from '../services/pettyCashService';
 import { formatExpenseAmount, formatRwf } from '../utils/currencyFormat';
 import { ES_LABEL } from '../utils/roleLabels';
@@ -43,6 +45,36 @@ function ledgerEntryKind(entry) {
   if (isFunding) return { key: 'in', label: 'Top-up' };
   if (isDirectSpending) return { key: 'out', label: 'Spending' };
   return { key: 'out', label: 'Payment' };
+}
+
+function isLedgerFunding(entry) {
+  return entry?.entryType === 'FUNDING';
+}
+
+function isLedgerExpensePayment(entry) {
+  return entry?.entryType === 'DISBURSEMENT' && entry?.expenseId;
+}
+
+function spendingFormFromLedgerEntry(entry) {
+  const items = Array.isArray(entry?.items) && entry.items.length > 0
+    ? entry.items.map((line) => ({
+        label: line.label || '',
+        amount: line.amount != null ? String(line.amount) : '',
+      }))
+    : [emptySpendingLine()];
+  const spendingDate = entry?.spendingDate
+    ? String(entry.spendingDate).slice(0, 10)
+    : entry?.createdAt
+      ? new Date(entry.createdAt).toISOString().slice(0, 10)
+      : new Date().toISOString().slice(0, 10);
+  const mtn = entryMtnCharges(entry);
+  return {
+    spendingDate,
+    description: '',
+    notes: entry?.description || '',
+    mtnCharges: mtn > 0 ? String(mtn) : '',
+    items,
+  };
 }
 
 function parseMtnCharges(value) {
@@ -156,6 +188,8 @@ export default function PettyCashPage({ embedded = false }) {
   const [ledgerDetail, setLedgerDetail] = useState(null);
   const [queueDetail, setQueueDetail] = useState(null);
   const [spendingError, setSpendingError] = useState('');
+  const [editingLedgerEntry, setEditingLedgerEntry] = useState(null);
+  const [ledgerPaymentEdit, setLedgerPaymentEdit] = useState(null);
   const ledgerPanelRef = useRef(null);
 
   const fetchPageData = useCallback(async () => {
@@ -196,10 +230,18 @@ export default function PettyCashPage({ embedded = false }) {
     setSaving(true);
     setError('');
     try {
-      await fundPettyCash({
-        amount,
-        notes: fundNotes.trim() || null,
-      });
+      if (editingLedgerEntry) {
+        await updatePettyCashLedgerEntry(editingLedgerEntry.id, {
+          amount,
+          notes: fundNotes.trim() || null,
+        });
+        setEditingLedgerEntry(null);
+      } else {
+        await fundPettyCash({
+          amount,
+          notes: fundNotes.trim() || null,
+        });
+      }
       setFundOpen(false);
       setFundAmount('');
       setFundNotes('');
@@ -291,9 +333,79 @@ export default function PettyCashPage({ embedded = false }) {
   const spendingGrandTotal = spendingLineTotal + spendingMtnCharges;
 
   function openSpendingForm() {
+    setEditingLedgerEntry(null);
     setSpendingForm({ ...emptySpendingForm, items: [emptySpendingLine()] });
     setSpendingError('');
     setSpendingOpen(true);
+  }
+
+  function openNewFundModal() {
+    setEditingLedgerEntry(null);
+    setFundAmount('');
+    setFundNotes('');
+    setFundOpen(true);
+  }
+
+  function openLedgerEdit(entry) {
+    setLedgerDetail(null);
+    setError('');
+    if (isLedgerFunding(entry)) {
+      setEditingLedgerEntry(entry);
+      setFundAmount(String(entry.amount ?? ''));
+      setFundNotes(entry.description || '');
+      setFundOpen(true);
+      return;
+    }
+    if (isLedgerExpensePayment(entry)) {
+      setLedgerPaymentEdit({
+        entry,
+        notes: entry.description || '',
+        mtnCharges: entryMtnCharges(entry) > 0 ? String(entryMtnCharges(entry)) : '',
+      });
+      return;
+    }
+    setEditingLedgerEntry(entry);
+    setSpendingForm(spendingFormFromLedgerEntry(entry));
+    setSpendingError('');
+    setSpendingOpen(true);
+  }
+
+  async function onLedgerPaymentEditConfirm() {
+    if (!ledgerPaymentEdit?.entry) return;
+    const mtnCharges = parseMtnCharges(ledgerPaymentEdit.mtnCharges);
+    setSaving(true);
+    setError('');
+    try {
+      await updatePettyCashLedgerEntry(ledgerPaymentEdit.entry.id, {
+        notes: ledgerPaymentEdit.notes.trim() || null,
+        mtnCharges: mtnCharges > 0 ? mtnCharges : null,
+      });
+      setLedgerPaymentEdit(null);
+      await fetchPageData();
+    } catch (err) {
+      setError(normalizeError(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function onDeleteLedgerEntry(entry) {
+    const kind = ledgerEntryKind(entry);
+    const message = entry.expenseId
+      ? `Delete this ${kind.label.toLowerCase()}? Expense request #${entry.expenseId} will return to awaiting payment.`
+      : `Delete this ${kind.label.toLowerCase()}? The daily expenses balance will be recalculated.`;
+    if (!window.confirm(message)) return;
+    setSaving(true);
+    setError('');
+    try {
+      await deletePettyCashLedgerEntry(entry.id);
+      if (ledgerDetail?.id === entry.id) setLedgerDetail(null);
+      await fetchPageData();
+    } catch (err) {
+      setError(normalizeError(err));
+    } finally {
+      setSaving(false);
+    }
   }
 
   function setSpendingField(name, value) {
@@ -326,7 +438,7 @@ export default function PettyCashPage({ embedded = false }) {
       return;
     }
     const total = payload.items.reduce((sum, line) => sum + line.amount, 0) + parseMtnCharges(spendingForm.mtnCharges);
-    if (balance < total) {
+    if (!editingLedgerEntry && balance < total) {
       setSpendingShortfall({ total, payload });
       return;
     }
@@ -334,16 +446,21 @@ export default function PettyCashPage({ embedded = false }) {
     setSpendingError('');
     setError('');
     try {
-      await recordPettyCashSpending(payload);
+      if (editingLedgerEntry) {
+        await updatePettyCashLedgerEntry(editingLedgerEntry.id, payload);
+        setEditingLedgerEntry(null);
+      } else {
+        await recordPettyCashSpending(payload);
+        setActiveTab('ledger');
+        window.requestAnimationFrame(() => {
+          ledgerPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+      }
       setSpendingOpen(false);
       setSpendingForm({ ...emptySpendingForm, items: [emptySpendingLine()] });
-      setActiveTab('ledger');
       await fetchPageData();
-      window.requestAnimationFrame(() => {
-        ledgerPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      });
     } catch (err) {
-      if (isInsufficientFundsError(err)) {
+      if (!editingLedgerEntry && isInsufficientFundsError(err)) {
         setSpendingShortfall({ total, payload });
       } else {
         setSpendingError(normalizeError(err));
@@ -383,7 +500,7 @@ export default function PettyCashPage({ embedded = false }) {
             <button type="button" className="btn-secondary" onClick={openSpendingForm}>
               Record spending
             </button>
-            <button type="button" className="btn-primary" onClick={() => setFundOpen(true)}>
+            <button type="button" className="btn-primary" onClick={openNewFundModal}>
               Top up balance
             </button>
           </div>
@@ -565,6 +682,22 @@ export default function PettyCashPage({ embedded = false }) {
                             >
                               View
                             </button>
+                            <button
+                              type="button"
+                              className="pc-ledger-edit-btn"
+                              disabled={saving}
+                              onClick={() => openLedgerEdit(entry)}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              className="pc-ledger-delete-btn"
+                              disabled={saving}
+                              onClick={() => onDeleteLedgerEntry(entry)}
+                            >
+                              Delete
+                            </button>
                           </div>
                         </td>
                       </tr>
@@ -583,8 +716,8 @@ export default function PettyCashPage({ embedded = false }) {
         <div className="pc-modal-overlay" role="presentation" onClick={() => !saving && setFundOpen(false)}>
           <div className="pc-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
             <header className="pc-modal-head">
-              <h3>Top up daily expenses</h3>
-              <p>Add money to the office daily expenses float.</p>
+              <h3>{editingLedgerEntry ? 'Edit top-up' : 'Top up daily expenses'}</h3>
+              <p>{editingLedgerEntry ? 'Update this ledger top-up entry.' : 'Add money to the office daily expenses float.'}</p>
             </header>
             <form onSubmit={onFundSubmit}>
               <div className="pc-modal-body">
@@ -611,11 +744,19 @@ export default function PettyCashPage({ embedded = false }) {
                 </label>
               </div>
               <footer className="pc-modal-foot">
-                <button type="button" className="btn-secondary" onClick={() => setFundOpen(false)} disabled={saving}>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => {
+                    setFundOpen(false);
+                    setEditingLedgerEntry(null);
+                  }}
+                  disabled={saving}
+                >
                   Cancel
                 </button>
                 <button type="submit" className="btn-primary" disabled={saving}>
-                  {saving ? 'Saving…' : 'Add to balance'}
+                  {saving ? 'Saving…' : editingLedgerEntry ? 'Save changes' : 'Add to balance'}
                 </button>
               </footer>
             </form>
@@ -783,7 +924,16 @@ export default function PettyCashPage({ embedded = false }) {
       })() : null}
 
       {spendingOpen ? (
-        <div className="pc-modal-overlay" role="presentation" onClick={() => !saving && setSpendingOpen(false)}>
+        <div
+          className="pc-modal-overlay"
+          role="presentation"
+          onClick={() => {
+            if (!saving) {
+              setSpendingOpen(false);
+              setEditingLedgerEntry(null);
+            }
+          }}
+        >
           <div
             className="pc-modal pc-modal--wide"
             role="dialog"
@@ -792,8 +942,12 @@ export default function PettyCashPage({ embedded = false }) {
             onClick={(e) => e.stopPropagation()}
           >
             <header className="pc-modal-head">
-              <h3 id="pc-spending-title">Record daily spending</h3>
-              <p>Log what was purchased directly from the daily expenses float.</p>
+              <h3 id="pc-spending-title">{editingLedgerEntry ? 'Edit spending' : 'Record daily spending'}</h3>
+              <p>
+                {editingLedgerEntry
+                  ? 'Update this direct spending ledger entry.'
+                  : 'Log what was purchased directly from the daily expenses float.'}
+              </p>
             </header>
             <form onSubmit={onSpendingSubmit}>
               <div className="pc-modal-body">
@@ -937,11 +1091,19 @@ export default function PettyCashPage({ embedded = false }) {
                 {spendingError ? <p className="pc-modal-error">{spendingError}</p> : null}
               </div>
               <footer className="pc-modal-foot">
-                <button type="button" className="btn-secondary" onClick={() => setSpendingOpen(false)} disabled={saving}>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => {
+                    setSpendingOpen(false);
+                    setEditingLedgerEntry(null);
+                  }}
+                  disabled={saving}
+                >
                   Cancel
                 </button>
                 <button type="submit" className="btn-primary" disabled={saving || spendingGrandTotal <= 0}>
-                  {saving ? 'Recording…' : 'Record spending'}
+                  {saving ? 'Saving…' : editingLedgerEntry ? 'Save changes' : 'Record spending'}
                 </button>
               </footer>
             </form>
@@ -1260,9 +1422,82 @@ export default function PettyCashPage({ embedded = false }) {
               <button type="button" className="btn-secondary" onClick={() => setLedgerDetail(null)}>
                 Close
               </button>
+              <button
+                type="button"
+                className="pc-ledger-edit-btn"
+                disabled={saving}
+                onClick={() => openLedgerEdit(ledgerDetail)}
+              >
+                Edit
+              </button>
+              <button
+                type="button"
+                className="pc-ledger-delete-btn"
+                disabled={saving}
+                onClick={() => onDeleteLedgerEntry(ledgerDetail)}
+              >
+                Delete
+              </button>
             </footer>
           </div>
         </div>
+        );
+      })() : null}
+
+      {ledgerPaymentEdit ? (() => {
+        const entry = ledgerPaymentEdit.entry;
+        const paymentAmount = Math.max(0, (Number(entry.amount) || 0) - parseMtnCharges(ledgerPaymentEdit.mtnCharges));
+        const mtnCharges = parseMtnCharges(ledgerPaymentEdit.mtnCharges);
+        const totalDeduction = paymentAmount + mtnCharges;
+        return (
+          <div
+            className="pc-modal-overlay"
+            role="presentation"
+            onClick={() => !saving && setLedgerPaymentEdit(null)}
+          >
+            <div className="pc-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+              <header className="pc-modal-head">
+                <h3>Edit payment</h3>
+                <p>Update notes or MTN charges for expense request #{entry.expenseId}.</p>
+              </header>
+              <div className="pc-modal-body">
+                <p className="pc-disburse-summary">
+                  Payment amount: <strong>{formatRwf(paymentAmount, { maximumFractionDigits: 0 })}</strong>
+                </p>
+                <label className="pc-field">
+                  <span>MTN charges (Rwf)</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={ledgerPaymentEdit.mtnCharges}
+                    onChange={(e) => setLedgerPaymentEdit((prev) => ({ ...prev, mtnCharges: e.target.value }))}
+                    placeholder="0"
+                  />
+                </label>
+                <label className="pc-field">
+                  <span>Notes (optional)</span>
+                  <textarea
+                    rows={3}
+                    value={ledgerPaymentEdit.notes}
+                    onChange={(e) => setLedgerPaymentEdit((prev) => ({ ...prev, notes: e.target.value }))}
+                    placeholder="e.g. Cash handed to requester"
+                  />
+                </label>
+                <p className="pc-spending-balance-hint">
+                  Total deducted: <strong>{formatRwf(totalDeduction, { maximumFractionDigits: 0 })}</strong>
+                </p>
+              </div>
+              <footer className="pc-modal-foot">
+                <button type="button" className="btn-secondary" onClick={() => setLedgerPaymentEdit(null)} disabled={saving}>
+                  Cancel
+                </button>
+                <button type="button" className="btn-primary" onClick={onLedgerPaymentEditConfirm} disabled={saving}>
+                  {saving ? 'Saving…' : 'Save changes'}
+                </button>
+              </footer>
+            </div>
+          </div>
         );
       })() : null}
     </main>
