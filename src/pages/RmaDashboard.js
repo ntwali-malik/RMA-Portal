@@ -1086,7 +1086,7 @@ export default function RmaDashboard() {
                     ? 'Your expense requests, weekly reports, and operational tools.'
                     : userRole === 'FINANCE'
                       ? ''
-                      : 'Overview of members, RMA contributions, vouchers, and expenses.',
+                      : 'Overview of members, RMA contributions and expenses.',
     };
   }, [isUsersRoute, isMembersRoute, isMineralsRoute, isMineralTransactionsRoute, isVouchersRoute, isExpensesRoute, isPettyCashRoute, isEmployeesRoute, isInvoicesRoute, isMyInvoicesRoute, isReportsRoute, isFieldVisitsRoute, isEnvironmentalInspectionsRoute, isMiningIncidentsRoute, isRecoveryCasesRoute, isWeeklyReportsRoute, userRole, isChairmanDashboard, isStaffFunctionDashboard, isMineEngineerDashboard, isGeologistDashboard, isEnvironmentalistDashboard, isEnvironmentalCoordinatorDashboard, isRecoveryOfficerDashboard, isStaffDashboard, isOperationDashboard, canManageMineralTransactions, isEnvironmentalCoordinatorStaff, canViewAllWeeklyReports]);
 

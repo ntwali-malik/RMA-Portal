@@ -640,7 +640,7 @@ export default function PettyCashPage({ embedded = false }) {
           ) : ledger.length === 0 ? (
             <p className="pc-empty">No daily expenses activity yet.</p>
           ) : (
-            <div className="pc-table-wrap pc-table-wrap--scroll">
+            <div className="pc-table-wrap pc-table-wrap--ledger pc-table-wrap--scroll">
               <table className="pc-table pc-table--ledger">
                 <thead>
                   <tr>
