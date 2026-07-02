@@ -23,7 +23,6 @@ import {
   canManagePettyCashFor,
   isAdminRole,
   canManageInvoicesFor,
-  canManageMembersFor,
   canManageMineralTransactionsFor,
   canManageUsersFor,
   canMutateMemberFor,
@@ -923,7 +922,6 @@ export default function RmaDashboard() {
   const isMiningIncidentChartReviewer = showMiningIncidentChart && !viewsStaffAreaMiningIncidents;
   const showEnvironmentalInspectionChart = isEnvironmentalCoordinatorDashboard && canAccessEnvironmentalInspections;
   const showRecoveryCaseChart = (isRecoveryOfficerDashboard && canAccessRecoveryCases) || canViewRecoveryCaseReports;
-  const isRecoveryCaseChartReviewer = showRecoveryCaseChart && !isRecoveryOfficerDashboard;
   const isTraderDashboard = userRole === 'MTRADER' && !mayManageAdminCatalog;
   const showSupplierSupplyChart = (mayManageAdminCatalog || isOperationDashboard || isChairmanDashboard)
     && !isTraderDashboard
@@ -1090,7 +1088,7 @@ export default function RmaDashboard() {
                       ? ''
                       : 'Overview of members, RMA contributions, vouchers, and expenses.',
     };
-  }, [isUsersRoute, isMembersRoute, isMineralsRoute, isMineralTransactionsRoute, isVouchersRoute, isExpensesRoute, isPettyCashRoute, isInvoicesRoute, isMyInvoicesRoute, isReportsRoute, isFieldVisitsRoute, isEnvironmentalInspectionsRoute, isMiningIncidentsRoute, isRecoveryCasesRoute, isWeeklyReportsRoute, userRole, isChairmanDashboard, isStaffFunctionDashboard, isMineEngineerDashboard, isGeologistDashboard, isEnvironmentalistDashboard, isEnvironmentalCoordinatorDashboard, isRecoveryOfficerDashboard, isStaffDashboard, isOperationDashboard, canManageMineralTransactions, isEnvironmentalCoordinatorStaff, canViewAllWeeklyReports]);
+  }, [isUsersRoute, isMembersRoute, isMineralsRoute, isMineralTransactionsRoute, isVouchersRoute, isExpensesRoute, isPettyCashRoute, isEmployeesRoute, isInvoicesRoute, isMyInvoicesRoute, isReportsRoute, isFieldVisitsRoute, isEnvironmentalInspectionsRoute, isMiningIncidentsRoute, isRecoveryCasesRoute, isWeeklyReportsRoute, userRole, isChairmanDashboard, isStaffFunctionDashboard, isMineEngineerDashboard, isGeologistDashboard, isEnvironmentalistDashboard, isEnvironmentalCoordinatorDashboard, isRecoveryOfficerDashboard, isStaffDashboard, isOperationDashboard, canManageMineralTransactions, isEnvironmentalCoordinatorStaff, canViewAllWeeklyReports]);
 
   const isDashboardHome = useMemo(
     () =>
@@ -1807,7 +1805,7 @@ export default function RmaDashboard() {
     }
 
     return out;
-  }, [overview, scopedExpenses, scopedTransactions, mayManageAdminCatalog, canAccessExpenses, isTraderDashboard, isChairmanDashboard, traderMember, chartYear, currentMonthIndex, expensesThisMonth, salesThisMonth, monthlySales]);
+  }, [overview, scopedExpenses, scopedTransactions, mayManageAdminCatalog, canAccessExpenses, isTraderDashboard, isChairmanDashboard, traderMember, chartYear, currentMonthIndex, expensesThisMonth, salesThisMonth]);
 
   const mineralTypeBreakdown = useMemo(() => {
     void activityClock;
@@ -1958,7 +1956,6 @@ export default function RmaDashboard() {
   }, [scopedExpenses, isChairmanDashboard]);
 
   const welcomeStats = useMemo(() => {
-    const transactions = overview.transactions;
     const expenses = scopedExpenses;
     const members = overview.members;
 

@@ -9,7 +9,7 @@ import {
   listMineralTransactions,
   updateMineralTransaction,
 } from '../services/mineralTransactionService';
-import { canManageMineralTransactions, canViewMineralTransactionsFor, getCurrentRole, isMineralTraderUser, parseJwtPayload } from '../auth/authSession';
+import { canViewMineralTransactionsFor, getCurrentRole, isMineralTraderUser, parseJwtPayload } from '../auth/authSession';
 import {
   filterTransactionsForTrader,
   findMineralTraderMemberByEmail,
@@ -412,7 +412,6 @@ export default function MineralTransactionsPage({ embedded = false, readOnly = f
     filterMineralId,
     filterSaleType,
     buyerOptions,
-    sellerOptions,
     historySellerFilterOptions,
     minerals,
   ]);

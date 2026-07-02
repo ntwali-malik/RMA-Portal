@@ -133,7 +133,7 @@ export default function MiningIncidentsPage({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [clearFeedback, showFeedback]);
 
   useEffect(() => {
     fetchData();

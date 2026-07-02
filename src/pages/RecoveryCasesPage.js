@@ -22,7 +22,6 @@ import {
   RECOVERY_STATUS,
   RECOVERY_TYPES,
   paymentMethodLabel,
-  recoveryPriorityClass,
   recoveryPriorityLabel,
   recoveryStatusClass,
   recoveryStatusLabel,
@@ -152,7 +151,7 @@ export default function RecoveryCasesPage({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [clearFeedback, showFeedback]);
 
   useEffect(() => {
     fetchData();

@@ -148,7 +148,7 @@ export default function FieldVisitsPage({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [clearFeedback, showFeedback]);
 
   useEffect(() => {
     fetchData();
