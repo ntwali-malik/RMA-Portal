@@ -728,7 +728,6 @@ export default function MineralTransactionsPage({ embedded = false, readOnly = f
       const batchPayload = {
         buyerId: Number(batchForm.buyerId),
         batchDate: batchForm.batchDate,
-        recordedById: currentUserId,
         totalAmount: isLocalRecord ? 0 : batchTotal,
       };
       const createdBatch = await createTransactionBatch(batchPayload);
@@ -742,7 +741,6 @@ export default function MineralTransactionsPage({ embedded = false, readOnly = f
           mineralId: Number(r.mineralId),
           quantity: Number(r.quantity),
           transactionDate: r.transactionDate,
-          recordedById: currentUserId,
           ...(batchId != null ? { batchId: Number(batchId) } : {}),
           ...(!isLocalRecord ? { unitPrice: Number(r.unitPrice) } : {}),
         };
