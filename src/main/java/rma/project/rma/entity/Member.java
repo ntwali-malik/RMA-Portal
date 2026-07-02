@@ -24,7 +24,11 @@ import org.hibernate.annotations.UpdateTimestamp;
 @Entity
 @Table(
 		name = "members",
-		uniqueConstraints = @UniqueConstraint(name = "uk_members_tin_number", columnNames = "tin_number")
+		uniqueConstraints = {
+				@UniqueConstraint(name = "uk_members_tin_number", columnNames = "tin_number"),
+				@UniqueConstraint(name = "uk_members_mining_license", columnNames = "mining_license_number"),
+				@UniqueConstraint(name = "uk_members_trader_license", columnNames = "trader_license_number")
+		}
 )
 @Getter
 @Setter
@@ -39,6 +43,12 @@ public class Member {
 
 	@Column(name = "tin_number", nullable = false, length = 64)
 	private String tinNumber;
+
+	@Column(name = "mining_license_number", length = 64)
+	private String miningLicenseNumber;
+
+	@Column(name = "trader_license_number", length = 64)
+	private String traderLicenseNumber;
 
 	@Column(nullable = false, length = 100)
 	private String district;

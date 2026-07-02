@@ -55,7 +55,9 @@ public class MemberCrudService {
 		m.setEmail(request.email().trim().toLowerCase());
 		m.setRoles(new HashSet<>(request.roles()));
 		m.setStatus(request.status() != null ? request.status() : MemberStatus.ACTIVE);
+		applyLicenses(m, request.miningLicenseNumber(), request.traderLicenseNumber());
 		applyRolePersonnel(m, request);
+		validateMember(m, null);
 		memberRepository.save(m);
 		return MemberResponse.from(m);
 	}
@@ -106,7 +108,14 @@ public class MemberCrudService {
 		if (request.status() != null) {
 			m.setStatus(request.status());
 		}
+		if (request.miningLicenseNumber() != null) {
+			m.setMiningLicenseNumber(trimToNull(request.miningLicenseNumber()));
+		}
+		if (request.traderLicenseNumber() != null) {
+			m.setTraderLicenseNumber(trimToNull(request.traderLicenseNumber()));
+		}
 		applyRolePersonnel(m, request);
+		validateMember(m, m.getId());
 		return MemberResponse.from(m);
 	}
 
@@ -116,6 +125,72 @@ public class MemberCrudService {
 			throw new IllegalArgumentException("Member not found");
 		}
 		memberRepository.deleteById(id);
+	}
+
+	private void applyLicenses(Member m, String miningLicenseNumber, String traderLicenseNumber) {
+		if (m.getRoles().contains(MemberType.MINING_COMPANY)) {
+			m.setMiningLicenseNumber(trimToNull(miningLicenseNumber));
+		} else {
+			m.setMiningLicenseNumber(null);
+		}
+		if (m.getRoles().contains(MemberType.MINERAL_TRADER)) {
+			m.setTraderLicenseNumber(trimToNull(traderLicenseNumber));
+		} else {
+			m.setTraderLicenseNumber(null);
+		}
+	}
+
+	private void validateMember(Member m, Long excludeId) {
+		if (m.isMiningCompany()) {
+			if (!StringUtils.hasText(m.getMiningLicenseNumber())) {
+				throw new IllegalArgumentException("Mining license number is required for mining companies");
+			}
+			String miningLicense = m.getMiningLicenseNumber().trim();
+			boolean licenseTaken = excludeId == null
+					? memberRepository.existsByMiningLicenseNumberIgnoreCase(miningLicense)
+					: memberRepository.existsByMiningLicenseNumberIgnoreCaseAndIdNot(miningLicense, excludeId);
+			if (licenseTaken) {
+				throw new IllegalArgumentException("Mining license number is already registered to another company");
+			}
+			if (!StringUtils.hasText(m.getProvince())
+					|| !StringUtils.hasText(m.getDistrict())
+					|| !StringUtils.hasText(m.getSector())
+					|| !StringUtils.hasText(m.getCell())
+					|| !StringUtils.hasText(m.getVillage())) {
+				throw new IllegalArgumentException(
+						"Mining companies require the full site location: province, district, sector, cell, and village");
+			}
+			if (memberRepository.existsMiningCompanyAtLocation(
+					normalizeLocationPart(m.getProvince()),
+					m.getDistrict().trim(),
+					normalizeLocationPart(m.getSector()),
+					normalizeLocationPart(m.getCell()),
+					normalizeLocationPart(m.getVillage()),
+					excludeId)) {
+				throw new IllegalArgumentException(
+						"Another mining company is already registered at this location. Each mining site must have a unique address.");
+			}
+		} else {
+			m.setMiningLicenseNumber(null);
+		}
+		if (m.isMineralTrader()) {
+			if (!StringUtils.hasText(m.getTraderLicenseNumber())) {
+				throw new IllegalArgumentException("Trader license number is required for mineral traders");
+			}
+			String traderLicense = m.getTraderLicenseNumber().trim();
+			boolean licenseTaken = excludeId == null
+					? memberRepository.existsByTraderLicenseNumberIgnoreCase(traderLicense)
+					: memberRepository.existsByTraderLicenseNumberIgnoreCaseAndIdNot(traderLicense, excludeId);
+			if (licenseTaken) {
+				throw new IllegalArgumentException("Trader license number is already registered to another company");
+			}
+		} else {
+			m.setTraderLicenseNumber(null);
+		}
+	}
+
+	private static String normalizeLocationPart(String value) {
+		return StringUtils.hasText(value) ? value.trim() : "";
 	}
 
 	private void applyRolePersonnel(Member m, CreateMemberRequest request) {

@@ -42,7 +42,7 @@ public class MiningIncidentCrudService {
 					.map(MiningIncidentResponse::from)
 					.toList();
 		}
-		if (isMineEngineerStaff(current)) {
+		if (isAreaScopedStaff(current)) {
 			User user = userRepository.findById(current.id()).orElseThrow();
 			if (StringUtils.hasText(user.getAssignedProvince()) && StringUtils.hasText(user.getAssignedDistrict())) {
 				return incidentRepository
@@ -138,10 +138,10 @@ public class MiningIncidentCrudService {
 	}
 
 	private void assertCanAccess(UserPrincipal current) {
-		if (canViewAll(current) || isMineEngineerStaff(current)) {
+		if (canViewAll(current) || isAreaScopedStaff(current)) {
 			return;
 		}
-		throw new AccessDeniedException("Mining incidents are only available to mine engineers and administrators");
+		throw new AccessDeniedException("Mining incidents are only available to field staff and administrators");
 	}
 
 	private void assertCanSubmit(UserPrincipal current) {
@@ -160,7 +160,7 @@ public class MiningIncidentCrudService {
 				&& current.id().equals(incident.getStaff().getId())) {
 			return;
 		}
-		if (isMineEngineerStaff(current) && incidentInAssignedArea(incident, current)) {
+		if (isAreaScopedStaff(current) && incidentInAssignedArea(incident, current)) {
 			return;
 		}
 		throw new AccessDeniedException("Not allowed to view this mining incident");
@@ -207,6 +207,16 @@ public class MiningIncidentCrudService {
 		}
 		User user = userRepository.findById(current.id()).orElse(null);
 		return user != null && user.getStaffFunction() == StaffFunction.MINE_ENGINEER;
+	}
+
+	private boolean isAreaScopedStaff(UserPrincipal current) {
+		if (current.role() != UserRole.STAFF) {
+			return false;
+		}
+		User user = userRepository.findById(current.id()).orElse(null);
+		return user != null
+				&& (user.getStaffFunction() == StaffFunction.MINE_ENGINEER
+						|| user.getStaffFunction() == StaffFunction.GEOLOGIST);
 	}
 
 	private boolean incidentInAssignedArea(MiningIncident incident, UserPrincipal current) {

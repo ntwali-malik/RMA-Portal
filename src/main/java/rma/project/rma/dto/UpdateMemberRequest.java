@@ -9,6 +9,8 @@ import rma.project.rma.entity.MemberType;
 public record UpdateMemberRequest(
 		@Size(max = 200) String companyName,
 		@Size(max = 64) String tinNumber,
+		@Size(max = 64) String miningLicenseNumber,
+		@Size(max = 64) String traderLicenseNumber,
 		@Size(max = 100) String district,
 		@Size(max = 100) String province,
 		@Size(max = 100) String sector,
