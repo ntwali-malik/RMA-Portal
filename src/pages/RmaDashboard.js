@@ -2880,7 +2880,6 @@ export default function RmaDashboard() {
                   <>
                     <button type="button" className="dash-shortcut" onClick={() => navigate('/members')}>Members</button>
                     <button type="button" className="dash-shortcut" onClick={() => navigate('/minerals')}>Minerals</button>
-                    <button type="button" className="dash-shortcut" onClick={() => navigate('/vouchers')}>Vouchers</button>
                     <button type="button" className="dash-shortcut" onClick={() => navigate('/mineral-transactions')}>RMA Contribution</button>
                   </>
                 ) : null}
