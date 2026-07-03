@@ -831,7 +831,7 @@ export default function RmaDashboard() {
   const canCreateMembers = canCreateMembersFor(userRole);
   const canAccessUsers = canManageUsersFor(userRole);
   const canViewMineralTransactions = canViewMineralTransactionsFor(userRole, user);
-  const canManageMineralTransactions = canManageMineralTransactionsFor(userRole);
+  const canManageMineralTransactions = canManageMineralTransactionsFor(userRole, user);
   const canAccessExpenses = canManageExpensesFor(userRole);
   const canAccessPettyCash = canManagePettyCashFor(userRole);
   const canAccessEmployees = canManageEmployeesFor(userRole);
@@ -4233,7 +4233,7 @@ export default function RmaDashboard() {
                     <span>Latest RMA contributions from mining companies nationwide</span>
                   </div>
                   <button type="button" className="btn-primary" onClick={() => navigate('/mineral-transactions')}>
-                    Open contributions
+                    {canManageMineralTransactions ? 'Record contribution' : 'Open contributions'}
                   </button>
                 </div>
                 <div className="tbl-wrap">

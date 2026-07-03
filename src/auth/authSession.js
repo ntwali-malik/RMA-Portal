@@ -164,12 +164,17 @@ export function canViewMineralTransactions() {
 }
 
 /** Record and edit mineral contributions (buyer batches, seller lines). */
-export function canManageMineralTransactionsFor(role) {
-  return hasRoleFor(role, 'ADMIN', 'MTRADER', 'OPMGR');
+export function canManageMineralTransactionsFor(role, user) {
+  if (hasRoleFor(role, 'ADMIN', 'MTRADER', 'OPMGR')) return true;
+  return isRecoveryOfficerStaffUser(user);
 }
 
 export function canManageMineralTransactions() {
-  return canManageMineralTransactionsFor(getCurrentRole());
+  const payload = parseJwtPayload(getStoredToken());
+  const user = payload
+    ? { role: getCurrentRole(), staffFunction: payload.staffFunction }
+    : null;
+  return canManageMineralTransactionsFor(getCurrentRole(), user);
 }
 
 /** Vouchers API is ADMIN-only (same access level as members and minerals). */
