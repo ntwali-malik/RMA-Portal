@@ -9,7 +9,7 @@ import {
   listMineralTransactions,
   updateMineralTransaction,
 } from '../services/mineralTransactionService';
-import { canViewMineralTransactionsFor, getCurrentRole, isMineralTraderUser, parseJwtPayload } from '../auth/authSession';
+import { canRecordMineralContributionsFor, canViewMineralTransactionsFor, getCurrentRole, isMineralTraderUser, parseJwtPayload } from '../auth/authSession';
 import {
   filterTransactionsForTrader,
   findMineralTraderMemberByEmail,
@@ -141,13 +141,19 @@ function SaleTypeBadge({ saleType }) {
   );
 }
 
-export default function MineralTransactionsPage({ embedded = false, readOnly = false }) {
+export default function MineralTransactionsPage({ embedded = false, readOnly = false, profileUser = null }) {
   const navigate = useNavigate();
+  const [sessionUser, setSessionUser] = useState(profileUser);
+  const canRecordContributions = useMemo(
+    () => canRecordMineralContributionsFor(getCurrentRole(), sessionUser),
+    [sessionUser]
+  );
+  const effectiveReadOnly = readOnly && !canRecordContributions;
   const [rows, setRows] = useState([]);
   const [members, setMembers] = useState([]);
   const [minerals, setMinerals] = useState([]);
   const [query, setQuery] = useState('');
-  const [activeTab, setActiveTab] = useState(readOnly ? 'history' : 'record');
+  const [activeTab, setActiveTab] = useState(effectiveReadOnly ? 'history' : 'record');
   const [filterDateFrom, setFilterDateFrom] = useState('');
   const [filterDateTo, setFilterDateTo] = useState('');
   const [filterBuyerId, setFilterBuyerId] = useState('');
@@ -189,7 +195,7 @@ export default function MineralTransactionsPage({ embedded = false, readOnly = f
   const [draftRows, setDraftRows] = useState([rowTemplate(new Date().toISOString().slice(0, 10))]);
   const [fieldErrors, setFieldErrors] = useState({ buyerId: '', batchDate: '', rows: '' });
   const [rowErrors, setRowErrors] = useState([]);
-  const historyColSpan = readOnly ? 7 : 8;
+  const historyColSpan = effectiveReadOnly ? 7 : 8;
 
   const sellerOptions = useMemo(
     () => members.filter((m) => memberHasRole(m, 'MINING_COMPANY')),
@@ -298,11 +304,13 @@ export default function MineralTransactionsPage({ embedded = false, readOnly = f
 
       try {
         const me = await getCurrentUser();
+        setSessionUser(me?.user ?? null);
         const name = me?.user
           ? `${me.user.firstName || ''} ${me.user.lastName || ''}`.trim()
           : '';
         setCurrentUserName(name || '');
       } catch {
+        setSessionUser(profileUser);
         setCurrentUserName('');
       }
 
@@ -339,10 +347,14 @@ export default function MineralTransactionsPage({ embedded = false, readOnly = f
   }, [embedded, navigate]);
 
   useEffect(() => {
-    if (readOnly && activeTab !== 'history') {
+    if (profileUser) setSessionUser(profileUser);
+  }, [profileUser]);
+
+  useEffect(() => {
+    if (effectiveReadOnly && activeTab !== 'history') {
       setActiveTab('history');
     }
-  }, [readOnly, activeTab]);
+  }, [effectiveReadOnly, activeTab]);
 
   useEffect(() => {
     if (!isTraderUser || traderMemberId == null) return;
@@ -478,7 +490,7 @@ export default function MineralTransactionsPage({ embedded = false, readOnly = f
   }
 
   function beginEditRow(row) {
-    if (readOnly) return;
+    if (effectiveReadOnly) return;
     const rowSaleType = normalizeSaleType(row);
     const sellerLookup = rowSaleType === SALE_TYPE_LOCAL ? buyerOptions : sellerOptions;
     const sellerId = row.sellerId != null ? String(row.sellerId) : resolveMemberIdByName(row.sellerName, sellerLookup);
@@ -773,7 +785,7 @@ export default function MineralTransactionsPage({ embedded = false, readOnly = f
       <div className="mtb-shell">
 
         <div className="mtb-tabs" role="tablist" aria-label="RMA contribution sections">
-          {!readOnly ? (
+          {!effectiveReadOnly ? (
             <button
               type="button"
               role="tab"
@@ -797,13 +809,13 @@ export default function MineralTransactionsPage({ embedded = false, readOnly = f
           </button>
         </div>
 
-        {!readOnly && activeTab === 'record' && isTraderUser && !loading && !traderMember ? (
+        {!effectiveReadOnly && activeTab === 'record' && isTraderUser && !loading && !traderMember ? (
           <div className="mtb-banner mtb-banner--error mtb-banner--inset">
             Your portal account is not linked to a mineral trader profile. Contact your administrator.
           </div>
         ) : null}
 
-        {!readOnly && activeTab === 'record' && (
+        {!effectiveReadOnly && activeTab === 'record' && (
           <>
         <div className="mtb-sale-mode" role="group" aria-label="Contribution type">
           <button
@@ -1248,7 +1260,7 @@ export default function MineralTransactionsPage({ embedded = false, readOnly = f
                     <th className="mtb-col-qty">Kg</th>
                     <th className="mtb-col-price">/kg</th>
                     <th className="mtb-col-money">Total</th>
-                    {!readOnly ? <th className="mtb-col-actions" aria-label="Actions" /> : null}
+                    {!effectiveReadOnly ? <th className="mtb-col-actions" aria-label="Actions" /> : null}
                   </tr>
                 </thead>
                 <tbody>
@@ -1293,7 +1305,7 @@ export default function MineralTransactionsPage({ embedded = false, readOnly = f
                           </tr>
                         );
                         for (const r of day.rows) {
-                          const isEditing = !readOnly && editingRowId === r.id && editForm;
+                          const isEditing = !effectiveReadOnly && editingRowId === r.id && editForm;
                           blocks.push(
                             <tr
                               key={r.id}
@@ -1417,7 +1429,7 @@ export default function MineralTransactionsPage({ embedded = false, readOnly = f
                                   ? formatRwf((Number(editForm.quantity) || 0) * (Number(editForm.unitPrice) || 0))
                                   : formatMoneyForSale(r, r.totalAmount)}
                               </td>
-                              {!readOnly ? (
+                              {!effectiveReadOnly ? (
                                 <td className="mtb-td-actions mtb-m-cell-actions" data-label="">
                                   <div className="mtb-history-actions">
                                     {isEditing ? (

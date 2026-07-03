@@ -24,6 +24,7 @@ import {
   isAdminRole,
   canManageInvoicesFor,
   canManageMineralTransactionsFor,
+  canRecordMineralContributionsFor,
   canManageUsersFor,
   canMutateMemberFor,
   canViewMembersFor,
@@ -832,6 +833,7 @@ export default function RmaDashboard() {
   const canAccessUsers = canManageUsersFor(userRole);
   const canViewMineralTransactions = canViewMineralTransactionsFor(userRole, user);
   const canManageMineralTransactions = canManageMineralTransactionsFor(userRole, user);
+  const canRecordContributions = canRecordMineralContributionsFor(userRole, user);
   const canAccessExpenses = canManageExpensesFor(userRole);
   const canAccessPettyCash = canManagePettyCashFor(userRole);
   const canAccessEmployees = canManageEmployeesFor(userRole);
@@ -991,7 +993,7 @@ export default function RmaDashboard() {
     if (isMineralTransactionsRoute) {
       return {
         title: 'RMA Contribution',
-        subtitle: canManageMineralTransactions
+        subtitle: canRecordContributions
           ? 'Record RMA contributions from mining companies.'
           : 'View RMA contribution history.',
       };
@@ -1088,7 +1090,7 @@ export default function RmaDashboard() {
                       ? ''
                       : 'Overview of members, RMA contributions and expenses.',
     };
-  }, [isUsersRoute, isMembersRoute, isMineralsRoute, isMineralTransactionsRoute, isVouchersRoute, isExpensesRoute, isPettyCashRoute, isEmployeesRoute, isInvoicesRoute, isMyInvoicesRoute, isReportsRoute, isFieldVisitsRoute, isEnvironmentalInspectionsRoute, isMiningIncidentsRoute, isRecoveryCasesRoute, isWeeklyReportsRoute, userRole, isChairmanDashboard, isStaffFunctionDashboard, isMineEngineerDashboard, isGeologistDashboard, isEnvironmentalistDashboard, isEnvironmentalCoordinatorDashboard, isRecoveryOfficerDashboard, isStaffDashboard, isOperationDashboard, canManageMineralTransactions, isEnvironmentalCoordinatorStaff, canViewAllWeeklyReports]);
+  }, [isUsersRoute, isMembersRoute, isMineralsRoute, isMineralTransactionsRoute, isVouchersRoute, isExpensesRoute, isPettyCashRoute, isEmployeesRoute, isInvoicesRoute, isMyInvoicesRoute, isReportsRoute, isFieldVisitsRoute, isEnvironmentalInspectionsRoute, isMiningIncidentsRoute, isRecoveryCasesRoute, isWeeklyReportsRoute, userRole, isChairmanDashboard, isStaffFunctionDashboard, isMineEngineerDashboard, isGeologistDashboard, isEnvironmentalistDashboard, isEnvironmentalCoordinatorDashboard, isRecoveryOfficerDashboard, isStaffDashboard, isOperationDashboard, canRecordContributions, isEnvironmentalCoordinatorStaff, canViewAllWeeklyReports]);
 
   const isDashboardHome = useMemo(
     () =>
@@ -2532,7 +2534,11 @@ export default function RmaDashboard() {
         ) : isVouchersRoute && (canAccessVouchersPage || isAdminUser) ? (
           <VouchersPage embedded />
         ) : isMineralTransactionsRoute && (canViewMineralTransactions || isAdminUser) ? (
-          <MineralTransactionsPage embedded readOnly={!canManageMineralTransactions && !isAdminUser} />
+          <MineralTransactionsPage
+            embedded
+            readOnly={!canRecordContributions && !isAdminUser}
+            profileUser={user}
+          />
         ) : isExpensesRoute && (canAccessExpenses || isAdminUser) ? (
           <ExpensesPage embedded />
         ) : isPettyCashRoute && (canAccessPettyCash || isAdminUser) ? (
@@ -3543,7 +3549,7 @@ export default function RmaDashboard() {
                           My Invoices
                         </button>
                       ) : null}
-                      {canManageMineralTransactions ? (
+                      {canRecordContributions ? (
                         <button type="button" className="quick-action-btn" onClick={() => navigate('/mineral-transactions')}>
                           <span className="quick-action-icon"><Ic d="M5 12h14M12 5l7 7-7 7 M12 19l-7-7 7-7" size={14} /></span>
                           Record Contribution
@@ -4233,7 +4239,7 @@ export default function RmaDashboard() {
                     <span>Latest RMA contributions from mining companies nationwide</span>
                   </div>
                   <button type="button" className="btn-primary" onClick={() => navigate('/mineral-transactions')}>
-                    {canManageMineralTransactions ? 'Record contribution' : 'Open contributions'}
+                    {canRecordContributions ? 'Record contribution' : 'Open contributions'}
                   </button>
                 </div>
                 <div className="tbl-wrap">

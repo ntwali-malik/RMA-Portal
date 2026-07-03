@@ -7,9 +7,21 @@ export const STAFF_FUNCTIONS = [
 ];
 
 function findStaffFunction(value) {
+  if (value && typeof value === 'object') {
+    return findStaffFunction(value.displayName || value.name || value.value);
+  }
   if (!value) return null;
   const normalized = String(value).trim();
-  return STAFF_FUNCTIONS.find((f) => f.value === normalized || f.label === normalized) || null;
+  const lower = normalized.toLowerCase();
+  return (
+    STAFF_FUNCTIONS.find(
+      (f) =>
+        f.value === normalized
+        || f.value.toLowerCase() === lower
+        || f.label === normalized
+        || f.label.toLowerCase() === lower
+    ) || null
+  );
 }
 
 /** API serializes StaffFunction using display labels, not enum constant names. */

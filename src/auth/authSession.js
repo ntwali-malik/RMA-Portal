@@ -166,7 +166,12 @@ export function canViewMineralTransactions() {
 /** Record and edit mineral contributions (buyer batches, seller lines). */
 export function canManageMineralTransactionsFor(role, user) {
   if (hasRoleFor(role, 'ADMIN', 'MTRADER', 'OPMGR')) return true;
-  return isRecoveryOfficerStaffUser(user);
+  return isRecoveryOfficerStaffUser(user, role);
+}
+
+/** Show the New record tab and contribution form (includes recovery officers). */
+export function canRecordMineralContributionsFor(role, user) {
+  return canManageMineralTransactionsFor(role, user);
 }
 
 export function canManageMineralTransactions() {
@@ -289,10 +294,13 @@ export function isMineEngineerStaffUser(user) {
 }
 
 /** RMA field staff with recovery officer function. */
-export function isRecoveryOfficerStaffUser(user) {
-  if (!user) return false;
-  if (normalizeRole(user.role) !== 'STAFF') return false;
-  return staffFunctionFromApi(user.staffFunction) === 'RECOVERY_OFFICER';
+export function isRecoveryOfficerStaffUser(user, roleHint) {
+  if (!user && !roleHint) return false;
+  const role = normalizeRole(user?.role ?? roleHint);
+  if (role !== 'STAFF') return false;
+  const fn = user?.staffFunction ?? user?.staff_function;
+  if (!fn) return false;
+  return staffFunctionFromApi(fn) === 'RECOVERY_OFFICER';
 }
 
 /** Record and review geology field visits. */
