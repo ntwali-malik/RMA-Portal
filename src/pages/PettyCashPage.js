@@ -72,6 +72,8 @@ function spendingFormFromLedgerEntry(entry) {
     spendingDate,
     description: '',
     notes: entry?.description || '',
+    paidTo: entry?.paidTo || '',
+    momoCode: entry?.momoCode || '',
     mtnCharges: mtn > 0 ? String(mtn) : '',
     items,
   };
@@ -91,17 +93,23 @@ function ledgerSummary(entry) {
   const kind = ledgerEntryKind(entry);
   const mtn = entryMtnCharges(entry);
   const mtnNote = mtn > 0 ? ` · MTN ${formatRwf(mtn, { maximumFractionDigits: 0 })}` : '';
+  const payeeNote = entry?.paidTo ? ` · Paid to ${entry.paidTo}` : '';
+  const momoNote = entry?.momoCode ? ` · MoMo ${entry.momoCode}` : '';
   if (kind.label === 'Top-up') {
     return (entry.description || 'Daily expenses top-up') + mtnNote;
   }
   if (kind.label === 'Payment') {
     const staff = entry.expenseStaffName ? ` · ${entry.expenseStaffName}` : '';
-    return `Request #${entry.expenseId || '—'}${staff}${mtnNote}`;
+    return `Request #${entry.expenseId || '—'}${staff}${payeeNote}${momoNote}${mtnNote}`;
   }
   const items = Array.isArray(entry.items) ? entry.items : [];
-  if (items.length === 1) return (items[0].label || entry.description || 'Direct spending') + mtnNote;
-  if (items.length > 1) return `${items.length} items${entry.description ? ` · ${entry.description}` : ''}${mtnNote}`;
-  return (entry.description || 'Direct spending') + mtnNote;
+  if (items.length === 1) {
+    return (items[0].label || entry.description || 'Direct spending') + payeeNote + momoNote + mtnNote;
+  }
+  if (items.length > 1) {
+    return `${items.length} items${entry.description ? ` · ${entry.description}` : ''}${payeeNote}${momoNote}${mtnNote}`;
+  }
+  return (entry.description || 'Direct spending') + payeeNote + momoNote + mtnNote;
 }
 
 function queueRequestLabel(row) {
@@ -145,6 +153,8 @@ const emptySpendingForm = {
   spendingDate: new Date().toISOString().slice(0, 10),
   description: '',
   notes: '',
+  paidTo: '',
+  momoCode: '',
   mtnCharges: '',
   items: [emptySpendingLine()],
 };
@@ -157,11 +167,15 @@ function buildSpendingPayload(form) {
     }))
     .filter((line) => line.label && Number.isFinite(line.amount) && line.amount > 0);
   const mtnCharges = parseMtnCharges(form.mtnCharges);
+  const paidTo = String(form.paidTo || '').trim();
+  const momoCode = String(form.momoCode || '').trim();
 
   return {
     spendingDate: form.spendingDate,
     description: form.description.trim() || null,
     notes: form.notes.trim() || null,
+    paidTo: paidTo || null,
+    momoCode: momoCode || null,
     mtnCharges: mtnCharges > 0 ? mtnCharges : null,
     items,
   };
@@ -180,6 +194,8 @@ export default function PettyCashPage({ embedded = false }) {
   const [fundNotes, setFundNotes] = useState('');
   const [disburseTarget, setDisburseTarget] = useState(null);
   const [disburseNotes, setDisburseNotes] = useState('');
+  const [disbursePaidTo, setDisbursePaidTo] = useState('');
+  const [disburseMomoCode, setDisburseMomoCode] = useState('');
   const [disburseMtnCharges, setDisburseMtnCharges] = useState('');
   const [insufficientFundsTarget, setInsufficientFundsTarget] = useState(null);
   const [spendingOpen, setSpendingOpen] = useState(false);
@@ -262,8 +278,15 @@ export default function PettyCashPage({ embedded = false }) {
     if (balance < totalDeduction) {
       setDisburseTarget(null);
       setDisburseNotes('');
+      setDisbursePaidTo('');
+      setDisburseMomoCode('');
       setDisburseMtnCharges('');
       setInsufficientFundsTarget({ ...target, mtnCharges, totalDeduction });
+      return;
+    }
+    const paidTo = disbursePaidTo.trim();
+    if (!paidTo) {
+      setError('Enter who received the payment (e.g. supermarket, supplier, or staff name).');
       return;
     }
     setSaving(true);
@@ -271,16 +294,22 @@ export default function PettyCashPage({ embedded = false }) {
     try {
       await disburseFromRequest(target.id, {
         notes: disburseNotes.trim() || null,
+        paidTo,
+        momoCode: disburseMomoCode.trim() || null,
         mtnCharges: mtnCharges > 0 ? mtnCharges : null,
       });
       setDisburseTarget(null);
       setDisburseNotes('');
+      setDisbursePaidTo('');
+      setDisburseMomoCode('');
       setDisburseMtnCharges('');
       await fetchPageData();
     } catch (err) {
       if (isInsufficientFundsError(err)) {
         setDisburseTarget(null);
         setDisburseNotes('');
+        setDisbursePaidTo('');
+        setDisburseMomoCode('');
         setDisburseMtnCharges('');
         setInsufficientFundsTarget({ ...target, mtnCharges, totalDeduction });
       } else {
@@ -301,6 +330,8 @@ export default function PettyCashPage({ embedded = false }) {
     }
     setDisburseTarget(row);
     setDisburseNotes('');
+    setDisbursePaidTo('');
+    setDisburseMomoCode('');
     setDisburseMtnCharges('');
   }
 
@@ -360,6 +391,8 @@ export default function PettyCashPage({ embedded = false }) {
       setLedgerPaymentEdit({
         entry,
         notes: entry.description || '',
+        paidTo: entry.paidTo || '',
+        momoCode: entry.momoCode || '',
         mtnCharges: entryMtnCharges(entry) > 0 ? String(entryMtnCharges(entry)) : '',
       });
       return;
@@ -373,11 +406,18 @@ export default function PettyCashPage({ embedded = false }) {
   async function onLedgerPaymentEditConfirm() {
     if (!ledgerPaymentEdit?.entry) return;
     const mtnCharges = parseMtnCharges(ledgerPaymentEdit.mtnCharges);
+    const paidTo = String(ledgerPaymentEdit.paidTo || '').trim();
+    if (!paidTo) {
+      setError('Enter who received the payment.');
+      return;
+    }
     setSaving(true);
     setError('');
     try {
       await updatePettyCashLedgerEntry(ledgerPaymentEdit.entry.id, {
         notes: ledgerPaymentEdit.notes.trim() || null,
+        paidTo,
+        momoCode: String(ledgerPaymentEdit.momoCode || '').trim() || null,
         mtnCharges: mtnCharges > 0 ? mtnCharges : null,
       });
       setLedgerPaymentEdit(null);
@@ -435,6 +475,10 @@ export default function PettyCashPage({ embedded = false }) {
     const payload = buildSpendingPayload(spendingForm);
     if (payload.items.length === 0) {
       setSpendingError('Add at least one line item with a name and amount.');
+      return;
+    }
+    if (!String(spendingForm.paidTo || '').trim()) {
+      setSpendingError('Enter who received the payment (e.g. supermarket, shop, or supplier).');
       return;
     }
     const total = payload.items.reduce((sum, line) => sum + line.amount, 0) + parseMtnCharges(spendingForm.mtnCharges);
@@ -885,7 +929,28 @@ export default function PettyCashPage({ embedded = false }) {
                 </p>
               ) : null}
               <label className="pc-field">
-                <span>MTN charges (Rwf)</span>
+                <span>Paid to <span className="pc-field-required">*</span></span>
+                <input
+                  type="text"
+                  value={disbursePaidTo}
+                  onChange={(e) => setDisbursePaidTo(e.target.value)}
+                  placeholder="e.g. Nakumatt supermarket, John Doe"
+                  maxLength={200}
+                  required
+                />
+              </label>
+              <label className="pc-field">
+                <span>MTN MoMo code</span>
+                <input
+                  type="text"
+                  value={disburseMomoCode}
+                  onChange={(e) => setDisburseMomoCode(e.target.value)}
+                  placeholder="Merchant or payment code used"
+                  maxLength={64}
+                />
+              </label>
+              <label className="pc-field">
+                <span>MTN transaction charges (Rwf)</span>
                 <input
                   type="number"
                   min="0"
@@ -901,7 +966,7 @@ export default function PettyCashPage({ embedded = false }) {
                   rows={3}
                   value={disburseNotes}
                   onChange={(e) => setDisburseNotes(e.target.value)}
-                  placeholder="e.g. Cash handed to requester"
+                  placeholder="Any extra payment details"
                 />
               </label>
             </div>
@@ -1048,7 +1113,30 @@ export default function PettyCashPage({ embedded = false }) {
                 </div>
 
                 <label className="pc-field">
-                  <span>MTN charges (Rwf)</span>
+                  <span>Paid to <span className="pc-field-required">*</span></span>
+                  <input
+                    type="text"
+                    value={spendingForm.paidTo}
+                    onChange={(e) => setSpendingField('paidTo', e.target.value)}
+                    placeholder="e.g. Simba supermarket, fuel station"
+                    maxLength={200}
+                    required
+                  />
+                </label>
+
+                <label className="pc-field">
+                  <span>MTN MoMo code</span>
+                  <input
+                    type="text"
+                    value={spendingForm.momoCode}
+                    onChange={(e) => setSpendingField('momoCode', e.target.value)}
+                    placeholder="Merchant or payment code if paid by mobile money"
+                    maxLength={64}
+                  />
+                </label>
+
+                <label className="pc-field">
+                  <span>MTN transaction charges (Rwf)</span>
                   <input
                     type="number"
                     min="0"
@@ -1076,7 +1164,7 @@ export default function PettyCashPage({ embedded = false }) {
                     value={spendingForm.notes}
                     onChange={(e) => setSpendingField('notes', e.target.value)}
                     maxLength={500}
-                    placeholder="e.g. Paid to corner shop"
+                    placeholder="Internal note for finance records"
                   />
                 </label>
                 <p className="pc-spending-balance-hint">
@@ -1329,6 +1417,18 @@ export default function PettyCashPage({ embedded = false }) {
                     </dd>
                   </div>
                 ) : null}
+                {ledgerDetail.paidTo ? (
+                  <div>
+                    <dt>Paid to</dt>
+                    <dd>{ledgerDetail.paidTo}</dd>
+                  </div>
+                ) : null}
+                {ledgerDetail.momoCode ? (
+                  <div>
+                    <dt>MTN MoMo code</dt>
+                    <dd>{ledgerDetail.momoCode}</dd>
+                  </div>
+                ) : null}
                 {mtnCharges > 0 ? (
                   <div>
                     <dt>MTN charges</dt>
@@ -1458,14 +1558,35 @@ export default function PettyCashPage({ embedded = false }) {
             <div className="pc-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
               <header className="pc-modal-head">
                 <h3>Edit payment</h3>
-                <p>Update notes or MTN charges for expense request #{entry.expenseId}.</p>
+                <p>Update payee, MoMo code, or charges for expense request #{entry.expenseId}.</p>
               </header>
               <div className="pc-modal-body">
                 <p className="pc-disburse-summary">
                   Payment amount: <strong>{formatRwf(paymentAmount, { maximumFractionDigits: 0 })}</strong>
                 </p>
                 <label className="pc-field">
-                  <span>MTN charges (Rwf)</span>
+                  <span>Paid to <span className="pc-field-required">*</span></span>
+                  <input
+                    type="text"
+                    value={ledgerPaymentEdit.paidTo}
+                    onChange={(e) => setLedgerPaymentEdit((prev) => ({ ...prev, paidTo: e.target.value }))}
+                    placeholder="Who received the payment"
+                    maxLength={200}
+                    required
+                  />
+                </label>
+                <label className="pc-field">
+                  <span>MTN MoMo code</span>
+                  <input
+                    type="text"
+                    value={ledgerPaymentEdit.momoCode}
+                    onChange={(e) => setLedgerPaymentEdit((prev) => ({ ...prev, momoCode: e.target.value }))}
+                    placeholder="Merchant or payment code"
+                    maxLength={64}
+                  />
+                </label>
+                <label className="pc-field">
+                  <span>MTN transaction charges (Rwf)</span>
                   <input
                     type="number"
                     min="0"
@@ -1481,7 +1602,7 @@ export default function PettyCashPage({ embedded = false }) {
                     rows={3}
                     value={ledgerPaymentEdit.notes}
                     onChange={(e) => setLedgerPaymentEdit((prev) => ({ ...prev, notes: e.target.value }))}
-                    placeholder="e.g. Cash handed to requester"
+                    placeholder="Any extra payment details"
                   />
                 </label>
                 <p className="pc-spending-balance-hint">

@@ -15,11 +15,8 @@ export function memberHasRole(member, role) {
 }
 
 /** Member types that Operation Manager portal users may edit or delete. */
-export const OPMGR_MUTABLE_MEMBER_ROLE = 'MINING_COMPANY';
-
-/** @param {{ roles?: string[], memberType?: string } | null | undefined} member */
 export function canOperationManagerMutateMember(member) {
-  return memberHasRole(member, OPMGR_MUTABLE_MEMBER_ROLE);
+  return memberHasRole(member, 'MINING_COMPANY') || memberHasRole(member, 'MINERAL_TRADER');
 }
 
 /** @param {{ roles?: string[], memberType?: string } | null | undefined} member */

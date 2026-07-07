@@ -5,7 +5,8 @@ import { getLoginChallenge, getMustChangePassword, getStoredToken, isPendingOtp,
 import { getCurrentUser, setUserServiceAuthTokenGetter } from './services/userService';
 import LoginPage from './pages/LoginPage';
 import ChangePasswordPage from './pages/ChangePasswordPage';
-import SignupPage from './pages/SignupPage';
+import ForgotPasswordPage from './pages/ForgotPasswordPage';
+import ResetPasswordPage from './pages/ResetPasswordPage';
 import RmaDashboard from './pages/RmaDashboard';
 import VerifyOtpPage from './pages/VerifyOtpPage';
 
@@ -65,7 +66,10 @@ function App() {
       <Routes>
         <Route path="/" element={<Navigate to="/login" replace />} />
         <Route path="/login" element={<LoginPage />} />
-        <Route path="/signup" element={<SignupPage />} />
+        {/* Self-service signup disabled — redirect legacy /signup URLs */}
+        <Route path="/signup" element={<Navigate to="/login" replace />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route
           path="/verify-otp"
           element={

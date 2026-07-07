@@ -974,7 +974,7 @@ export default function RmaDashboard() {
       return {
         title: 'Members Management',
         subtitle: isOperationDashboard
-          ? 'View all members and manage mining company records.'
+          ? 'View all members and register mining companies, mineral traders, or both.'
           : 'Create, update and manage all registered members.',
       };
     }
@@ -2907,7 +2907,7 @@ export default function RmaDashboard() {
               </nav>
             ) : null}
 
-            {showMiningIncidentChart && !viewsStaffAreaMiningIncidents && !isChairmanDashboard ? (
+            {showMiningIncidentChart && !viewsStaffAreaMiningIncidents && !isChairmanDashboard && !isOperationDashboard ? (
               <section className="chart-card mine-incident-chart-card">
                 <div className="card-head">
                   <div>

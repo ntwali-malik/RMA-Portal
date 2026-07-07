@@ -206,9 +206,9 @@ export default function LoginPage() {
                   <span className="login-remember-box" aria-hidden="true" />
                   <span>Remember me</span>
                 </label>
-                <a className="login-forgot" href="#forgot">
+                <Link className="login-forgot" to="/forgot-password">
                   Forgot password?
-                </a>
+                </Link>
               </div>
 
               <button type="submit" className="login-submit" disabled={submitting}>
@@ -229,10 +229,6 @@ export default function LoginPage() {
                 )}
               </button>
             </form>
-
-            <p className="login-footer">
-              Don&apos;t have an account? <Link to="/signup">Create account</Link>
-            </p>
           </div>
         </section>
       </div>

@@ -107,7 +107,7 @@ export function canManageMembersFor(role) {
   return hasRoleFor(role, 'ADMIN');
 }
 
-/** Register new members (Admin: any type; Operation Manager: mining companies only). */
+/** Register new members (Admin and Operation Manager). */
 export function canCreateMembersFor(role) {
   return hasRoleFor(role, 'ADMIN', 'OPMGR');
 }

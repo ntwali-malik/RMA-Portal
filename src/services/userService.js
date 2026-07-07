@@ -280,6 +280,30 @@ export function changePassword(body) {
 }
 
 /**
+ * @param {{ email: string }} body
+ * @returns {Promise<{ message: string }>}
+ */
+export function requestPasswordReset(body) {
+  return request('/api/users/forgot-password', { method: 'POST', json: body });
+}
+
+/**
+ * @param {string} token
+ * @returns {Promise<{ valid: boolean }>}
+ */
+export function validatePasswordResetToken(token) {
+  return request(`/api/users/reset-password/validate?token=${encodeURIComponent(token)}`);
+}
+
+/**
+ * @param {{ token: string, newPassword: string }} body
+ * @returns {Promise<{ message: string }>}
+ */
+export function resetPassword(body) {
+  return request('/api/users/reset-password', { method: 'POST', json: body });
+}
+
+/**
  * @param {{
  *   firstName?: string,
  *   lastName?: string,

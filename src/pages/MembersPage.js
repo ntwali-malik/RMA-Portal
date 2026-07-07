@@ -10,7 +10,6 @@ import { clearStoredToken } from '../auth/authStorage';
 import { ApiError } from '../services/userService';
 import { formatMemberRoles, memberRoles } from '../utils/memberRoles';
 import { canMutateMemberFor, canCreateMembersFor, getCurrentRole } from '../auth/authSession';
-import { OPMGR_MUTABLE_MEMBER_ROLE } from '../utils/memberRoles';
 import LocationCascade from '../components/LocationCascade';
 import FeedbackModal from '../components/FeedbackModal';
 import { VALIDATION_FEEDBACK_TITLE, REQUEST_FEEDBACK_TITLE } from '../hooks/useFeedbackModal';
@@ -182,8 +181,6 @@ export default function MembersPage({
   canMutateMember = (member) => canMutateMemberFor(userRole, member),
 }) {
   const navigate = useNavigate();
-  const isOpMgrUser = userRole === 'OPMGR';
-  const miningCompanyOnly = isOpMgrUser;
   const [members, setMembers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState(null);
@@ -230,9 +227,7 @@ export default function MembersPage({
 
   function openCreateModal() {
     setEditingMember(null);
-    setForm(miningCompanyOnly
-      ? { ...emptyForm, roleMiningCompany: true, roleMineralTrader: false }
-      : emptyForm);
+    setForm(emptyForm);
     clearFeedback();
     setIsModalOpen(true);
   }
@@ -321,17 +316,7 @@ export default function MembersPage({
     clearFeedback();
     const payload = buildMemberPayload(form);
     if (!payload.roles.length) {
-      showFeedback(
-        miningCompanyOnly
-          ? 'Mining company role is required.'
-          : 'Select at least one role (mining company and/or mineral trader).',
-        VALIDATION_FEEDBACK_TITLE,
-      );
-      setSaving(false);
-      return;
-    }
-    if (miningCompanyOnly && !payload.roles.includes(OPMGR_MUTABLE_MEMBER_ROLE)) {
-      showFeedback('Operation managers can only register mining companies.', VALIDATION_FEEDBACK_TITLE);
+      showFeedback('Select at least one role (mining company and/or mineral trader).', VALIDATION_FEEDBACK_TITLE);
       setSaving(false);
       return;
     }
@@ -439,7 +424,7 @@ export default function MembersPage({
 
   return (
     <>
-      <main className={`members-page${embedded ? ' members-embedded' : ''}`}>
+      <main className={`members-page members-list-page${embedded ? ' members-embedded' : ''}`}>
         <div className="members-shell">
           <header className="members-header">
             <div />
@@ -469,21 +454,18 @@ export default function MembersPage({
                 <table>
                   <thead>
                     <tr>
-                      <th>Company</th>
-                      <th>TIN Number</th>
-                      <th>License</th>
-                      <th>Location</th>
-                      <th>Representative</th>
-                      <th>Phone</th>
-                      <th>Email</th>
-                      <th>Status</th>
-                      <th>Actions</th>
+                      <th className="members-col-company">Company</th>
+                      <th className="members-col-type">Type</th>
+                      <th className="members-col-status">Status</th>
+                      <th className="members-col-actions" scope="col">
+                        <span className="sr-only">Actions</span>
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
                     {filteredMembers.length === 0 ? (
                       <tr>
-                        <td colSpan={9} className="members-empty">
+                        <td colSpan={4} className="members-empty">
                           No members found.
                         </td>
                       </tr>
@@ -491,39 +473,15 @@ export default function MembersPage({
                       filteredMembers.map((member) => (
                         <tr key={member.id}>
                           <td data-label="Company">
-                            <span className="member-company-name">{member.companyName}</span>
-                          </td>
-                          <td data-label="TIN Number">
-                            <span className="member-tin">{member.tinNumber}</span>
-                          </td>
-                          <td data-label="License">
-                            <div className="member-license-stack">
-                              {memberRoles(member).includes('MINING_COMPANY') && member.miningLicenseNumber ? (
-                                <span className="member-license-chip" title="Mining license">
-                                  M: {member.miningLicenseNumber}
-                                </span>
+                            <div className="member-company-cell">
+                              <span className="member-company-name">{member.companyName}</span>
+                              {member.district ? (
+                                <span className="member-company-meta">{member.district}</span>
                               ) : null}
-                              {memberRoles(member).includes('MINERAL_TRADER') && member.traderLicenseNumber ? (
-                                <span className="member-license-chip member-license-chip--trader" title="Trader license">
-                                  T: {member.traderLicenseNumber}
-                                </span>
-                              ) : null}
-                              {!member.miningLicenseNumber && !member.traderLicenseNumber ? '—' : null}
                             </div>
                           </td>
-                          <td data-label="Location">
-                            {formatLocationPath([
-                              member.province,
-                              member.district,
-                              member.sector,
-                              member.cell,
-                              member.village,
-                            ]) || member.district || '—'}
-                          </td>
-                          <td data-label="Representative">{member.representativeName}</td>
-                          <td data-label="Phone">{member.phone}</td>
-                          <td data-label="Email">
-                            <span className="member-email">{member.email}</span>
+                          <td data-label="Type">
+                            <span className="member-type-badge">{formatMemberRoles(member) || '—'}</span>
                           </td>
                           <td data-label="Status">
                             <span className={`status-chip status-${String(member.status || '').toLowerCase()}`}>
@@ -614,11 +572,7 @@ export default function MembersPage({
 
               <fieldset className="member-roles-fieldset">
                 <legend>Roles</legend>
-                <p className="member-roles-hint">
-                  {miningCompanyOnly
-                    ? 'Operation managers register mining companies only.'
-                    : 'Select one or both roles for this member.'}
-                </p>
+                <p className="member-roles-hint">Select one or both roles for this member.</p>
                 <div className="member-roles-grid">
                   <label className={`member-role-card${form.roleMiningCompany ? ' is-selected' : ''}`}>
                     <input
@@ -626,14 +580,12 @@ export default function MembersPage({
                       name="roleMiningCompany"
                       checked={form.roleMiningCompany}
                       onChange={onFieldChange}
-                      disabled={miningCompanyOnly}
                     />
                     <span className="member-role-card-content">
                       <span className="member-role-card-title">Mining company</span>
                       <span className="member-role-card-sub">Includes mine manager, engineer, environmentalist, and geologist.</span>
                     </span>
                   </label>
-                  {!miningCompanyOnly ? (
                   <label className={`member-role-card${form.roleMineralTrader ? ' is-selected' : ''}`}>
                     <input
                       type="checkbox"
@@ -646,7 +598,6 @@ export default function MembersPage({
                       <span className="member-role-card-sub">Includes operations manager and finance officer details.</span>
                     </span>
                   </label>
-                  ) : null}
                 </div>
               </fieldset>
 
