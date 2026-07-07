@@ -16,6 +16,7 @@ public interface MineralTransactionRepository extends JpaRepository<MineralTrans
 			SELECT tx FROM MineralTransaction tx
 			JOIN FETCH tx.batch b
 			JOIN FETCH b.buyer buyer
+			LEFT JOIN FETCH b.recordedBy recordedBy
 			JOIN FETCH tx.seller seller
 			JOIN FETCH tx.mineral mineral
 			ORDER BY tx.transactionDate DESC, tx.id DESC

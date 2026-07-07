@@ -9,8 +9,11 @@ import rma.project.rma.dto.TransactionBatchResponse;
 import rma.project.rma.dto.UpdateTransactionBatchRequest;
 import rma.project.rma.entity.Member;
 import rma.project.rma.entity.TransactionBatch;
+import rma.project.rma.entity.User;
 import rma.project.rma.repository.MemberRepository;
 import rma.project.rma.repository.TransactionBatchRepository;
+import rma.project.rma.repository.UserRepository;
+import rma.project.rma.security.UserPrincipal;
 
 @Service
 @RequiredArgsConstructor
@@ -18,6 +21,7 @@ public class TransactionBatchCrudService {
 
 	private final TransactionBatchRepository transactionBatchRepository;
 	private final MemberRepository memberRepository;
+	private final UserRepository userRepository;
 
 	@Transactional(readOnly = true)
 	public List<TransactionBatchResponse> listAll() {
@@ -33,17 +37,17 @@ public class TransactionBatchCrudService {
 	}
 
 	@Transactional
-	public TransactionBatchResponse create(CreateTransactionBatchRequest request) {
+	public TransactionBatchResponse create(CreateTransactionBatchRequest request, UserPrincipal current) {
 		TransactionBatch batch = new TransactionBatch();
 		batch.setBuyer(resolveBuyer(request.buyerId()));
 		batch.setBatchDate(request.batchDate());
 		batch.setTotalAmount(request.totalAmount());
-		batch.setRecordedBy(request.recordedById() != null ? resolveMember(request.recordedById(), "Recorded by") : null);
+		batch.setRecordedBy(resolveRecorder(current));
 		return TransactionBatchResponse.from(transactionBatchRepository.save(batch));
 	}
 
 	@Transactional
-	public TransactionBatchResponse update(Long id, UpdateTransactionBatchRequest request) {
+	public TransactionBatchResponse update(Long id, UpdateTransactionBatchRequest request, UserPrincipal current) {
 		TransactionBatch batch = transactionBatchRepository
 				.findById(id)
 				.orElseThrow(() -> new IllegalArgumentException("Transaction batch not found"));
@@ -56,8 +60,8 @@ public class TransactionBatchCrudService {
 		if (request.totalAmount() != null) {
 			batch.setTotalAmount(request.totalAmount());
 		}
-		if (request.recordedById() != null) {
-			batch.setRecordedBy(resolveMember(request.recordedById(), "Recorded by"));
+		if (batch.getRecordedBy() == null) {
+			batch.setRecordedBy(resolveRecorder(current));
 		}
 		return TransactionBatchResponse.from(batch);
 	}
@@ -71,14 +75,21 @@ public class TransactionBatchCrudService {
 	}
 
 	private Member resolveBuyer(Long id) {
-		Member buyer = resolveMember(id, "Buyer");
+		Member buyer = memberRepository
+				.findById(id)
+				.orElseThrow(() -> new IllegalArgumentException("Buyer not found"));
 		if (!buyer.isMineralTrader()) {
 			throw new IllegalArgumentException("Buyer must be a mineral trader member");
 		}
 		return buyer;
 	}
 
-	private Member resolveMember(Long id, String label) {
-		return memberRepository.findById(id).orElseThrow(() -> new IllegalArgumentException(label + " not found"));
+	private User resolveRecorder(UserPrincipal current) {
+		if (current == null) {
+			return null;
+		}
+		return userRepository
+				.findById(current.id())
+				.orElseThrow(() -> new IllegalArgumentException("Recorded by not found"));
 	}
 }

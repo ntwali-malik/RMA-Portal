@@ -7,6 +7,5 @@ import java.time.LocalDate;
 public record UpdateTransactionBatchRequest(
 		Long buyerId,
 		LocalDate batchDate,
-		@DecimalMin(value = "0.0", inclusive = true) BigDecimal totalAmount,
-		Long recordedById
+		@DecimalMin(value = "0.0", inclusive = true) BigDecimal totalAmount
 ) {}

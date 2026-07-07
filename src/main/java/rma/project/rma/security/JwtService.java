@@ -37,6 +37,7 @@ public class JwtService {
 				.claim("email", user.getEmail())
 				.claim("role", user.getRole().name())
 				.claim("mustChangePassword", user.isMustChangePassword())
+				.claim("staffFunction", user.getStaffFunction() != null ? user.getStaffFunction().getDisplayName() : null)
 				.issuedAt(new Date(now))
 				.expiration(new Date(exp))
 				.signWith(signingKey)

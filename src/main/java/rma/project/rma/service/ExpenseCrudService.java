@@ -243,6 +243,7 @@ public class ExpenseCrudService {
 		if (expense.getPaymentMethod() == null) {
 			expense.setPaymentMethod(rma.project.rma.entity.PaymentMethod.CASH);
 		}
+		validateSalaryLineAmounts(request.category(), request.items());
 		replaceItems(expense, request.items());
 		expense.setAmount(calculateTotal(expense.getItems()));
 	}
@@ -316,6 +317,8 @@ public class ExpenseCrudService {
 			item.setExpense(expense);
 			item.setLabel(itemRequest.label().trim());
 			item.setAmount(itemRequest.amount());
+			BigDecimal communicationAmount = normalizeCommunicationAmount(itemRequest.communicationAmount());
+			item.setCommunicationAmount(communicationAmount);
 			item.setLineOrder(order++);
 			if (itemRequest.employeeId() != null) {
 				Employee employee = employeeRepository
@@ -324,6 +327,11 @@ public class ExpenseCrudService {
 				item.setEmployee(employee);
 				if (!StringUtils.hasText(item.getLabel())) {
 					item.setLabel(employee.getFullName());
+				}
+				if (expense.getCategory() == ExpenseCategory.SALARY
+						&& itemRequest.amount().compareTo(communicationAmount) < 0) {
+					throw new IllegalArgumentException(
+							"Salary line total must be at least the communication amount for " + item.getLabel());
 				}
 			}
 			expense.getItems().add(item);
@@ -366,6 +374,9 @@ public class ExpenseCrudService {
 	}
 
 	private void assertCanEdit(Expense expense, UserPrincipal current) {
+		if (expense.getStatus() == ExpenseStatus.APPROVED || expense.getStatus() == ExpenseStatus.REJECTED) {
+			throw new AccessDeniedException("Approved or rejected expense requests cannot be edited");
+		}
 		if (current.role() == UserRole.ADMIN) {
 			return;
 		}
@@ -423,5 +434,25 @@ public class ExpenseCrudService {
 		if (!StringUtils.hasText(rejectionReason)) {
 			throw new IllegalArgumentException("Rejection reason is required when rejecting an expense");
 		}
+	}
+
+	private void validateSalaryLineAmounts(ExpenseCategory category, List<ExpenseItemRequest> itemRequests) {
+		if (category != ExpenseCategory.SALARY || itemRequests == null) {
+			return;
+		}
+		for (ExpenseItemRequest item : itemRequests) {
+			BigDecimal communication = normalizeCommunicationAmount(item.communicationAmount());
+			if (communication.compareTo(item.amount()) > 0) {
+				throw new IllegalArgumentException(
+						"Communication amount cannot exceed the line total for " + item.label().trim());
+			}
+		}
+	}
+
+	private static BigDecimal normalizeCommunicationAmount(BigDecimal communicationAmount) {
+		if (communicationAmount == null || communicationAmount.compareTo(BigDecimal.ZERO) < 0) {
+			return BigDecimal.ZERO;
+		}
+		return communicationAmount;
 	}
 }

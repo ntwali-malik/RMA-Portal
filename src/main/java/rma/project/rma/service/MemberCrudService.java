@@ -298,9 +298,8 @@ public class MemberCrudService {
 			return;
 		}
 		if (current.role() == UserRole.OPMGR) {
-			Set<MemberType> roles = new HashSet<>(request.roles());
-			if (roles.size() != 1 || !roles.contains(MemberType.MINING_COMPANY)) {
-				throw new AccessDeniedException("Operation managers can only register mining companies");
+			if (request.roles() == null || request.roles().isEmpty()) {
+				throw new AccessDeniedException("Select at least one member type");
 			}
 			return;
 		}

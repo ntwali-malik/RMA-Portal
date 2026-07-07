@@ -9,21 +9,27 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import rma.project.rma.dto.AuthResponse;
 import rma.project.rma.dto.ChangePasswordRequest;
+import rma.project.rma.dto.ForgotPasswordRequest;
 import rma.project.rma.dto.LoginChallengeResponse;
 import rma.project.rma.dto.LoginRequest;
 import rma.project.rma.dto.LoginResendRequest;
 import rma.project.rma.dto.LoginVerifyRequest;
 import rma.project.rma.dto.MeResponse;
+import rma.project.rma.dto.MessageResponse;
+import rma.project.rma.dto.PasswordResetTokenStatusResponse;
+import rma.project.rma.dto.ResetPasswordRequest;
 import rma.project.rma.dto.SignupRequest;
 import rma.project.rma.dto.UserResponse;
 import rma.project.rma.entity.User;
 import rma.project.rma.security.JwtService;
 import rma.project.rma.security.UserPrincipal;
 import rma.project.rma.service.AuthService;
+import rma.project.rma.service.PasswordResetService;
 import rma.project.rma.service.UserCrudService;
 
 /**
@@ -37,6 +43,7 @@ public class UsersAuthCompatController {
 	private final AuthService authService;
 	private final UserCrudService userCrudService;
 	private final JwtService jwtService;
+	private final PasswordResetService passwordResetService;
 
 	@PostMapping("/signup")
 	@ResponseStatus(HttpStatus.CREATED)
@@ -57,6 +64,21 @@ public class UsersAuthCompatController {
 	@PostMapping("/login/resend")
 	public LoginChallengeResponse resendLoginOtp(@Valid @RequestBody LoginResendRequest request) {
 		return authService.resendLoginOtp(request.challengeId());
+	}
+
+	@PostMapping("/forgot-password")
+	public MessageResponse forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
+		return passwordResetService.requestReset(request);
+	}
+
+	@GetMapping("/reset-password/validate")
+	public PasswordResetTokenStatusResponse validateResetToken(@RequestParam("token") java.util.UUID token) {
+		return passwordResetService.validateToken(token);
+	}
+
+	@PostMapping("/reset-password")
+	public MessageResponse resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
+		return passwordResetService.resetPassword(request);
 	}
 
 	@GetMapping("/me")

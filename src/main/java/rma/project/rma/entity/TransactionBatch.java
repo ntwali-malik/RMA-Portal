@@ -8,9 +8,9 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.Column;
-import java.time.LocalDate;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import lombok.Getter;
 import lombok.Setter;
 import org.hibernate.annotations.CreationTimestamp;
@@ -38,8 +38,8 @@ public class TransactionBatch {
     private BigDecimal totalAmount;
 
     @ManyToOne
-    @JoinColumn(name = "recorded_by")
-    private Member recordedBy;
+    @JoinColumn(name = "recorded_by_id")
+    private User recordedBy;
 
     @CreationTimestamp
     private Instant createdAt;

@@ -17,7 +17,7 @@ public class MemberAuthorizationService {
 		this.memberRepository = memberRepository;
 	}
 
-	/** Operation managers may update/delete mining company members only. */
+	/** Operation managers may update/delete mining company and mineral trader members. */
 	public boolean canMutateMember(Long memberId) {
 		Authentication auth = SecurityContextHolder.getContext().getAuthentication();
 		if (auth == null || !(auth.getPrincipal() instanceof UserPrincipal principal)) {
@@ -33,6 +33,7 @@ public class MemberAuthorizationService {
 		if (member == null) {
 			return false;
 		}
-		return member.getRoles().contains(MemberType.MINING_COMPANY);
+		return member.getRoles().contains(MemberType.MINING_COMPANY)
+				|| member.getRoles().contains(MemberType.MINERAL_TRADER);
 	}
 }

@@ -9,6 +9,7 @@ import rma.project.rma.entity.MineralSaleType;
 import rma.project.rma.entity.MineralTransaction;
 import rma.project.rma.entity.TransactionBatch;
 import rma.project.rma.entity.TransactionStatus;
+import rma.project.rma.entity.User;
 
 public record MineralTransactionResponse(
 		Long id,
@@ -48,7 +49,7 @@ public record MineralTransactionResponse(
 				tx.getStatus(),
 				tx.getSaleType() != null ? tx.getSaleType() : MineralSaleType.PRIMARY,
 				tx.getBatch() != null && tx.getBatch().getRecordedBy() != null ? tx.getBatch().getRecordedBy().getId() : null,
-				tx.getBatch() != null ? memberName(tx.getBatch().getRecordedBy()) : null,
+				tx.getBatch() != null ? userName(tx.getBatch().getRecordedBy()) : null,
 				tx.getTransactionDate(),
 				tx.getCreatedAt());
 	}
@@ -67,5 +68,15 @@ public record MineralTransactionResponse(
 
 	private static String mineralName(Mineral mineral) {
 		return mineral != null ? mineral.getName() : null;
+	}
+
+	private static String userName(User user) {
+		if (user == null) {
+			return null;
+		}
+		String first = user.getFirstName() != null ? user.getFirstName().trim() : "";
+		String last = user.getLastName() != null ? user.getLastName().trim() : "";
+		String combined = (first + " " + last).trim();
+		return combined.isEmpty() ? user.getEmail() : combined;
 	}
 }

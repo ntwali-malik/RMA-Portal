@@ -14,5 +14,7 @@ public record PettyCashSpendingRequest(
 		@Size(max = 500) String description,
 		@NotEmpty @Valid List<ExpenseItemRequest> items,
 		@DecimalMin(value = "0.0", inclusive = true) BigDecimal mtnCharges,
-		@Size(max = 500) String notes
+		@Size(max = 500) String notes,
+		@Size(max = 200) String paidTo,
+		@Size(max = 64) String momoCode
 ) {}

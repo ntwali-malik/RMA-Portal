@@ -6,9 +6,11 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -17,6 +19,7 @@ import rma.project.rma.dto.ExpenseResponse;
 import rma.project.rma.dto.PettyCashDisburseRequest;
 import rma.project.rma.dto.PettyCashFundRequest;
 import rma.project.rma.dto.PettyCashLedgerEntryResponse;
+import rma.project.rma.dto.PettyCashLedgerEntryUpdateRequest;
 import rma.project.rma.dto.PettyCashSpendingRequest;
 import rma.project.rma.dto.PettyCashWalletResponse;
 import rma.project.rma.security.UserPrincipal;
@@ -61,8 +64,7 @@ public class PettyCashController {
 			@PathVariable Long expenseId,
 			@RequestBody(required = false) @Valid PettyCashDisburseRequest request,
 			@AuthenticationPrincipal UserPrincipal principal) {
-		return pettyCashService.disburse(
-				expenseId, request != null ? request : new PettyCashDisburseRequest(null, null), principal);
+		return pettyCashService.disburse(expenseId, request, principal);
 	}
 
 	@PostMapping("/spending")
@@ -71,5 +73,21 @@ public class PettyCashController {
 	public PettyCashLedgerEntryResponse recordSpending(
 			@Valid @RequestBody PettyCashSpendingRequest request, @AuthenticationPrincipal UserPrincipal principal) {
 		return pettyCashService.recordDirectSpending(request, principal);
+	}
+
+	@PutMapping("/ledger/{id}")
+	@PreAuthorize("hasAnyRole('ADMIN', 'FINANCE')")
+	public PettyCashLedgerEntryResponse updateLedgerEntry(
+			@PathVariable Long id,
+			@Valid @RequestBody PettyCashLedgerEntryUpdateRequest request,
+			@AuthenticationPrincipal UserPrincipal principal) {
+		return pettyCashService.updateLedgerEntry(id, request, principal);
+	}
+
+	@DeleteMapping("/ledger/{id}")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	@PreAuthorize("hasAnyRole('ADMIN', 'FINANCE')")
+	public void deleteLedgerEntry(@PathVariable Long id, @AuthenticationPrincipal UserPrincipal principal) {
+		pettyCashService.deleteLedgerEntry(id, principal);
 	}
 }

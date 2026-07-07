@@ -13,6 +13,7 @@ import rma.project.rma.dto.ExpenseResponse;
 import rma.project.rma.dto.PettyCashDisburseRequest;
 import rma.project.rma.dto.PettyCashFundRequest;
 import rma.project.rma.dto.PettyCashLedgerEntryResponse;
+import rma.project.rma.dto.PettyCashLedgerEntryUpdateRequest;
 import rma.project.rma.dto.PettyCashSpendingRequest;
 import rma.project.rma.dto.PettyCashWalletResponse;
 import rma.project.rma.entity.CurrencyCode;
@@ -123,6 +124,8 @@ public class PettyCashService {
 		entry.setBalanceAfter(newBalance);
 		entry.setExpense(expense);
 		entry.setDescription(description);
+		entry.setPaidTo(trimToNull(request != null ? request.paidTo() : null));
+		entry.setMomoCode(trimToNull(request != null ? request.momoCode() : null));
 		entry.setCreatedBy(actor);
 		ledgerEntryRepository.save(entry);
 
@@ -176,6 +179,8 @@ public class PettyCashService {
 		entry.setMtnCharges(mtnCharges);
 		entry.setBalanceAfter(newBalance);
 		entry.setDescription(description);
+		entry.setPaidTo(trimToNull(request.paidTo()));
+		entry.setMomoCode(trimToNull(request.momoCode()));
 		entry.setSpendingDate(request.spendingDate());
 		entry.setCreatedBy(actor);
 
@@ -190,6 +195,144 @@ public class PettyCashService {
 		}
 
 		return PettyCashLedgerEntryResponse.from(ledgerEntryRepository.save(entry));
+	}
+
+	@Transactional
+	public PettyCashLedgerEntryResponse updateLedgerEntry(
+			Long id, PettyCashLedgerEntryUpdateRequest request, UserPrincipal current) {
+		assertFinanceAccess(current);
+		PettyCashLedgerEntry entry = loadLedgerEntryForMutation(id);
+		if (entry.getEntryType() == PettyCashEntryType.FUNDING) {
+			applyFundingUpdate(entry, request);
+		} else if (entry.getExpense() != null) {
+			applyExpensePaymentUpdate(entry, request);
+		} else {
+			applyDirectSpendingUpdate(entry, request);
+		}
+		ledgerEntryRepository.save(entry);
+		reconcileWallet(entry.getWallet());
+		return PettyCashLedgerEntryResponse.from(
+				ledgerEntryRepository.findByIdWithDetails(id).orElseThrow());
+	}
+
+	@Transactional
+	public void deleteLedgerEntry(Long id, UserPrincipal current) {
+		assertFinanceAccess(current);
+		PettyCashLedgerEntry entry = loadLedgerEntryForMutation(id);
+		if (entry.getExpense() != null) {
+			Expense expense = entry.getExpense();
+			expense.setPaid(false);
+			expense.setPaidAt(null);
+			expense.setPaidBy(null);
+			expenseRepository.save(expense);
+		}
+		PettyCashWallet wallet = entry.getWallet();
+		ledgerEntryRepository.delete(entry);
+		reconcileWallet(wallet);
+	}
+
+	private PettyCashLedgerEntry loadLedgerEntryForMutation(Long id) {
+		PettyCashWallet wallet = lockDefaultWallet();
+		PettyCashLedgerEntry entry = ledgerEntryRepository
+				.findByIdWithDetails(id)
+				.orElseThrow(() -> new IllegalArgumentException("Ledger entry not found"));
+		if (!entry.getWallet().getId().equals(wallet.getId())) {
+			throw new IllegalArgumentException("Ledger entry not found");
+		}
+		return entry;
+	}
+
+	private void applyFundingUpdate(PettyCashLedgerEntry entry, PettyCashLedgerEntryUpdateRequest request) {
+		if (request.amount() == null || request.amount().compareTo(BigDecimal.ZERO) <= 0) {
+			throw new IllegalArgumentException("Enter a valid top-up amount");
+		}
+		entry.setAmount(request.amount());
+		entry.setDescription(
+				StringUtils.hasText(request.notes()) ? request.notes().trim() : "Petty cash top-up");
+	}
+
+	private void applyExpensePaymentUpdate(PettyCashLedgerEntry entry, PettyCashLedgerEntryUpdateRequest request) {
+		Expense expense = entry.getExpense();
+		if (expense == null) {
+			throw new IllegalArgumentException("This ledger entry is not linked to an expense request");
+		}
+		BigDecimal mtnCharges = normalizeMtnCharges(request.mtnCharges());
+		BigDecimal totalDeduction = expense.getAmount().add(mtnCharges);
+		entry.setMtnCharges(mtnCharges);
+		entry.setAmount(totalDeduction);
+		entry.setDescription(
+				StringUtils.hasText(request.notes())
+						? request.notes().trim()
+						: buildDisbursementDescription(expense));
+		entry.setPaidTo(trimToNull(request.paidTo()));
+		entry.setMomoCode(trimToNull(request.momoCode()));
+	}
+
+	private void applyDirectSpendingUpdate(PettyCashLedgerEntry entry, PettyCashLedgerEntryUpdateRequest request) {
+		if (request.spendingDate() == null) {
+			throw new IllegalArgumentException("Purchase date is required");
+		}
+		List<ExpenseItemRequest> itemRequests = request.items();
+		if (itemRequests == null || itemRequests.isEmpty()) {
+			throw new IllegalArgumentException("Add at least one line item");
+		}
+		if (itemRequests.size() > MAX_SPENDING_ITEMS) {
+			throw new IllegalArgumentException("Too many line items (max " + MAX_SPENDING_ITEMS + ")");
+		}
+
+		BigDecimal itemsTotal = BigDecimal.ZERO;
+		for (ExpenseItemRequest item : itemRequests) {
+			itemsTotal = itemsTotal.add(item.amount());
+		}
+		BigDecimal mtnCharges = normalizeMtnCharges(request.mtnCharges());
+		BigDecimal totalDeduction = itemsTotal.add(mtnCharges);
+
+		entry.setAmount(totalDeduction);
+		entry.setMtnCharges(mtnCharges);
+		entry.setSpendingDate(request.spendingDate());
+		entry.setDescription(buildDirectSpendingUpdateDescription(request));
+		entry.setPaidTo(trimToNull(request.paidTo()));
+		entry.setMomoCode(trimToNull(request.momoCode()));
+		entry.getSpendingItems().clear();
+		int lineOrder = 0;
+		for (ExpenseItemRequest itemRequest : itemRequests) {
+			PettyCashSpendingItem item = new PettyCashSpendingItem();
+			item.setLedgerEntry(entry);
+			item.setLabel(itemRequest.label().trim());
+			item.setAmount(itemRequest.amount());
+			item.setLineOrder(lineOrder++);
+			entry.getSpendingItems().add(item);
+		}
+	}
+
+	private String buildDirectSpendingUpdateDescription(PettyCashLedgerEntryUpdateRequest request) {
+		if (StringUtils.hasText(request.notes())) {
+			return request.notes().trim();
+		}
+		if (StringUtils.hasText(request.description())) {
+			return request.description().trim();
+		}
+		return request.items().size() + " item(s)";
+	}
+
+	private void reconcileWallet(PettyCashWallet wallet) {
+		List<PettyCashLedgerEntry> entries =
+				ledgerEntryRepository.findByWalletIdOrderByCreatedAtAsc(wallet.getId());
+		BigDecimal running = BigDecimal.ZERO;
+		for (PettyCashLedgerEntry ledgerEntry : entries) {
+			if (ledgerEntry.getEntryType() == PettyCashEntryType.FUNDING) {
+				running = running.add(ledgerEntry.getAmount());
+			} else {
+				running = running.subtract(ledgerEntry.getAmount());
+			}
+			if (running.compareTo(BigDecimal.ZERO) < 0) {
+				throw new IllegalArgumentException(
+						"Insufficient petty cash balance for this ledger change");
+			}
+			ledgerEntry.setBalanceAfter(running);
+		}
+		wallet.setBalance(running);
+		walletRepository.save(wallet);
 	}
 
 	private String buildDirectSpendingDescription(PettyCashSpendingRequest request) {
@@ -244,5 +387,12 @@ public class PettyCashService {
 		if (current.role() != UserRole.FINANCE && current.role() != UserRole.ADMIN) {
 			throw new AccessDeniedException("Only finance can manage petty cash");
 		}
+	}
+
+	private static String trimToNull(String value) {
+		if (!StringUtils.hasText(value)) {
+			return null;
+		}
+		return value.trim();
 	}
 }

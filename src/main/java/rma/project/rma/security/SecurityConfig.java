@@ -45,7 +45,11 @@ public class SecurityConfig {
 								"/api/users/signup",
 								"/api/users/login",
 								"/api/users/login/verify",
-								"/api/users/login/resend")
+								"/api/users/login/resend",
+								"/api/users/forgot-password",
+								"/api/users/reset-password")
+						.permitAll()
+						.requestMatchers(HttpMethod.GET, "/api/users/reset-password/validate")
 						.permitAll()
 						.anyRequest()
 						.authenticated())

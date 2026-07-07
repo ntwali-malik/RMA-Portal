@@ -23,6 +23,8 @@ import lombok.Getter;
 import lombok.Setter;
 import org.hibernate.annotations.BatchSize;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.OnDelete;
+import org.hibernate.annotations.OnDeleteAction;
 
 @Entity
 @Table(name = "petty_cash_ledger_entries")
@@ -52,11 +54,18 @@ public class PettyCashLedgerEntry {
 	private BigDecimal balanceAfter;
 
 	@ManyToOne(fetch = FetchType.LAZY)
+	@OnDelete(action = OnDeleteAction.SET_NULL)
 	@JoinColumn(name = "expense_id")
 	private Expense expense;
 
 	@Column(name = "description", length = 500)
 	private String description;
+
+	@Column(name = "paid_to", length = 200)
+	private String paidTo;
+
+	@Column(name = "momo_code", length = 64)
+	private String momoCode;
 
 	@Column(name = "spending_date")
 	private LocalDate spendingDate;

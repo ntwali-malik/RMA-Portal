@@ -22,7 +22,8 @@ public final class RoleExpressions {
 	/** Members/minerals catalog for contribution screens (read-only for recovery officers). */
 	public static final String MINERAL_CATALOG_READ_ACCESS = MINERAL_TRANSACTION_LIST_ACCESS;
 
-	public static final String MINERAL_TRANSACTION_WRITE_ACCESS = "hasAnyRole('ADMIN', 'MTRADER', 'OPMGR')";
+	public static final String MINERAL_TRANSACTION_WRITE_ACCESS =
+			"hasAnyRole('ADMIN', 'MTRADER', 'OPMGR') or " + RECOVERY_OFFICER_ACCESS;
 
 	/** @deprecated use {@link #MINERAL_TRANSACTION_READ_ACCESS} or {@link #MINERAL_TRANSACTION_WRITE_ACCESS} */
 	public static final String MINERAL_TRANSACTION_ACCESS = MINERAL_TRANSACTION_READ_ACCESS;

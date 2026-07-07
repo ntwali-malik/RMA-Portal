@@ -18,6 +18,8 @@ import java.time.LocalDate;
 import lombok.Getter;
 import lombok.Setter;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.OnDelete;
+import org.hibernate.annotations.OnDeleteAction;
 
 @Entity
 @Table(name = "mineral_transactions")
@@ -40,6 +42,7 @@ public class MineralTransaction {
     private Member seller;
 
     @ManyToOne
+    @OnDelete(action = OnDeleteAction.CASCADE)
     @JoinColumn(name = "mineral_id", nullable = false)
     private Mineral mineral;
 
