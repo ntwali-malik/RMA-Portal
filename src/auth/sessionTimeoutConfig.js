@@ -1,6 +1,6 @@
 /** Inactivity sign-out — override via REACT_APP_SESSION_IDLE_MS / REACT_APP_SESSION_IDLE_WARNING_MS */
 export const SESSION_IDLE_MS =
-  Number(process.env.REACT_APP_SESSION_IDLE_MS) || 2 * 60 * 1000;
+  Number(process.env.REACT_APP_SESSION_IDLE_MS) || 5 * 60 * 1000;
 
 export const SESSION_IDLE_WARNING_MS =
   Number(process.env.REACT_APP_SESSION_IDLE_WARNING_MS) || 60 * 1000;

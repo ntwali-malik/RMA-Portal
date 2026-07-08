@@ -237,14 +237,14 @@ export default function EmployeesPage({ embedded = false }) {
               </label>
               <label className="member-form-field member-form-field--checkbox">
                 <input type="checkbox" name="active" checked={form.active} onChange={onFieldChange} />
-                <span>Active</span>
+                <span>Active employee</span>
               </label>
               <div className="member-modal-actions">
-                <button type="button" className="btn-secondary" onClick={() => setIsModalOpen(false)} disabled={saving}>
+                <button type="button" className="btn-secondary" onClick={() => !saving && setIsModalOpen(false)} disabled={saving}>
                   Cancel
                 </button>
                 <button type="submit" className="btn-primary" disabled={saving}>
-                  {saving ? 'Saving…' : editing ? 'Update' : 'Create'}
+                  {saving ? 'Saving…' : editing ? 'Save changes' : 'Add employee'}
                 </button>
               </div>
             </form>
@@ -256,9 +256,7 @@ export default function EmployeesPage({ embedded = false }) {
         <div className="delete-modal-overlay" role="presentation" onClick={() => setDeleteTarget(null)}>
           <div className="delete-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
             <h3>Delete employee</h3>
-            <p>
-              Delete employee <strong>{deleteTarget.fullName}</strong>?
-            </p>
+            <p>Remove {deleteTarget.fullName}?</p>
             <div className="delete-modal-actions">
               <button type="button" className="btn-secondary" onClick={() => setDeleteTarget(null)}>Cancel</button>
               <button type="button" className="btn-delete" onClick={() => onDelete(deleteTarget)}>Delete</button>
