@@ -39,6 +39,7 @@ export default function EmployeesPage({ embedded = false }) {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [actionEmployee, setActionEmployee] = useState(null);
   const [form, setForm] = useState(emptyForm);
 
   async function fetchRows() {
@@ -216,11 +217,17 @@ export default function EmployeesPage({ embedded = false }) {
                           </span>
                         </td>
                         <td data-label="Actions" className="actions-cell">
-                          <button type="button" className="btn-edit" onClick={() => openEdit(row)}>
-                            Edit
-                          </button>
-                          <button type="button" className="btn-delete" onClick={() => setDeleteTarget(row)}>
-                            Delete
+                          <button
+                            type="button"
+                            className="action-icon-btn"
+                            aria-label={`Open actions for ${row.fullName}`}
+                            onClick={() => setActionEmployee(row)}
+                          >
+                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" aria-hidden="true">
+                              <circle cx="12" cy="5" r="1.8" fill="currentColor" />
+                              <circle cx="12" cy="12" r="1.8" fill="currentColor" />
+                              <circle cx="12" cy="19" r="1.8" fill="currentColor" />
+                            </svg>
                           </button>
                         </td>
                       </tr>
@@ -276,6 +283,37 @@ export default function EmployeesPage({ embedded = false }) {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {actionEmployee && (
+        <div className="row-action-overlay" role="presentation" onClick={() => setActionEmployee(null)}>
+          <div className="row-action-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <h3>Employee actions</h3>
+            <p>{actionEmployee.fullName}</p>
+            <div className="row-action-buttons">
+              <button
+                type="button"
+                className="btn-edit"
+                onClick={() => {
+                  openEdit(actionEmployee);
+                  setActionEmployee(null);
+                }}
+              >
+                Edit employee
+              </button>
+              <button
+                type="button"
+                className="btn-delete"
+                onClick={() => {
+                  setDeleteTarget(actionEmployee);
+                  setActionEmployee(null);
+                }}
+              >
+                Delete employee
+              </button>
+            </div>
           </div>
         </div>
       )}

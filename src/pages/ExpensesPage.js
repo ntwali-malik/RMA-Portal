@@ -28,11 +28,15 @@ const CATEGORIES = [
   'MAINTENANCE',
   'SALARY',
   'PETTY_CASH',
+  'FUND',
   'OTHER',
 ];
 
+/** Only finance (and admin) may submit these categories. */
+const FINANCE_ONLY_CATEGORIES = new Set(['SALARY', 'PETTY_CASH', 'FUND']);
+
 /** Single lump-sum expenses — no line-items table in the form. */
-const SIMPLE_CATEGORIES = new Set(['TRANSPORT', 'INTERNET', 'UTILITIES', 'PETTY_CASH']);
+const SIMPLE_CATEGORIES = new Set(['TRANSPORT', 'INTERNET', 'UTILITIES', 'PETTY_CASH', 'FUND']);
 
 function isSimpleCategory(category) {
   return SIMPLE_CATEGORIES.has(category);
@@ -40,6 +44,7 @@ function isSimpleCategory(category) {
 
 function categoryLabel(category) {
   if (category === 'PETTY_CASH') return 'Petty Cash';
+  if (category === 'FUND') return 'Fund';
   return String(category || '').replace(/_/g, ' ');
 }
 
@@ -267,7 +272,7 @@ export default function ExpensesPage({ embedded = false }) {
 
   const categoryOptions = useMemo(() => {
     if (isFinanceUser || isAdmin) return CATEGORIES;
-    return CATEGORIES.filter((c) => c !== 'PETTY_CASH');
+    return CATEGORIES.filter((c) => !FINANCE_ONLY_CATEGORIES.has(c));
   }, [isAdmin, isFinanceUser]);
 
   const fetchPageData = useCallback(async () => {
