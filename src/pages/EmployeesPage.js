@@ -15,6 +15,8 @@ const emptyForm = {
   fullName: '',
   jobTitle: '',
   defaultSalary: '',
+  defaultTransport: '',
+  defaultCommunication: '',
   active: true,
 };
 
@@ -61,7 +63,7 @@ export default function EmployeesPage({ embedded = false }) {
     const q = query.trim().toLowerCase();
     if (!q) return rows;
     return rows.filter((r) =>
-      [r.fullName, r.jobTitle, r.defaultSalary, r.active ? 'active' : 'inactive']
+      [r.fullName, r.jobTitle, r.defaultSalary, r.defaultTransport, r.defaultCommunication, r.active ? 'active' : 'inactive']
         .filter(Boolean)
         .some((v) => String(v).toLowerCase().includes(q))
     );
@@ -79,6 +81,8 @@ export default function EmployeesPage({ embedded = false }) {
       fullName: row.fullName || '',
       jobTitle: row.jobTitle || '',
       defaultSalary: row.defaultSalary != null ? String(row.defaultSalary) : '',
+      defaultTransport: row.defaultTransport != null ? String(row.defaultTransport) : '',
+      defaultCommunication: row.defaultCommunication != null ? String(row.defaultCommunication) : '',
       active: row.active !== false,
     });
     setIsModalOpen(true);
@@ -99,8 +103,18 @@ export default function EmployeesPage({ embedded = false }) {
       return;
     }
     const salary = form.defaultSalary === '' ? null : Number(form.defaultSalary);
+    const transport = form.defaultTransport === '' ? null : Number(form.defaultTransport);
+    const communication = form.defaultCommunication === '' ? null : Number(form.defaultCommunication);
     if (salary != null && (!Number.isFinite(salary) || salary < 0)) {
       setError('Default salary must be zero or a positive number.');
+      return;
+    }
+    if (transport != null && (!Number.isFinite(transport) || transport < 0)) {
+      setError('Default transport must be zero or a positive number.');
+      return;
+    }
+    if (communication != null && (!Number.isFinite(communication) || communication < 0)) {
+      setError('Default communication must be zero or a positive number.');
       return;
     }
     setSaving(true);
@@ -109,6 +123,8 @@ export default function EmployeesPage({ embedded = false }) {
       fullName: form.fullName.trim(),
       jobTitle: form.jobTitle.trim() || null,
       defaultSalary: salary,
+      defaultTransport: transport,
+      defaultCommunication: communication,
       active: form.active,
     };
     try {
@@ -175,6 +191,8 @@ export default function EmployeesPage({ embedded = false }) {
                     <th>Name</th>
                     <th>Job title</th>
                     <th>Default salary</th>
+                    <th>Transport</th>
+                    <th>Communication</th>
                     <th>Status</th>
                     <th>Actions</th>
                   </tr>
@@ -182,7 +200,7 @@ export default function EmployeesPage({ embedded = false }) {
                 <tbody>
                   {filtered.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="members-empty">No employees found.</td>
+                      <td colSpan={7} className="members-empty">No employees found.</td>
                     </tr>
                   ) : (
                     filtered.map((row) => (
@@ -190,6 +208,8 @@ export default function EmployeesPage({ embedded = false }) {
                         <td data-label="Name">{row.fullName}</td>
                         <td data-label="Job title">{row.jobTitle || '—'}</td>
                         <td data-label="Default salary">{row.defaultSalary != null ? formatRwf(row.defaultSalary) : '—'}</td>
+                        <td data-label="Transport">{row.defaultTransport != null ? formatRwf(row.defaultTransport) : '—'}</td>
+                        <td data-label="Communication">{row.defaultCommunication != null ? formatRwf(row.defaultCommunication) : '—'}</td>
                         <td data-label="Status">
                           <span className={`status-chip status-${row.active !== false ? 'active' : 'inactive'}`}>
                             {row.active !== false ? 'Active' : 'Inactive'}
@@ -234,6 +254,14 @@ export default function EmployeesPage({ embedded = false }) {
               <label className="member-form-field">
                 <span className="member-form-label">Default salary (Rwf)</span>
                 <input type="number" min="0" step="0.01" name="defaultSalary" value={form.defaultSalary} onChange={onFieldChange} />
+              </label>
+              <label className="member-form-field">
+                <span className="member-form-label">Transport allowance (Rwf)</span>
+                <input type="number" min="0" step="0.01" name="defaultTransport" value={form.defaultTransport} onChange={onFieldChange} />
+              </label>
+              <label className="member-form-field">
+                <span className="member-form-label">Communication allowance (Rwf)</span>
+                <input type="number" min="0" step="0.01" name="defaultCommunication" value={form.defaultCommunication} onChange={onFieldChange} />
               </label>
               <label className="member-form-field member-form-field--checkbox">
                 <input type="checkbox" name="active" checked={form.active} onChange={onFieldChange} />

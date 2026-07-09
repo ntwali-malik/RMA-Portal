@@ -61,15 +61,17 @@ function fileToBase64(file) {
 }
 
 function emptyLine() {
-  return { label: '', amount: '', employeeId: '', salaryAmount: '', communicationAmount: '' };
+  return { label: '', amount: '', employeeId: '', salaryAmount: '', transportAmount: '', communicationAmount: '' };
 }
 
 function salaryLineTotal(line) {
   const salary = Number(line.salaryAmount);
+  const transport = Number(line.transportAmount);
   const comm = Number(line.communicationAmount);
   const s = Number.isFinite(salary) ? salary : 0;
+  const t = Number.isFinite(transport) ? transport : 0;
   const c = Number.isFinite(comm) ? comm : 0;
-  return s + c;
+  return s + t + c;
 }
 
 const emptyForm = {
@@ -96,13 +98,15 @@ function linesFromExpense(expense) {
   }
   return items.map((item) => {
     const comm = item.communicationAmount != null ? Number(item.communicationAmount) : 0;
+    const transport = item.transportAmount != null ? Number(item.transportAmount) : 0;
     const total = item.amount != null ? Number(item.amount) : 0;
-    const salary = Number.isFinite(total) && Number.isFinite(comm) ? total - comm : total;
+    const salary = Number.isFinite(total) ? total - comm - transport : total;
     return {
       label: item.label || '',
       amount: item.amount != null ? String(item.amount) : '',
       employeeId: item.employeeId != null ? String(item.employeeId) : '',
       salaryAmount: Number.isFinite(salary) && salary > 0 ? String(salary) : (item.amount != null ? String(item.amount) : ''),
+      transportAmount: transport > 0 ? String(transport) : '',
       communicationAmount: comm > 0 ? String(comm) : '',
     };
   });
@@ -142,6 +146,7 @@ async function buildExpensePayload(form, currentUserId, attachmentFile) {
         };
         if (form.category === 'SALARY') {
           base.communicationAmount = Number(line.communicationAmount) || 0;
+          base.transportAmount = Number(line.transportAmount) || 0;
         }
         return base;
       })
@@ -444,12 +449,20 @@ export default function ExpensesPage({ embedded = false }) {
         description: prev.description || `Salaries — ${prev.expenseDate?.slice(0, 7) || 'period'}`,
         items: list.map((emp) => {
           const salary = emp.defaultSalary != null ? String(emp.defaultSalary) : '';
+          const transport = emp.defaultTransport != null ? String(emp.defaultTransport) : '';
+          const communication = emp.defaultCommunication != null ? String(emp.defaultCommunication) : '';
+          const total = salaryLineTotal({
+            salaryAmount: salary,
+            transportAmount: transport,
+            communicationAmount: communication,
+          });
           return {
             label: emp.fullName || '',
             employeeId: String(emp.id),
             salaryAmount: salary,
-            communicationAmount: '',
-            amount: salary,
+            transportAmount: transport,
+            communicationAmount: communication,
+            amount: total > 0 ? String(total) : salary,
           };
         }),
       }));
@@ -466,7 +479,7 @@ export default function ExpensesPage({ embedded = false }) {
       items: prev.items.map((line, i) => {
         if (i !== index) return line;
         const next = { ...line, [field]: value };
-        if (prev.category === 'SALARY' && (field === 'salaryAmount' || field === 'communicationAmount')) {
+        if (prev.category === 'SALARY' && (field === 'salaryAmount' || field === 'transportAmount' || field === 'communicationAmount')) {
           next.amount = String(salaryLineTotal(next));
         }
         return next;
@@ -872,6 +885,7 @@ export default function ExpensesPage({ embedded = false }) {
                             {form.category === 'SALARY' ? (
                               <>
                                 <th>Salary</th>
+                                <th>Transport</th>
                                 <th>Communication</th>
                                 <th>Total</th>
                               </>
@@ -907,6 +921,17 @@ export default function ExpensesPage({ embedded = false }) {
                                       onChange={(e) => setLineField(index, 'salaryAmount', e.target.value)}
                                       placeholder="Base salary"
                                       required
+                                    />
+                                  </td>
+                                  <td>
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      step="0.01"
+                                      className="emc-input"
+                                      value={line.transportAmount}
+                                      onChange={(e) => setLineField(index, 'transportAmount', e.target.value)}
+                                      placeholder="0"
                                     />
                                   </td>
                                   <td>
@@ -951,7 +976,7 @@ export default function ExpensesPage({ embedded = false }) {
                         </tbody>
                         <tfoot>
                           <tr>
-                            <td colSpan={form.category === 'SALARY' ? 4 : 2} className="emc-items-total-label">
+                            <td colSpan={form.category === 'SALARY' ? 5 : 2} className="emc-items-total-label">
                               <strong>Total</strong>
                             </td>
                             <td className="emc-items-total-value">
@@ -1572,6 +1597,7 @@ export default function ExpensesPage({ embedded = false }) {
                           {v.category === 'SALARY' ? (
                             <>
                               <th>Salary</th>
+                              <th>Transport</th>
                               <th>Communication</th>
                               <th className="exp-view-th-amount">Total</th>
                             </>
@@ -1583,13 +1609,14 @@ export default function ExpensesPage({ embedded = false }) {
                       <tbody>
                         {itemList.length === 0 ? (
                           <tr>
-                            <td colSpan={v.category === 'SALARY' ? 6 : 3} className="exp-view-table-empty">No line items recorded.</td>
+                            <td colSpan={v.category === 'SALARY' ? 7 : 3} className="exp-view-table-empty">No line items recorded.</td>
                           </tr>
                         ) : (
                           itemList.map((item, idx) => {
                             const comm = Number(item.communicationAmount) || 0;
+                            const transport = Number(item.transportAmount) || 0;
                             const total = Number(item.amount) || 0;
-                            const salary = total - comm;
+                            const salary = total - comm - transport;
                             return (
                             <tr key={item.id ?? idx}>
                               <td className="exp-view-td-num">{idx + 1}</td>
@@ -1597,6 +1624,7 @@ export default function ExpensesPage({ embedded = false }) {
                               {v.category === 'SALARY' ? (
                                 <>
                                   <td className="exp-view-td-amount">{formatExpenseAmount(salary, v.currency)}</td>
+                                  <td className="exp-view-td-amount">{formatExpenseAmount(transport, v.currency)}</td>
                                   <td className="exp-view-td-amount">{formatExpenseAmount(comm, v.currency)}</td>
                                   <td className="exp-view-td-amount">{formatExpenseAmount(total, v.currency)}</td>
                                 </>
@@ -1610,7 +1638,7 @@ export default function ExpensesPage({ embedded = false }) {
                       </tbody>
                       <tfoot>
                         <tr>
-                          <td colSpan={v.category === 'SALARY' ? 5 : 2}>Total</td>
+                          <td colSpan={v.category === 'SALARY' ? 6 : 2}>Total</td>
                           <td className="exp-view-td-amount">{formatExpenseAmount(v.amount, v.currency)}</td>
                         </tr>
                       </tfoot>

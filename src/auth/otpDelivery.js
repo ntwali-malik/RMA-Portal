@@ -1,30 +1,20 @@
 /**
  * Maps backend {@code LoginChallengeResponse.message} to UI copy.
  * @param {string | undefined} serverMessage
- * @returns {'both' | 'email' | 'phone'}
+ * @returns {'email' | 'console'}
  */
 export function getOtpDeliveryMode(serverMessage) {
   const msg = String(serverMessage || '').toLowerCase();
-  if (msg.includes('phone only') || msg.includes('email could not')) {
-    return 'phone';
+  if (msg.includes('console') || msg.includes('dev fallback')) {
+    return 'console';
   }
-  if (msg.includes('email only') || msg.includes('sms could not')) {
-    return 'email';
-  }
-  if (msg.includes('email and phone')) {
-    return 'both';
-  }
-  return 'both';
+  return 'email';
 }
 
-/** @param {'both' | 'email' | 'phone'} mode */
+/** @param {'email' | 'console'} mode */
 export function otpDeliveryHint(mode) {
-  switch (mode) {
-    case 'phone':
-      return 'We sent your login code by SMS. Enter the 6-digit code from that message.';
-    case 'email':
-      return 'We sent your login code by email. Enter the 6-digit code from that message.';
-    default:
-      return 'We sent the same 6-digit code to your email and phone. Enter it below.';
+  if (mode === 'console') {
+    return 'Check the server console for your login code if email did not arrive.';
   }
+  return 'We sent your login code by email. Enter the 6-digit code from that message.';
 }

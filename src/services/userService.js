@@ -222,7 +222,7 @@ export function rejectUser(id) {
 // --- Auth / signup / session ---
 
 /**
- * Step 1: password check → OTPs emailed & SMS’d. Returns {@code challengeId}, {@code expiresInSeconds} (no JWT yet).
+ * Step 1: password check → OTP emailed. Returns {@code challengeId}, {@code expiresInSeconds} (no JWT yet).
  * @param {{ email: string, password: string }} loginRequest
  * @returns {Promise<{ challengeId: string, expiresInSeconds: number, message?: string }>}
  */
@@ -231,7 +231,7 @@ export async function login(loginRequest) {
 }
 
 /**
- * Step 2: one code — must match the OTP sent to email <em>or</em> the one sent to SMS. Returns JWT {@code accessToken}.
+ * Step 2: email OTP code. Returns JWT {@code accessToken}.
  * @param {{ challengeId: string, otp: string }} body
  * @returns {Promise<{ accessToken: string, user: object }>}
  */
