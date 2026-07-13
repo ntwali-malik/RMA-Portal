@@ -107,7 +107,7 @@ export default function EmployeesPage({ embedded = false }) {
     const transport = form.defaultTransport === '' ? null : Number(form.defaultTransport);
     const communication = form.defaultCommunication === '' ? null : Number(form.defaultCommunication);
     if (salary != null && (!Number.isFinite(salary) || salary < 0)) {
-      setError('Default salary must be zero or a positive number.');
+      setError('Salary must be zero or a positive number.');
       return;
     }
     if (transport != null && (!Number.isFinite(transport) || transport < 0)) {
@@ -191,7 +191,7 @@ export default function EmployeesPage({ embedded = false }) {
                   <tr>
                     <th>Name</th>
                     <th>Job title</th>
-                    <th>Default salary</th>
+                    <th>Salary</th>
                     <th>Transport</th>
                     <th>Communication</th>
                     <th>Status</th>
@@ -208,7 +208,7 @@ export default function EmployeesPage({ embedded = false }) {
                       <tr key={row.id}>
                         <td data-label="Name">{row.fullName}</td>
                         <td data-label="Job title">{row.jobTitle || '—'}</td>
-                        <td data-label="Default salary">{row.defaultSalary != null ? formatRwf(row.defaultSalary) : '—'}</td>
+                        <td data-label="Salary">{row.defaultSalary != null ? formatRwf(row.defaultSalary) : '—'}</td>
                         <td data-label="Transport">{row.defaultTransport != null ? formatRwf(row.defaultTransport) : '—'}</td>
                         <td data-label="Communication">{row.defaultCommunication != null ? formatRwf(row.defaultCommunication) : '—'}</td>
                         <td data-label="Status">
@@ -259,7 +259,7 @@ export default function EmployeesPage({ embedded = false }) {
                 <input name="jobTitle" value={form.jobTitle} onChange={onFieldChange} maxLength={120} />
               </label>
               <label className="member-form-field">
-                <span className="member-form-label">Default salary (Rwf)</span>
+                <span className="member-form-label">Salary (Rwf)</span>
                 <input type="number" min="0" step="0.01" name="defaultSalary" value={form.defaultSalary} onChange={onFieldChange} />
               </label>
               <label className="member-form-field">
