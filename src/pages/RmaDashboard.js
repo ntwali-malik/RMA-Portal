@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { AUTH_LOGO_HEIGHT, AUTH_LOGO_SRC, AUTH_LOGO_WIDTH } from '../auth/authLogo';
+import { AUTH_LOGO_HEIGHT, AUTH_LOGO_LIGHT_SRC, AUTH_LOGO_WIDTH } from '../auth/authLogo';
 import { clearStoredToken, isPendingOtp } from '../auth/authStorage';
 import {
   canAccessReportsFor,
@@ -9,6 +9,10 @@ import {
   canAccessMiningIncidentsFor,
   canViewAreaMiningIncidentsFor,
   canAccessRecoveryCasesFor,
+  canRecordFieldVisitsFor,
+  canRecordEnvironmentalInspectionsFor,
+  canRecordMiningIncidentsFor,
+  canRecordRecoveryCasesFor,
   canAccessVouchersFor,
   canCreateMembersFor,
   canLoadReportCatalogFor,
@@ -18,6 +22,11 @@ import {
   canViewRecoveryCaseReportsFor,
   canAccessWeeklyReportsFor,
   canViewAllWeeklyReportsFor,
+  canAccessTravelClearanceFor,
+  canReviewTravelClearancesFor,
+  canAccessLeaveClearanceFor,
+  canReviewLeaveClearancesFor,
+  canReviewStaffReportsFor,
   canManageExpensesFor,
   canManageEmployeesFor,
   canManagePettyCashFor,
@@ -75,6 +84,8 @@ import EnvironmentalInspectionsPage from './EnvironmentalInspectionsPage';
 import MiningIncidentsPage from './MiningIncidentsPage';
 import RecoveryCasesPage from './RecoveryCasesPage';
 import WeeklyReportsPage from './WeeklyReportsPage';
+import TravelClearancePage from './TravelClearancePage';
+import LeaveClearancePage from './LeaveClearancePage';
 import './dashboard.css';
 import './chairmanDashboard.css';
 import './reportsPage.css';
@@ -100,6 +111,8 @@ const ENV_INSPECTION_PATHS = new Set(['/environmental-inspections']);
 const MINING_INCIDENT_PATHS = new Set(['/mining-incidents']);
 const RECOVERY_CASE_PATHS = new Set(['/recovery-cases']);
 const WEEKLY_REPORT_PATHS = new Set(['/weekly-reports']);
+const TRAVEL_CLEARANCE_PATHS = new Set(['/travel-clearance']);
+const LEAVE_CLEARANCE_PATHS = new Set(['/leave-clearance']);
 
 /* ── tiny SVG icon helper ── */
 function Ic({ d, size = 18 }) {
@@ -137,6 +150,8 @@ const NAV_GROUPS = [
     label: 'Staff',
     items: [
       { label: 'Weekly reports', path: '/weekly-reports', d: 'M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 012 2v12a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2z M9 14h6M9 18h4' },
+      { label: 'Travel clearance', path: '/travel-clearance', d: 'M3 7h18M5 7V5a2 2 0 012-2h10a2 2 0 012 2v2M7 11h10M9 15h6M10 19h4M12 3v4' },
+      { label: 'Leave clearance', path: '/leave-clearance', d: 'M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 012 2v12a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2z M9 14h6M9 18h4' },
     ],
   },
   {
@@ -145,7 +160,7 @@ const NAV_GROUPS = [
       { label: 'Field visits', path: '/field-visits', d: 'M12 2a7 7 0 00-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 00-7-7z M12 11a2 2 0 100-4 2 2 0 000 4' },
       { label: 'Environmental inspections', path: '/environmental-inspections', d: 'M3 6h18v12H3z M7 10h4 M7 14h8 M15 10h2' },
       { label: 'Mining incidents', path: '/mining-incidents', d: 'M12 9v4m0 4h.01M5.07 19h13.86a2 2 0 001.74-3L13.74 5a2 2 0 00-3.48 0L3.33 16a2 2 0 001.74 3z' },
-      { label: 'Recovery cases', path: '/recovery-cases', d: 'M12 2v20M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6' },
+      { label: 'Recovery cases', path: '/recovery-cases', d: 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4' },
     ],
   },
   {
@@ -844,18 +859,29 @@ export default function RmaDashboard() {
   const canViewOwnInvoices = canViewOwnInvoicesFor(userRole);
   const canAccessVouchersPage = canAccessVouchersFor(userRole);
   const canAccessFieldVisits = canAccessFieldVisitsFor(userRole, user);
+  const canRecordFieldVisits = canRecordFieldVisitsFor(userRole, user);
   const canViewFieldVisitReports = canViewFieldVisitReportsFor(userRole);
   const canAccessEnvironmentalInspections = canAccessEnvironmentalInspectionsFor(userRole, user);
+  const canRecordEnvironmentalInspections = canRecordEnvironmentalInspectionsFor(userRole, user);
   const canViewEnvironmentalInspectionReports = canViewEnvironmentalInspectionReportsFor(userRole, user);
   const canAccessMiningIncidents = canAccessMiningIncidentsFor(userRole, user);
+  const canRecordMiningIncidents = canRecordMiningIncidentsFor(userRole, user);
   const canViewAreaMiningIncidents = canViewAreaMiningIncidentsFor(userRole, user);
   const canViewMiningIncidentReports = canViewMiningIncidentReportsFor(userRole);
   const canAccessRecoveryCases = canAccessRecoveryCasesFor(userRole, user);
+  const canRecordRecoveryCases = canRecordRecoveryCasesFor(userRole, user);
   const canViewRecoveryCaseReports = canViewRecoveryCaseReportsFor(userRole);
   const canViewReports = canAccessReportsFor(userRole);
   const canAccessWeeklyReports = canAccessWeeklyReportsFor(userRole);
   const canViewAllWeeklyReports = canViewAllWeeklyReportsFor(userRole);
   const canSubmitWeeklyReports = userRole === 'STAFF' || userRole === 'ADMIN' || userRole === 'OPMGR';
+  const canAccessTravelClearance = canAccessTravelClearanceFor(userRole);
+  const canReviewTravelClearances = canReviewTravelClearancesFor(userRole);
+  const canSubmitTravelClearance = userRole === 'STAFF' || userRole === 'ADMIN' || userRole === 'OPMGR';
+  const canAccessLeaveClearance = canAccessLeaveClearanceFor(userRole);
+  const canReviewLeaveClearances = canReviewLeaveClearancesFor(userRole);
+  const canSubmitLeaveClearance = userRole === 'STAFF' || userRole === 'ADMIN' || userRole === 'OPMGR';
+  const canReviewStaffReports = canReviewStaffReportsFor(userRole);
 
   function handleLogout() { clearStoredToken(); navigate('/login', { replace: true }); }
   function openLogoutModal() {
@@ -893,6 +919,8 @@ export default function RmaDashboard() {
   const isMiningIncidentsRoute = location.pathname === '/mining-incidents';
   const isRecoveryCasesRoute = location.pathname === '/recovery-cases';
   const isWeeklyReportsRoute = location.pathname === '/weekly-reports';
+  const isTravelClearanceRoute = location.pathname === '/travel-clearance';
+  const isLeaveClearanceRoute = location.pathname === '/leave-clearance';
   const isAdminCatalogRoute = isMembersRoute || isMineralsRoute;
 
   const mayManageAdminCatalog = canViewMembersFor(userRole);
@@ -939,6 +967,7 @@ export default function RmaDashboard() {
         ...group,
         items: group.items.filter((item) => {
           if (!item.path) return true;
+          if (isAdminUser && !TRADER_INVOICE_PATHS.has(item.path)) return true;
           if (USER_ADMIN_PATHS.has(item.path)) return canAccessUsers;
           if (OPERATIONS_CATALOG_PATHS.has(item.path)) return canAccessMembers;
           if (MINERAL_TRANSACTION_PATHS.has(item.path)) return canViewMineralTransactions;
@@ -954,6 +983,8 @@ export default function RmaDashboard() {
           if (MINING_INCIDENT_PATHS.has(item.path)) return canAccessMiningIncidents;
           if (RECOVERY_CASE_PATHS.has(item.path)) return canAccessRecoveryCases;
           if (WEEKLY_REPORT_PATHS.has(item.path)) return canAccessWeeklyReports || canViewAllWeeklyReports;
+          if (TRAVEL_CLEARANCE_PATHS.has(item.path)) return canAccessTravelClearance || canReviewTravelClearances;
+          if (LEAVE_CLEARANCE_PATHS.has(item.path)) return canAccessLeaveClearance || canReviewLeaveClearances;
           if (INVOICE_PATHS.has(item.path)) return canAccessInvoices;
           if (TRADER_INVOICE_PATHS.has(item.path)) return canViewOwnInvoices;
           if (item.path === '/vouchers') return canAccessVouchersPage;
@@ -961,7 +992,7 @@ export default function RmaDashboard() {
         }),
       };
     }).filter((group) => group.items.length > 0);
-  }, [canAccessUsers, canAccessMembers, canViewMineralTransactions, canAccessExpenses, canAccessPettyCash, canAccessEmployees, canViewReports, canAccessInvoices, canViewOwnInvoices, canAccessVouchersPage, canAccessFieldVisits, canAccessEnvironmentalInspections, canAccessMiningIncidents, canAccessRecoveryCases, canAccessWeeklyReports, canViewAllWeeklyReports]);
+  }, [isAdminUser, canAccessUsers, canAccessMembers, canViewMineralTransactions, canAccessExpenses, canAccessPettyCash, canAccessEmployees, canViewReports, canAccessInvoices, canViewOwnInvoices, canAccessVouchersPage, canAccessFieldVisits, canAccessEnvironmentalInspections, canAccessMiningIncidents, canAccessRecoveryCases, canAccessWeeklyReports, canViewAllWeeklyReports, canAccessTravelClearance, canReviewTravelClearances, canAccessLeaveClearance, canReviewLeaveClearances]);
 
   const pageHeading = useMemo(() => {
     if (isUsersRoute) {
@@ -1070,6 +1101,22 @@ export default function RmaDashboard() {
           : 'Submit your weekly tasks summary and attach the PDF report for the week.',
       };
     }
+    if (isTravelClearanceRoute) {
+      return {
+        title: 'Travel clearance',
+        subtitle: canReviewTravelClearances
+          ? 'Review staff travel clearance requests and provide approval feedback.'
+          : 'Submit travel clearance requests and download the completed form.',
+      };
+    }
+    if (isLeaveClearanceRoute) {
+      return {
+        title: 'Leave clearance',
+        subtitle: canReviewLeaveClearances
+          ? 'Review staff leave clearance requests and provide approval feedback.'
+          : 'Submit leave clearance requests and download the completed form.',
+      };
+    }
     return {
       title: isChairmanDashboard ? 'Executive Dashboard' : isStaffFunctionDashboard ? 'My dashboard' : 'Dashboard',
       subtitle: isChairmanDashboard
@@ -1090,7 +1137,7 @@ export default function RmaDashboard() {
                       ? ''
                       : 'Overview of members, RMA contributions and expenses.',
     };
-  }, [isUsersRoute, isMembersRoute, isMineralsRoute, isMineralTransactionsRoute, isVouchersRoute, isExpensesRoute, isPettyCashRoute, isEmployeesRoute, isInvoicesRoute, isMyInvoicesRoute, isReportsRoute, isFieldVisitsRoute, isEnvironmentalInspectionsRoute, isMiningIncidentsRoute, isRecoveryCasesRoute, isWeeklyReportsRoute, userRole, isChairmanDashboard, isStaffFunctionDashboard, isMineEngineerDashboard, isGeologistDashboard, isEnvironmentalistDashboard, isEnvironmentalCoordinatorDashboard, isRecoveryOfficerDashboard, isStaffDashboard, isOperationDashboard, canRecordContributions, isEnvironmentalCoordinatorStaff, canViewAllWeeklyReports]);
+  }, [isUsersRoute, isMembersRoute, isMineralsRoute, isMineralTransactionsRoute, isVouchersRoute, isExpensesRoute, isPettyCashRoute, isEmployeesRoute, isInvoicesRoute, isMyInvoicesRoute, isReportsRoute, isFieldVisitsRoute, isEnvironmentalInspectionsRoute, isMiningIncidentsRoute, isRecoveryCasesRoute, isWeeklyReportsRoute, isTravelClearanceRoute, isLeaveClearanceRoute, userRole, isChairmanDashboard, isStaffFunctionDashboard, isMineEngineerDashboard, isGeologistDashboard, isEnvironmentalistDashboard, isEnvironmentalCoordinatorDashboard, isRecoveryOfficerDashboard, isStaffDashboard, isOperationDashboard, canRecordContributions, isEnvironmentalCoordinatorStaff, canViewAllWeeklyReports, canReviewTravelClearances, canReviewLeaveClearances]);
 
   const isDashboardHome = useMemo(
     () =>
@@ -1109,7 +1156,9 @@ export default function RmaDashboard() {
       !isEnvironmentalInspectionsRoute &&
       !isMiningIncidentsRoute &&
       !isRecoveryCasesRoute &&
-      !isWeeklyReportsRoute,
+      !isWeeklyReportsRoute &&
+      !isTravelClearanceRoute &&
+      !isLeaveClearanceRoute,
     [
       isUsersRoute,
       isMembersRoute,
@@ -1127,11 +1176,23 @@ export default function RmaDashboard() {
       isMiningIncidentsRoute,
       isRecoveryCasesRoute,
       isWeeklyReportsRoute,
+      isTravelClearanceRoute,
+      isLeaveClearanceRoute,
     ]
   );
 
   /** Dashboard and Reports share the same overview payload (members, transactions, etc.). */
-  const shouldSyncOverview = isDashboardHome || (isReportsRoute && canViewReports);
+  const shouldSyncOverview = isDashboardHome
+    || (isReportsRoute && canViewReports)
+    || (isAdminUser && (
+      isFieldVisitsRoute
+      || isEnvironmentalInspectionsRoute
+      || isMiningIncidentsRoute
+      || isRecoveryCasesRoute
+      || isWeeklyReportsRoute
+      || isTravelClearanceRoute
+      || isLeaveClearanceRoute
+    ));
 
   useEffect(() => {
     if (isPendingOtp()) { navigate('/verify-otp', { replace: true }); return; }
@@ -1238,63 +1299,100 @@ export default function RmaDashboard() {
     }
   }, [loading, isAdminUser, isReportsRoute, canViewReports, navigate]);
 
+  useEffect(() => {
+    if (loading || isAdminUser) return;
+    if (isFieldVisitsRoute && !canAccessFieldVisits) {
+      navigate('/dashboard', { replace: true });
+    }
+  }, [loading, isAdminUser, isFieldVisitsRoute, canAccessFieldVisits, navigate]);
+
+  useEffect(() => {
+    if (loading || isAdminUser) return;
+    if (isEnvironmentalInspectionsRoute && !canAccessEnvironmentalInspections) {
+      navigate('/dashboard', { replace: true });
+    }
+  }, [loading, isAdminUser, isEnvironmentalInspectionsRoute, canAccessEnvironmentalInspections, navigate]);
+
+  useEffect(() => {
+    if (loading || isAdminUser) return;
+    if (isMiningIncidentsRoute && !canAccessMiningIncidents) {
+      navigate('/dashboard', { replace: true });
+    }
+  }, [loading, isAdminUser, isMiningIncidentsRoute, canAccessMiningIncidents, navigate]);
+
+  useEffect(() => {
+    if (loading || isAdminUser) return;
+    if (isRecoveryCasesRoute && !canAccessRecoveryCases) {
+      navigate('/dashboard', { replace: true });
+    }
+  }, [loading, isAdminUser, isRecoveryCasesRoute, canAccessRecoveryCases, navigate]);
+
+  useEffect(() => {
+    if (loading || isAdminUser) return;
+    if (isWeeklyReportsRoute && !canAccessWeeklyReports && !canViewAllWeeklyReports) {
+      navigate('/dashboard', { replace: true });
+    }
+  }, [loading, isAdminUser, isWeeklyReportsRoute, canAccessWeeklyReports, canViewAllWeeklyReports, navigate]);
+
+  useEffect(() => {
+    if (loading || isAdminUser) return;
+    if (isTravelClearanceRoute && !canAccessTravelClearance && !canReviewTravelClearances) {
+      navigate('/dashboard', { replace: true });
+    }
+  }, [loading, isAdminUser, isTravelClearanceRoute, canAccessTravelClearance, canReviewTravelClearances, navigate]);
+
+  useEffect(() => {
+    if (loading || isAdminUser) return;
+    if (isLeaveClearanceRoute && !canAccessLeaveClearance && !canReviewLeaveClearances) {
+      navigate('/dashboard', { replace: true });
+    }
+  }, [loading, isAdminUser, isLeaveClearanceRoute, canAccessLeaveClearance, canReviewLeaveClearances, navigate]);
+
   const refreshOverview = useCallback(
     async (silent) => {
       const next = /** @type {Record<string, unknown[]>} */ ({});
       const tasks = [];
 
+      const track = (promise, assign) => {
+        tasks.push(
+          promise
+            .then((d) => { assign(Array.isArray(d) ? d : []); })
+            .catch(() => { assign([]); })
+        );
+      };
+
       if (mayManageAdminCatalog) {
-        tasks.push(
-          listMembers().then((d) => { next.members = Array.isArray(d) ? d : []; }).catch(() => { next.members = []; }),
-          listMinerals().then((d) => { next.minerals = Array.isArray(d) ? d : []; }).catch(() => { next.minerals = []; }),
-          listVouchers().then((d) => { next.vouchers = Array.isArray(d) ? d : []; }).catch(() => { next.vouchers = []; })
-        );
+        track(listMembers(), (d) => { next.members = d; });
+        track(listMinerals(), (d) => { next.minerals = d; });
+        track(listVouchers(), (d) => { next.vouchers = d; });
       } else if (canLoadReportCatalog) {
-        tasks.push(
-          listMembers().then((d) => { next.members = Array.isArray(d) ? d : []; }).catch(() => { next.members = []; }),
-          listMinerals().then((d) => { next.minerals = Array.isArray(d) ? d : []; }).catch(() => { next.minerals = []; })
-        );
+        track(listMembers(), (d) => { next.members = d; });
+        track(listMinerals(), (d) => { next.minerals = d; });
       }
       if (canViewMineralTransactions) {
-        tasks.push(
-          listMineralTransactions().then((d) => { next.transactions = Array.isArray(d) ? d : []; }).catch(() => { next.transactions = []; })
-        );
+        track(listMineralTransactions(), (d) => { next.transactions = d; });
       }
       if (canAccessExpenses) {
-        tasks.push(
-          listExpenses().then((d) => { next.expenses = Array.isArray(d) ? d : []; }).catch(() => { next.expenses = []; })
-        );
+        track(listExpenses(), (d) => { next.expenses = d; });
       }
       if (canAccessFieldVisits || canViewFieldVisitReports) {
-        tasks.push(
-          listFieldVisits().then((d) => { next.fieldVisits = Array.isArray(d) ? d : []; }).catch(() => { next.fieldVisits = []; })
-        );
+        track(listFieldVisits(), (d) => { next.fieldVisits = d; });
       }
       if (canAccessEnvironmentalInspections || canViewEnvironmentalInspectionReports) {
-        tasks.push(
-          listEnvironmentalInspections().then((d) => { next.environmentalInspections = Array.isArray(d) ? d : []; }).catch(() => { next.environmentalInspections = []; })
-        );
+        track(listEnvironmentalInspections(), (d) => { next.environmentalInspections = d; });
       }
       if (canAccessMiningIncidents || canViewAreaMiningIncidents || canViewMiningIncidentReports) {
-        tasks.push(
-          listMiningIncidents().then((d) => { next.miningIncidents = Array.isArray(d) ? d : []; }).catch(() => { next.miningIncidents = []; })
-        );
+        track(listMiningIncidents(), (d) => { next.miningIncidents = d; });
       }
       if (canAccessRecoveryCases || canViewRecoveryCaseReports) {
-        tasks.push(
-          listRecoveryCases().then((d) => { next.recoveryCases = Array.isArray(d) ? d : []; }).catch(() => { next.recoveryCases = []; })
-        );
+        track(listRecoveryCases(), (d) => { next.recoveryCases = d; });
       }
       if (canAccessInvoices || canViewReportInvoices) {
-        tasks.push(
-          listInvoices().then((d) => { next.invoices = Array.isArray(d) ? d : []; }).catch(() => { next.invoices = []; })
-        );
+        track(listInvoices(), (d) => { next.invoices = d; });
       }
       if (canViewOwnInvoices) {
-        tasks.push(
-          listMembers().then((d) => { next.members = Array.isArray(d) ? d : []; }).catch(() => { next.members = []; }),
-          listMyInvoices().then((d) => { next.invoices = Array.isArray(d) ? d : []; }).catch(() => { next.invoices = []; })
-        );
+        track(listMembers(), (d) => { next.members = d; });
+        track(listMyInvoices(), (d) => { next.invoices = d; });
       }
 
       try {
@@ -2372,7 +2470,7 @@ export default function RmaDashboard() {
         {/* brand */}
         <div className="side-brand">
           <img
-            src={AUTH_LOGO_SRC}
+            src={AUTH_LOGO_LIGHT_SRC}
             alt="RMA logo"
             className="side-logo"
             width={AUTH_LOGO_WIDTH}
@@ -2562,29 +2660,37 @@ export default function RmaDashboard() {
             embedded
             currentUserId={currentUserId}
             currentUser={user}
-            isReviewer={userRole === 'ADMIN' || userRole === 'OPMGR'}
+            isReviewer={canViewFieldVisitReports}
+            canRecord={canRecordFieldVisits}
+            canReviewReports={canReviewStaffReports}
           />
         ) : isEnvironmentalInspectionsRoute && (canAccessEnvironmentalInspections || isAdminUser) ? (
           <EnvironmentalInspectionsPage
             embedded
             currentUserId={currentUserId}
             currentUser={user}
-            isReviewer={userRole === 'ADMIN' || userRole === 'OPMGR'}
+            isReviewer={canViewEnvironmentalInspectionReports && !isEnvironmentalCoordinatorStaff}
             isCoordinatorView={isEnvironmentalCoordinatorStaff}
+            canRecord={canRecordEnvironmentalInspections}
+            canReviewReports={canReviewStaffReports}
           />
         ) : isMiningIncidentsRoute && (canAccessMiningIncidents || isAdminUser) ? (
           <MiningIncidentsPage
             embedded
             currentUserId={currentUserId}
             currentUser={user}
-            isReviewer={userRole === 'ADMIN' || userRole === 'OPMGR'}
+            isReviewer={canViewMiningIncidentReports}
+            canRecord={canRecordMiningIncidents}
+            canReviewReports={canReviewStaffReports}
           />
         ) : isRecoveryCasesRoute && (canAccessRecoveryCases || isAdminUser) ? (
           <RecoveryCasesPage
             embedded
             currentUserId={currentUserId}
             currentUser={user}
-            isReviewer={userRole === 'ADMIN' || userRole === 'OPMGR' || userRole === 'FINANCE'}
+            isReviewer={canViewRecoveryCaseReports}
+            canRecord={canRecordRecoveryCases}
+            canReviewReports={canReviewStaffReports}
           />
         ) : isWeeklyReportsRoute && (canAccessWeeklyReports || canViewAllWeeklyReports || isAdminUser) ? (
           <WeeklyReportsPage
@@ -2593,6 +2699,23 @@ export default function RmaDashboard() {
             currentUser={user}
             isReviewer={canViewAllWeeklyReports}
             canSubmit={canSubmitWeeklyReports}
+            canReviewReports={canReviewStaffReports}
+          />
+        ) : isTravelClearanceRoute && (canAccessTravelClearance || canReviewTravelClearances || isAdminUser) ? (
+          <TravelClearancePage
+            embedded
+            currentUserId={currentUserId}
+            currentUser={user}
+            isReviewer={canReviewTravelClearances}
+            canSubmit={canSubmitTravelClearance}
+          />
+        ) : isLeaveClearanceRoute && (canAccessLeaveClearance || canReviewLeaveClearances || isAdminUser) ? (
+          <LeaveClearancePage
+            embedded
+            currentUserId={currentUserId}
+            currentUser={user}
+            isReviewer={canReviewLeaveClearances}
+            canSubmit={canSubmitLeaveClearance}
           />
         ) : (
           <div className="dash-content">
@@ -2623,6 +2746,8 @@ export default function RmaDashboard() {
                     ? 'Monthly finance overview for expenses and RMA contributions.'
                     : isOperationDashboard
                     ? 'Operational overview for members, RMA contributions, and vouchers.'
+                    : isAdminUser
+                    ? 'Full portal access — members, finance, field operations, staff reports, and all reporting registers.'
                     : 'Summary of members, RMA contributions, vouchers, and expenses.'}
                 </p>
               </div>
@@ -2851,6 +2976,12 @@ export default function RmaDashboard() {
             {isStaffDashboard && !isStaffFunctionDashboard && canAccessWeeklyReports ? (
               <nav className="dash-shortcuts" aria-label="Quick navigation">
                 <button type="button" className="dash-shortcut" onClick={() => navigate('/weekly-reports')}>Weekly reports</button>
+                {canAccessTravelClearance ? (
+                  <button type="button" className="dash-shortcut" onClick={() => navigate('/travel-clearance')}>Travel clearance</button>
+                ) : null}
+                {canAccessLeaveClearance ? (
+                  <button type="button" className="dash-shortcut" onClick={() => navigate('/leave-clearance')}>Leave clearance</button>
+                ) : null}
                 {canAccessExpenses ? (
                   <button type="button" className="dash-shortcut" onClick={() => navigate('/expense-requests')}>Expense requests</button>
                 ) : null}
@@ -2870,6 +3001,12 @@ export default function RmaDashboard() {
                 </button>
                 {canViewAllWeeklyReports ? (
                   <button type="button" className="dash-shortcut" onClick={() => navigate('/weekly-reports')}>Staff weekly reports</button>
+                ) : null}
+                {canReviewTravelClearances ? (
+                  <button type="button" className="dash-shortcut" onClick={() => navigate('/travel-clearance')}>Travel clearance</button>
+                ) : null}
+                {canReviewLeaveClearances ? (
+                  <button type="button" className="dash-shortcut" onClick={() => navigate('/leave-clearance')}>Leave clearance</button>
                 ) : null}
                 <button type="button" className="dash-shortcut" onClick={() => navigate('/reports', { state: { activeTab: 'expenses' } })}>Expense reports</button>
                 <button type="button" className="dash-shortcut" onClick={() => navigate('/reports', { state: { activeTab: 'supply' } })}>UMUSANZU</button>
@@ -2903,6 +3040,21 @@ export default function RmaDashboard() {
                 ) : null}
                 {canAccessEmployees ? (
                   <button type="button" className="dash-shortcut" onClick={() => navigate('/employees')}>Employees</button>
+                ) : null}
+                {isAdminUser ? (
+                  <>
+                    <button type="button" className="dash-shortcut" onClick={() => navigate('/weekly-reports')}>Weekly reports</button>
+                    <button type="button" className="dash-shortcut" onClick={() => navigate('/travel-clearance')}>Travel clearance</button>
+                    <button type="button" className="dash-shortcut" onClick={() => navigate('/leave-clearance')}>Leave clearance</button>
+                    <button type="button" className="dash-shortcut" onClick={() => navigate('/field-visits')}>Field visits</button>
+                    <button type="button" className="dash-shortcut" onClick={() => navigate('/environmental-inspections')}>Environmental inspections</button>
+                    <button type="button" className="dash-shortcut" onClick={() => navigate('/mining-incidents')}>Mining incidents</button>
+                    <button type="button" className="dash-shortcut" onClick={() => navigate('/recovery-cases')}>Recovery cases</button>
+                    <button type="button" className="dash-shortcut" onClick={() => navigate('/reports', { state: { activeTab: 'field-visits' } })}>Field visit reports</button>
+                    <button type="button" className="dash-shortcut" onClick={() => navigate('/reports', { state: { activeTab: 'environmental-inspections' } })}>Inspection reports</button>
+                    <button type="button" className="dash-shortcut" onClick={() => navigate('/reports', { state: { activeTab: 'mining-incidents' } })}>Incident reports</button>
+                    <button type="button" className="dash-shortcut" onClick={() => navigate('/reports', { state: { activeTab: 'recovery-cases' } })}>Recovery reports</button>
+                  </>
                 ) : null}
               </nav>
             ) : null}

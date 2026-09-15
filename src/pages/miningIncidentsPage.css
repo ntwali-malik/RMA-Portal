@@ -92,8 +92,8 @@
 }
 
 .mining-incidents-impact {
-  min-width: 10rem;
-  max-width: 16rem;
+  min-width: 0;
+  max-width: none;
   white-space: normal;
 }
 
@@ -125,6 +125,209 @@
 .mining-incidents-fatal {
   color: #b91c1c;
   font-weight: 600;
+}
+
+/* ── Compact register table (details live in View modal) ───── */
+
+.mining-incidents-page .members-shell {
+  min-width: 0;
+}
+
+.mining-incidents-page .members-table-card {
+  min-width: 0;
+}
+
+.mining-incidents-page .members-table-wrap {
+  overflow-x: auto;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  min-width: 0;
+}
+
+.mining-incidents-page .mining-incidents-table {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.mining-incidents-page .mining-incidents-table th,
+.mining-incidents-page .mining-incidents-table td {
+  padding: 12px 12px;
+  vertical-align: middle;
+  word-break: normal;
+  overflow-wrap: normal;
+  white-space: nowrap;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  border-bottom: 1px solid #eef1f5;
+}
+
+.mining-incidents-page .mining-incidents-table thead th {
+  padding: 11px 12px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #64748b;
+  background: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+  white-space: nowrap;
+}
+
+.mining-incidents-page .mining-incidents-table tbody tr {
+  transition: background 0.12s ease;
+}
+
+.mining-incidents-page .mining-incidents-table tbody tr:hover {
+  background: #f8fafc;
+}
+
+.mining-incidents-page .mining-incidents-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.mi-col-date { width: 7.5rem; }
+.mi-col-company { width: 16%; }
+.mi-col-type { width: 22%; }
+.mi-col-severity { width: 7rem; }
+.mi-col-casualties { width: 12.5rem; }
+.mi-col-review { width: 7.5rem; }
+.mi-col-actions {
+  width: 5.5rem;
+  text-align: right;
+  padding-right: 14px !important;
+}
+
+.mi-col-company,
+.mi-col-type {
+  white-space: normal;
+}
+
+.mi-date {
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: #0f172a;
+  white-space: nowrap;
+}
+
+.mi-truncate {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #1e293b;
+}
+
+.mi-casualty-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+
+.mi-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  line-height: 1.2;
+}
+
+.mi-chip--injured {
+  background: #fff7ed;
+  color: #c2410c;
+  border: 1px solid #fed7aa;
+}
+
+.mi-chip--injured.is-muted {
+  background: #f8fafc;
+  color: #94a3b8;
+  border-color: #e2e8f0;
+  font-weight: 600;
+}
+
+.mi-chip--fatal {
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+}
+
+.mi-chip--ok {
+  background: #f8fafc;
+  color: #64748b;
+  border: 1px solid #e2e8f0;
+  font-weight: 600;
+}
+
+.mi-view-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--rma-primary-border, #bfdbfe);
+  background: var(--rma-primary-soft, #eff6ff);
+  color: var(--rma-primary, #1d4ed8);
+  font-size: 0.75rem;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.mi-view-btn:hover {
+  background: #dbeafe;
+  border-color: #93c5fd;
+}
+
+.mining-incidents-page .incident-severity,
+.mining-incidents-page .incident-status,
+.mining-incidents-page .travel-clearance-status {
+  white-space: nowrap;
+}
+
+.mining-incidents-page .mi-col-actions .mi-view-btn {
+  margin-left: auto;
+}
+
+/* View modal */
+.mining-incident-view-modal {
+  width: min(640px, 100%);
+}
+
+.mi-view-casualty-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  align-items: flex-start;
+}
+
+.mi-view-names {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: #334155;
+  white-space: pre-wrap;
+}
+
+.mi-view-names--deceased {
+  color: #991b1b;
+  font-weight: 500;
+}
+
+.mining-incident-view-modal .tc-rejection-notice {
+  margin: 0;
 }
 
 .mining-incident-form-grid {
@@ -216,6 +419,7 @@
   padding: 0;
   flex: 1 1 0;
   min-height: 0;
+  min-width: 0;
   height: 100%;
   max-height: 100%;
   overflow: hidden;
@@ -226,6 +430,7 @@
 .mining-incidents-page.members-embedded .members-shell {
   flex: 1 1 0;
   min-height: 0;
+  min-width: 0;
   max-width: none;
   max-height: 100%;
   overflow: hidden;
@@ -244,6 +449,7 @@
 .mining-incidents-page.members-embedded .members-table-card {
   flex: 1 1 0;
   min-height: 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -252,6 +458,7 @@
 .mining-incidents-page.members-embedded .members-table-card > .members-table-wrap {
   flex: 1 1 0;
   min-height: 140px;
+  min-width: 0;
   overflow: auto;
   scrollbar-width: thin;
   -webkit-overflow-scrolling: touch;
@@ -261,16 +468,6 @@
   position: sticky;
   top: 0;
   z-index: 2;
-}
-
-.mining-incidents-page .members-table-wrap {
-  overflow-x: auto;
-}
-
-@media (min-width: 769px) {
-  .mining-incidents-page .members-table-card table {
-    min-width: 980px;
-  }
 }
 
 @media (max-width: 900px) {
@@ -347,8 +544,34 @@
     overflow: visible;
   }
 
-  .mining-incidents-page .members-table-card table {
+  .mining-incidents-page .members-table-card table,
+  .mining-incidents-page .mining-incidents-table {
+    width: 100% !important;
     min-width: 0 !important;
+  }
+
+  .mining-incidents-page .mining-incidents-table th,
+  .mining-incidents-page .mining-incidents-table td {
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .mining-incidents-page .mi-truncate {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: unset;
+  }
+
+  .mining-incidents-page .mi-col-actions {
+    text-align: left;
+    padding-right: 12px !important;
+  }
+
+  .mining-incidents-page .mi-col-actions .mi-view-btn {
+    margin-left: 0;
   }
 
   .mining-incidents-impact {
@@ -367,13 +590,8 @@
     margin-bottom: 4px;
   }
 
-  .mining-incidents-casualty-summary {
+  .mi-casualty-chips {
     justify-content: flex-start;
-  }
-
-  .mining-incidents-names {
-    text-align: left;
-    word-break: break-word;
   }
 
   .mining-incident-modal {

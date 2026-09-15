@@ -6,16 +6,22 @@ import {
   deleteEnvironmentalInspection,
   listEnvironmentalInspectionMemberOptions,
   listEnvironmentalInspections,
+  reviewEnvironmentalInspection,
   updateEnvironmentalInspection,
 } from '../services/environmentalInspectionService';
 import LocationCascade from '../components/LocationCascade';
 import FeedbackModal from '../components/FeedbackModal';
+import StaffReportReturnModal from '../components/StaffReportReturnModal';
+import StaffReportRejectionNotice from '../components/StaffReportRejectionNotice';
+import StaffReportReviewButtons from '../components/StaffReportReviewButtons';
+import { canMutateOwnReport, canReviseOwnReport, formatSubmissionStatusShort } from '../utils/staffReportStatus';
 import { useFeedbackModal, VALIDATION_FEEDBACK_TITLE } from '../hooks/useFeedbackModal';
 import { formatLocationPath } from '../services/locationService';
 import { isEnvironmentalistStaffUser } from '../auth/authSession';
 import { exportReportToExcel, exportReportToPdf } from '../utils/reportExport';
 import './membersPage.css';
 import './environmentalInspectionsPage.css';
+import './travelClearancePage.css';
 
 function todayIso() {
   return new Date().toISOString().slice(0, 10);
@@ -54,6 +60,148 @@ function inspectionLocationLabel(inspection) {
   ]) || '—';
 }
 
+function inspectionFullLocationLabel(inspection) {
+  return formatLocationPath([
+    inspection?.province,
+    inspection?.district,
+    inspection?.sector,
+    inspection?.cell,
+    inspection?.village,
+  ]) || '—';
+}
+
+function DetailRow({ label, children }) {
+  return (
+    <div className="tc-detail-row">
+      <dt className="tc-detail-label">{label}</dt>
+      <dd className="tc-detail-value">{children}</dd>
+    </div>
+  );
+}
+
+function EnvironmentalInspectionViewModal({
+  inspection,
+  siteName,
+  reviewing = false,
+  canMutate = false,
+  canRevise = false,
+  canReviewReports = false,
+  onClose,
+  onEdit,
+  onDelete,
+  onApprove,
+  onReturn,
+}) {
+  if (!inspection) return null;
+
+  return (
+    <div className="member-modal-overlay" role="presentation" onClick={() => !reviewing && onClose()}>
+      <div
+        className="member-modal travel-clearance-view-modal env-inspection-view-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="ei-view-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <header className="tc-view-hero">
+          <div className="tc-view-hero-top">
+            <div className="tc-view-hero-text">
+              <p className="tc-view-eyebrow">Environmental inspection · {inspection.visitDate || '—'}</p>
+              <h2 id="ei-view-title">{siteName}</h2>
+              {inspection.staffName ? (
+                <p className="tc-view-subtitle">Recorded by {inspection.staffName}</p>
+              ) : null}
+            </div>
+            <button type="button" className="tc-view-close" aria-label="Close" onClick={() => !reviewing && onClose()} disabled={reviewing}>
+              ×
+            </button>
+          </div>
+          <div className="tc-view-hero-badges">
+            <span className={`travel-clearance-status travel-clearance-status--${String(inspection.submissionStatus || '').toLowerCase()}`}>
+              <span className="travel-clearance-status-dot" aria-hidden="true" />
+              {formatSubmissionStatusShort(inspection.submissionStatus)}
+            </span>
+            {inspection.district ? <span className="tc-view-chip">{inspection.district}</span> : null}
+            {inspection.province ? <span className="tc-view-chip">{inspection.province}</span> : null}
+          </div>
+        </header>
+
+        <div className="tc-view-scroll">
+          {inspection.submissionStatus === 'REJECTED' ? (
+            <div className="tc-detail-section">
+              <StaffReportRejectionNotice
+                reviewerName={inspection.reviewerName}
+                rejectionReason={inspection.rejectionReason}
+                canRevise={canRevise}
+              />
+            </div>
+          ) : null}
+
+          <section className="tc-detail-section">
+            <h3 className="tc-detail-section-title">Inspection summary</h3>
+            <dl className="tc-detail-list">
+              <DetailRow label="Visit date">{inspection.visitDate || '—'}</DetailRow>
+              <DetailRow label="Mining site">{siteName}</DetailRow>
+              {inspection.staffName ? <DetailRow label="Staff">{inspection.staffName}</DetailRow> : null}
+              <DetailRow label="Status">
+                <span className={`travel-clearance-status travel-clearance-status--${String(inspection.submissionStatus || '').toLowerCase()}`}>
+                  <span className="travel-clearance-status-dot" aria-hidden="true" />
+                  {formatSubmissionStatusShort(inspection.submissionStatus)}
+                </span>
+              </DetailRow>
+              {inspection.reviewerName ? <DetailRow label="Reviewed by">{inspection.reviewerName}</DetailRow> : null}
+            </dl>
+          </section>
+
+          <section className="tc-detail-section">
+            <h3 className="tc-detail-section-title">Location</h3>
+            <dl className="tc-detail-list">
+              <DetailRow label="Province">{inspection.province || '—'}</DetailRow>
+              <DetailRow label="District">{inspection.district || '—'}</DetailRow>
+              <DetailRow label="Sector">{inspection.sector || '—'}</DetailRow>
+              <DetailRow label="Cell">{inspection.cell || '—'}</DetailRow>
+              <DetailRow label="Village">{inspection.village || '—'}</DetailRow>
+              <DetailRow label="Full path">{inspectionFullLocationLabel(inspection)}</DetailRow>
+            </dl>
+          </section>
+
+          <section className="tc-detail-section">
+            <h3 className="tc-detail-section-title">Notes</h3>
+            <p className={`ei-view-notes${inspection.notes?.trim() ? '' : ' ei-view-notes--empty'}`}>
+              {inspection.notes?.trim() || 'No notes recorded.'}
+            </p>
+          </section>
+        </div>
+
+        <footer className="tc-view-toolbar">
+          <button type="button" className="btn-secondary tc-view-toolbar-close" onClick={() => !reviewing && onClose()} disabled={reviewing}>
+            Close
+          </button>
+          <div className="tc-view-toolbar-actions">
+            {canMutate ? (
+              <>
+                <button type="button" className="btn-secondary tc-view-btn-danger-text" onClick={onDelete} disabled={reviewing}>
+                  Delete
+                </button>
+                <button type="button" className="btn-secondary" onClick={onEdit} disabled={reviewing}>
+                  {inspection.submissionStatus === 'REJECTED' ? 'Revise & resubmit' : 'Edit inspection'}
+                </button>
+              </>
+            ) : null}
+            <StaffReportReviewButtons
+              submissionStatus={inspection.submissionStatus}
+              canReviewReports={canReviewReports}
+              reviewing={reviewing}
+              onApprove={onApprove}
+              onReturn={onReturn}
+            />
+          </div>
+        </footer>
+      </div>
+    </div>
+  );
+}
+
 function normalizeError(error) {
   if (error instanceof ApiError) {
     if (error.status === 401) return 'Your session expired. Please sign in again.';
@@ -74,6 +222,8 @@ export default function EnvironmentalInspectionsPage({
   isReviewer = false,
   isCoordinatorView = false,
   currentUser = null,
+  canRecord: canRecordProp = null,
+  canReviewReports = false,
 }) {
   const lockStaffLocation = isEnvironmentalistStaffUser(currentUser) && !isReviewer && !isCoordinatorView;
   const [inspections, setInspections] = useState([]);
@@ -85,19 +235,23 @@ export default function EnvironmentalInspectionsPage({
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingInspection, setEditingInspection] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
-  const [actionInspection, setActionInspection] = useState(null);
+  const [viewInspection, setViewInspection] = useState(null);
+  const [returnTarget, setReturnTarget] = useState(null);
+  const [reviewing, setReviewing] = useState(false);
   const [form, setForm] = useState(() => emptyForm(currentUser));
 
   const fetchData = useCallback(async () => {
     setLoading(true);
     clearFeedback();
     try {
-      const [inspectionData, memberData] = await Promise.all([
-        listEnvironmentalInspections(),
-        listEnvironmentalInspectionMemberOptions(),
-      ]);
+      const inspectionData = await listEnvironmentalInspections();
       setInspections(Array.isArray(inspectionData) ? inspectionData : []);
-      setMembers(Array.isArray(memberData) ? memberData : []);
+      try {
+        const memberData = await listEnvironmentalInspectionMemberOptions();
+        setMembers(Array.isArray(memberData) ? memberData : []);
+      } catch {
+        setMembers([]);
+      }
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
         clearStoredToken();
@@ -251,9 +405,40 @@ export default function EnvironmentalInspectionsPage({
 
   function canMutateInspection(inspection) {
     if (isCoordinatorView) return false;
-    if (isReviewer) return true;
-    if (currentUserId == null || inspection.staffId == null) return false;
-    return Number(inspection.staffId) === Number(currentUserId);
+    return canMutateOwnReport(inspection, currentUserId, 'staffId');
+  }
+
+  async function onApprove(inspection) {
+    setReviewing(true);
+    clearFeedback();
+    try {
+      await reviewEnvironmentalInspection(String(inspection.id), { approved: true });
+      setViewInspection(null);
+      await fetchData();
+    } catch (e) {
+      showFeedback(normalizeError(e), 'Could not approve inspection');
+    } finally {
+      setReviewing(false);
+    }
+  }
+
+  async function submitReturn(feedback) {
+    if (!returnTarget) return;
+    setReviewing(true);
+    clearFeedback();
+    try {
+      await reviewEnvironmentalInspection(String(returnTarget.id), {
+        approved: false,
+        rejectionReason: feedback,
+      });
+      setReturnTarget(null);
+      setViewInspection(null);
+      await fetchData();
+    } catch (e) {
+      showFeedback(normalizeError(e), 'Could not return inspection');
+    } finally {
+      setReviewing(false);
+    }
   }
 
   const exportRows = useMemo(
@@ -324,7 +509,10 @@ export default function EnvironmentalInspectionsPage({
     });
   }
 
-  const canRecord = (isReviewer || lockStaffLocation) && !isCoordinatorView;
+  const canRecord =
+    canRecordProp != null
+      ? Boolean(canRecordProp) && !isCoordinatorView
+      : (isReviewer || lockStaffLocation) && !isCoordinatorView;
 
   return (
     <>
@@ -365,17 +553,17 @@ export default function EnvironmentalInspectionsPage({
               <p className="members-loading">Loading environmental inspections…</p>
             ) : (
               <div className="members-table-wrap">
-                <table>
+                <table className="env-inspections-table">
                   <thead>
                     <tr>
-                      <th>Date</th>
-                      {showStaffColumn ? <th>Staff</th> : null}
-                      <th>Mining site</th>
-                      <th>Province</th>
-                      <th>District</th>
-                      <th>Location</th>
-                      <th>Notes</th>
-                      <th aria-label="Actions" />
+                      <th className="ei-col-date">Date</th>
+                      {showStaffColumn ? <th className="ei-col-staff">Staff</th> : null}
+                      <th className="ei-col-site">Mining site</th>
+                      <th className="ei-col-district">District</th>
+                      <th className="ei-col-location">Location</th>
+                      <th className="ei-col-notes">Notes</th>
+                      <th className="ei-col-status">Status</th>
+                      <th className="ei-col-actions">Actions</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -386,35 +574,63 @@ export default function EnvironmentalInspectionsPage({
                         </td>
                       </tr>
                     ) : (
-                      filteredInspections.map((row) => (
-                        <tr key={row.id}>
-                          <td data-label="Date">{row.visitDate || '—'}</td>
-                          {showStaffColumn ? <td data-label="Staff">{row.staffName || '—'}</td> : null}
-                          <td data-label="Mining site">{row.memberName || memberMap.get(String(row.memberId)) || '—'}</td>
-                          <td data-label="Province">{row.province || '—'}</td>
-                          <td data-label="District">{row.district || '—'}</td>
-                          <td data-label="Location">{inspectionLocationLabel(row)}</td>
-                          <td data-label="Notes">{row.notes || '—'}</td>
-                          <td data-label="Actions" className="actions-cell">
-                            {canMutateInspection(row) ? (
+                      filteredInspections.map((row) => {
+                        const siteName = row.memberName || memberMap.get(String(row.memberId)) || '—';
+                        const locationLabel = inspectionLocationLabel(row);
+                        const notesPreview = row.notes?.trim() || '';
+                        return (
+                          <tr key={row.id}>
+                            <td data-label="Date" className="ei-col-date">
+                              <span className="ei-date">{row.visitDate || '—'}</span>
+                            </td>
+                            {showStaffColumn ? (
+                              <td data-label="Staff" className="ei-col-staff">
+                                <span className="ei-truncate" title={row.staffName || undefined}>
+                                  {row.staffName || '—'}
+                                </span>
+                              </td>
+                            ) : null}
+                            <td data-label="Mining site" className="ei-col-site">
+                              <span className="ei-truncate" title={siteName !== '—' ? siteName : undefined}>
+                                {siteName}
+                              </span>
+                            </td>
+                            <td data-label="District" className="ei-col-district">
+                              <span className="ei-truncate" title={row.district || undefined}>
+                                {row.district || '—'}
+                              </span>
+                            </td>
+                            <td data-label="Location" className="ei-col-location">
+                              <span className="ei-truncate" title={locationLabel !== '—' ? locationLabel : undefined}>
+                                {locationLabel}
+                              </span>
+                            </td>
+                            <td data-label="Notes" className="ei-col-notes">
+                              <span
+                                className={`ei-truncate${notesPreview ? '' : ' ei-notes-empty'}`}
+                                title={notesPreview || undefined}
+                              >
+                                {notesPreview || '—'}
+                              </span>
+                            </td>
+                            <td data-label="Status" className="ei-col-status">
+                              <span className={`travel-clearance-status travel-clearance-status--${String(row.submissionStatus || '').toLowerCase()}`}>
+                                <span className="travel-clearance-status-dot" aria-hidden="true" />
+                                {formatSubmissionStatusShort(row.submissionStatus)}
+                              </span>
+                            </td>
+                            <td data-label="Actions" className="actions-cell ei-col-actions">
                               <button
                                 type="button"
-                                className="action-icon-btn"
-                                aria-label={`Open actions for inspection at ${row.memberName || 'site'}`}
-                                onClick={() => setActionInspection(row)}
+                                className="ei-view-btn"
+                                onClick={() => setViewInspection(row)}
                               >
-                                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" aria-hidden="true">
-                                  <circle cx="12" cy="5" r="1.8" fill="currentColor" />
-                                  <circle cx="12" cy="12" r="1.8" fill="currentColor" />
-                                  <circle cx="12" cy="19" r="1.8" fill="currentColor" />
-                                </svg>
+                                View
                               </button>
-                            ) : (
-                              '—'
-                            )}
-                          </td>
-                        </tr>
-                      ))
+                            </td>
+                          </tr>
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
@@ -428,13 +644,26 @@ export default function EnvironmentalInspectionsPage({
         <div className="member-modal-overlay" role="presentation" onClick={closeModal}>
           <div className="member-modal env-inspection-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
             <div className="member-modal-header">
-              <h2>{editingInspection ? 'Update inspection' : 'Record environmental inspection'}</h2>
+              <h2>
+                {editingInspection?.submissionStatus === 'REJECTED'
+                  ? 'Revise environmental inspection'
+                  : editingInspection
+                    ? 'Update inspection'
+                    : 'Record environmental inspection'}
+              </h2>
               <button type="button" className="member-modal-close" onClick={closeModal} disabled={saving} aria-label="Close">
                 ×
               </button>
             </div>
 
             <form onSubmit={onSubmit} className="member-modal-form env-inspection-form">
+              {editingInspection?.submissionStatus === 'REJECTED' ? (
+                <StaffReportRejectionNotice
+                  reviewerName={editingInspection.reviewerName}
+                  rejectionReason={editingInspection.rejectionReason}
+                  canRevise={canReviseOwnReport(editingInspection, currentUserId, 'staffId')}
+                />
+              ) : null}
 
               <label className="member-form-field">
                 <span className="member-form-label">Mining site <span className="required">*</span></span>
@@ -478,7 +707,13 @@ export default function EnvironmentalInspectionsPage({
               <div className="member-modal-actions">
                 <button type="button" className="btn-secondary" onClick={closeModal} disabled={saving}>Cancel</button>
                 <button type="submit" className="btn-primary" disabled={saving}>
-                  {saving ? 'Saving…' : editingInspection ? 'Save changes' : 'Save inspection'}
+                  {saving
+                    ? 'Saving…'
+                    : editingInspection?.submissionStatus === 'REJECTED'
+                      ? 'Resubmit for review'
+                      : editingInspection
+                        ? 'Save changes'
+                        : 'Save inspection'}
                 </button>
               </div>
             </form>
@@ -501,45 +736,40 @@ export default function EnvironmentalInspectionsPage({
         </div>
       )}
 
-      {actionInspection && (
-        <div className="row-action-overlay" role="presentation" onClick={() => setActionInspection(null)}>
-          <div className="row-action-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
-            <h3>Inspection actions</h3>
-            <p>{actionInspection.memberName || 'Mining site'} · {actionInspection.visitDate || '—'}</p>
-            <p className="env-inspection-action-location">
-              {formatLocationPath([
-                actionInspection.province,
-                actionInspection.district,
-                actionInspection.sector,
-                actionInspection.cell,
-                actionInspection.village,
-              ])}
-            </p>
-            <div className="row-action-buttons">
-              <button
-                type="button"
-                className="btn-edit"
-                onClick={() => {
-                  openEditModal(actionInspection);
-                  setActionInspection(null);
-                }}
-              >
-                Edit inspection
-              </button>
-              <button
-                type="button"
-                className="btn-delete"
-                onClick={() => {
-                  setDeleteTarget(actionInspection);
-                  setActionInspection(null);
-                }}
-              >
-                Delete
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {viewInspection ? (
+        <EnvironmentalInspectionViewModal
+          inspection={viewInspection}
+          siteName={viewInspection.memberName || memberMap.get(String(viewInspection.memberId)) || 'Mining site'}
+          reviewing={reviewing}
+          canMutate={canMutateInspection(viewInspection)}
+          canRevise={canReviseOwnReport(viewInspection, currentUserId, 'staffId')}
+          canReviewReports={!isCoordinatorView && canReviewReports}
+          onClose={() => !reviewing && setViewInspection(null)}
+          onEdit={() => {
+            openEditModal(viewInspection);
+            setViewInspection(null);
+          }}
+          onDelete={() => {
+            setDeleteTarget(viewInspection);
+            setViewInspection(null);
+          }}
+          onApprove={() => onApprove(viewInspection)}
+          onReturn={() => {
+            setReturnTarget(viewInspection);
+            setViewInspection(null);
+          }}
+        />
+      ) : null}
+
+      {returnTarget ? (
+        <StaffReportReturnModal
+          title="Return inspection to staff"
+          reportLabel="inspection"
+          reviewing={reviewing}
+          onClose={() => !reviewing && setReturnTarget(null)}
+          onSubmit={submitReturn}
+        />
+      ) : null}
 
       <FeedbackModal
         open={!!feedback?.message}

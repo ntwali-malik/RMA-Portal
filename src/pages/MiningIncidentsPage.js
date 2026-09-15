@@ -9,8 +9,13 @@ import {
   deleteMiningIncident,
   listMiningIncidentMemberOptions,
   listMiningIncidents,
+  reviewMiningIncident,
   updateMiningIncident,
 } from '../services/miningIncidentService';
+import StaffReportReturnModal from '../components/StaffReportReturnModal';
+import StaffReportRejectionNotice from '../components/StaffReportRejectionNotice';
+import StaffReportReviewButtons from '../components/StaffReportReviewButtons';
+import { canMutateOwnReport, canReviseOwnReport, formatSubmissionStatusShort } from '../utils/staffReportStatus';
 import { ApiError } from '../services/userService';
 import {
   INCIDENT_TYPES,
@@ -29,6 +34,7 @@ import {
 import { exportReportToExcel, exportReportToPdf } from '../utils/reportExport';
 import './membersPage.css';
 import './miningIncidentsPage.css';
+import './travelClearancePage.css';
 
 function todayIso() {
   return new Date().toISOString().slice(0, 10);
@@ -77,6 +83,204 @@ function incidentLocationLabel(row) {
   return formatMiningIncidentLocation(row);
 }
 
+function incidentLocationParts(row) {
+  const village = String(row?.village || '').trim();
+  const sector = String(row?.sector || '').trim();
+  const cell = String(row?.cell || '').trim();
+  const secondary = [sector, cell].filter(Boolean).join(' · ');
+  return {
+    primary: village || cell || sector || '—',
+    secondary: village ? secondary : [cell].filter(Boolean).join(' · '),
+    full: incidentLocationLabel(row),
+  };
+}
+
+function casualtyNamesTitle(row) {
+  const parts = [];
+  const injured = formatPersonNamesList(row.injuredPersonNames);
+  const deceased = formatPersonNamesList(row.deceasedPersonNames);
+  if (injured && injured !== '—') parts.push(`Injured: ${injured}`);
+  if (deceased && deceased !== '—') parts.push(`Deceased: ${deceased}`);
+  return parts.join('\n') || undefined;
+}
+
+function DetailRow({ label, children }) {
+  return (
+    <div className="tc-detail-row">
+      <dt className="tc-detail-label">{label}</dt>
+      <dd className="tc-detail-value">{children}</dd>
+    </div>
+  );
+}
+
+function MiningIncidentViewModal({
+  incident,
+  companyName,
+  reviewing = false,
+  canMutate = false,
+  canRevise = false,
+  canReviewReports = false,
+  onClose,
+  onEdit,
+  onDelete,
+  onApprove,
+  onReturn,
+}) {
+  if (!incident) return null;
+
+  const location = incidentLocationParts(incident);
+  const injured = Number(incident.personsInjured) || 0;
+  const fatalities = Number(incident.fatalities) || 0;
+  const injuredNames = formatPersonNamesList(incident.injuredPersonNames);
+  const deceasedNames = formatPersonNamesList(incident.deceasedPersonNames);
+
+  return (
+    <div className="member-modal-overlay" role="presentation" onClick={() => !reviewing && onClose()}>
+      <div
+        className="member-modal travel-clearance-view-modal mining-incident-view-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="mi-view-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <header className="tc-view-hero">
+          <div className="tc-view-hero-top">
+            <div className="tc-view-hero-text">
+              <p className="tc-view-eyebrow">Mining incident · {incident.incidentDate || '—'}</p>
+              <h2 id="mi-view-title">{companyName}</h2>
+              <p className="tc-view-subtitle">{incidentTypeLabel(incident.incidentType)}</p>
+            </div>
+            <button type="button" className="tc-view-close" aria-label="Close" onClick={() => !reviewing && onClose()} disabled={reviewing}>
+              ×
+            </button>
+          </div>
+          <div className="tc-view-hero-badges">
+            <span className={severityClass(incident.severity)}>{severityLabel(incident.severity)}</span>
+            <span className={investigationStatusClass(incident.investigationStatus)}>
+              {investigationStatusLabel(incident.investigationStatus)}
+            </span>
+            <span className={`travel-clearance-status travel-clearance-status--${String(incident.submissionStatus || '').toLowerCase()}`}>
+              <span className="travel-clearance-status-dot" aria-hidden="true" />
+              {formatSubmissionStatusShort(incident.submissionStatus)}
+            </span>
+            {incident.shift ? <span className="tc-view-chip">{shiftLabel(incident.shift)}</span> : null}
+          </div>
+        </header>
+
+        <div className="tc-view-scroll">
+          {incident.submissionStatus === 'REJECTED' ? (
+            <div className="tc-detail-section">
+              <StaffReportRejectionNotice
+                reviewerName={incident.reviewerName}
+                rejectionReason={incident.rejectionReason}
+                canRevise={canRevise}
+              />
+            </div>
+          ) : null}
+
+          <section className="tc-detail-section">
+            <h3 className="tc-detail-section-title">Incident summary</h3>
+            <dl className="tc-detail-list">
+              <DetailRow label="Date">{incident.incidentDate || '—'}</DetailRow>
+              <DetailRow label="Mining company">{companyName}</DetailRow>
+              {incident.staffName ? <DetailRow label="Mine engineer">{incident.staffName}</DetailRow> : null}
+              <DetailRow label="Type">{incidentTypeLabel(incident.incidentType)}</DetailRow>
+              <DetailRow label="Severity">
+                <span className={severityClass(incident.severity)}>{severityLabel(incident.severity)}</span>
+              </DetailRow>
+              <DetailRow label="Work area">{incident.workArea || '—'}</DetailRow>
+              <DetailRow label="Shift">{shiftLabel(incident.shift)}</DetailRow>
+            </dl>
+          </section>
+
+          <section className="tc-detail-section">
+            <h3 className="tc-detail-section-title">Location</h3>
+            <dl className="tc-detail-list">
+              <DetailRow label="District">{incident.district || '—'}</DetailRow>
+              <DetailRow label="Sector">{incident.sector || '—'}</DetailRow>
+              <DetailRow label="Cell">{incident.cell || '—'}</DetailRow>
+              <DetailRow label="Village">{incident.village || location.primary}</DetailRow>
+              <DetailRow label="Full path">{location.full}</DetailRow>
+            </dl>
+          </section>
+
+          <section className="tc-detail-section">
+            <h3 className="tc-detail-section-title">Casualties</h3>
+            <dl className="tc-detail-list">
+              <DetailRow label="Injured">
+                <div className="mi-view-casualty-block">
+                  <span className={`mi-chip mi-chip--injured${injured ? '' : ' is-muted'}`}>{injured} injured</span>
+                  {injuredNames && injuredNames !== '—' ? (
+                    <p className="mi-view-names">{injuredNames}</p>
+                  ) : null}
+                </div>
+              </DetailRow>
+              <DetailRow label="Deceased">
+                <div className="mi-view-casualty-block">
+                  {fatalities > 0 ? (
+                    <span className="mi-chip mi-chip--fatal">{fatalities} deceased</span>
+                  ) : (
+                    <span className="mi-chip mi-chip--ok">0 deceased</span>
+                  )}
+                  {deceasedNames && deceasedNames !== '—' ? (
+                    <p className="mi-view-names mi-view-names--deceased">{deceasedNames}</p>
+                  ) : null}
+                </div>
+              </DetailRow>
+            </dl>
+          </section>
+
+          <section className="tc-detail-section">
+            <h3 className="tc-detail-section-title">Investigation & notes</h3>
+            <dl className="tc-detail-list">
+              <DetailRow label="Investigation">
+                <span className={investigationStatusClass(incident.investigationStatus)}>
+                  {investigationStatusLabel(incident.investigationStatus)}
+                </span>
+              </DetailRow>
+              <DetailRow label="Review status">
+                <span className={`travel-clearance-status travel-clearance-status--${String(incident.submissionStatus || '').toLowerCase()}`}>
+                  <span className="travel-clearance-status-dot" aria-hidden="true" />
+                  {formatSubmissionStatusShort(incident.submissionStatus)}
+                </span>
+              </DetailRow>
+              {incident.reviewerName ? <DetailRow label="Reviewed by">{incident.reviewerName}</DetailRow> : null}
+              <DetailRow label="Notes">
+                {incident.notes?.trim() ? incident.notes : '—'}
+              </DetailRow>
+            </dl>
+          </section>
+        </div>
+
+        <footer className="tc-view-toolbar">
+          <button type="button" className="btn-secondary tc-view-toolbar-close" onClick={() => !reviewing && onClose()} disabled={reviewing}>
+            Close
+          </button>
+          <div className="tc-view-toolbar-actions">
+            {canMutate ? (
+              <>
+                <button type="button" className="btn-secondary tc-view-btn-danger-text" onClick={onDelete} disabled={reviewing}>
+                  Delete
+                </button>
+                <button type="button" className="btn-secondary" onClick={onEdit} disabled={reviewing}>
+                  {incident.submissionStatus === 'REJECTED' ? 'Revise & resubmit' : 'Edit report'}
+                </button>
+              </>
+            ) : null}
+            <StaffReportReviewButtons
+              submissionStatus={incident.submissionStatus}
+              canReviewReports={canReviewReports}
+              reviewing={reviewing}
+              onApprove={onApprove}
+              onReturn={onReturn}
+            />
+          </div>
+        </footer>
+      </div>
+    </div>
+  );
+}
+
 function normalizeError(error) {
   if (error instanceof ApiError) {
     if (error.status === 401) return 'Your session expired. Please sign in again.';
@@ -96,6 +300,8 @@ export default function MiningIncidentsPage({
   currentUserId = null,
   isReviewer = false,
   currentUser = null,
+  canRecord: canRecordProp = null,
+  canReviewReports = false,
 }) {
   const lockStaffLocation = isMineEngineerStaffUser(currentUser) && !isReviewer;
   const showEngineerColumn = isReviewer || lockStaffLocation;
@@ -108,19 +314,23 @@ export default function MiningIncidentsPage({
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingIncident, setEditingIncident] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
-  const [actionIncident, setActionIncident] = useState(null);
+  const [viewIncident, setViewIncident] = useState(null);
+  const [returnTarget, setReturnTarget] = useState(null);
+  const [reviewing, setReviewing] = useState(false);
   const [form, setForm] = useState(() => emptyForm(currentUser));
 
   const fetchData = useCallback(async () => {
     setLoading(true);
     clearFeedback();
     try {
-      const [incidentData, memberData] = await Promise.all([
-        listMiningIncidents(),
-        listMiningIncidentMemberOptions(),
-      ]);
+      const incidentData = await listMiningIncidents();
       setIncidents(Array.isArray(incidentData) ? incidentData : []);
-      setMembers(Array.isArray(memberData) ? memberData : []);
+      try {
+        const memberData = await listMiningIncidentMemberOptions();
+        setMembers(Array.isArray(memberData) ? memberData : []);
+      } catch {
+        setMembers([]);
+      }
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
         clearStoredToken();
@@ -320,9 +530,40 @@ export default function MiningIncidentsPage({
   }
 
   function canMutateIncident(incident) {
-    if (isReviewer) return true;
-    if (currentUserId == null || incident.staffId == null) return false;
-    return Number(incident.staffId) === Number(currentUserId);
+    return canMutateOwnReport(incident, currentUserId, 'staffId');
+  }
+
+  async function onApprove(incident) {
+    setReviewing(true);
+    clearFeedback();
+    try {
+      await reviewMiningIncident(String(incident.id), { approved: true });
+      setViewIncident(null);
+      await fetchData();
+    } catch (e) {
+      showFeedback(normalizeError(e), 'Could not approve incident report');
+    } finally {
+      setReviewing(false);
+    }
+  }
+
+  async function submitReturn(feedback) {
+    if (!returnTarget) return;
+    setReviewing(true);
+    clearFeedback();
+    try {
+      await reviewMiningIncident(String(returnTarget.id), {
+        approved: false,
+        rejectionReason: feedback,
+      });
+      setReturnTarget(null);
+      setViewIncident(null);
+      await fetchData();
+    } catch (e) {
+      showFeedback(normalizeError(e), 'Could not return incident report');
+    } finally {
+      setReviewing(false);
+    }
   }
 
   const exportRows = useMemo(
@@ -402,7 +643,7 @@ export default function MiningIncidentsPage({
     });
   }
 
-  const canRecord = isReviewer || lockStaffLocation;
+  const canRecord = canRecordProp != null ? Boolean(canRecordProp) : isReviewer || lockStaffLocation;
 
   return (
     <>
@@ -443,85 +684,80 @@ export default function MiningIncidentsPage({
               <p className="members-loading">Loading mining incidents…</p>
             ) : (
               <div className="members-table-wrap">
-                <table>
+                <table className="mining-incidents-table">
                   <thead>
                     <tr>
-                      <th>Date</th>
-                      {showEngineerColumn ? <th>Engineer</th> : null}
-                      <th>Mining company</th>
-                      <th>Type</th>
-                      <th>Severity</th>
-                      <th>District</th>
-                      <th>Location</th>
-                      <th>Casualties</th>
-                      <th>Status</th>
-                      <th aria-label="Actions" />
+                      <th className="mi-col-date">Date</th>
+                      <th className="mi-col-company">Mining company</th>
+                      <th className="mi-col-type">Type</th>
+                      <th className="mi-col-severity">Severity</th>
+                      <th className="mi-col-casualties">Casualties</th>
+                      <th className="mi-col-review">Status</th>
+                      <th className="mi-col-actions">Actions</th>
                     </tr>
                   </thead>
                   <tbody>
                     {filteredIncidents.length === 0 ? (
                       <tr>
-                        <td colSpan={showEngineerColumn ? 10 : 9} className="members-empty">
+                        <td colSpan={7} className="members-empty">
                           No mining incidents recorded yet.
                         </td>
                       </tr>
                     ) : (
-                      filteredIncidents.map((row) => (
-                        <tr key={row.id}>
-                          <td data-label="Date">{row.incidentDate || '—'}</td>
-                          {showEngineerColumn ? <td data-label="Engineer">{row.staffName || '—'}</td> : null}
-                          <td data-label="Mining company">{row.memberName || memberMap.get(String(row.memberId)) || '—'}</td>
-                          <td data-label="Type">{incidentTypeLabel(row.incidentType)}</td>
-                          <td data-label="Severity">
-                            <span className={severityClass(row.severity)}>{severityLabel(row.severity)}</span>
-                          </td>
-                          <td data-label="District">{row.district || '—'}</td>
-                          <td data-label="Location">{incidentLocationLabel(row)}</td>
-                          <td data-label="Casualties" className="mining-incidents-impact">
-                            <div className="mining-incidents-casualty-summary">
-                              <span>{row.personsInjured ?? 0} injured</span>
-                              {Number(row.fatalities) > 0 ? (
-                                <span className="mining-incidents-fatal">{row.fatalities} deceased</span>
-                              ) : (
-                                <span className="mining-incidents-casualty-muted">No fatalities</span>
-                              )}
-                            </div>
-                            {row.injuredPersonNames ? (
-                              <p className="mining-incidents-names" title="Injured persons">
-                                {formatPersonNamesList(row.injuredPersonNames)}
-                              </p>
-                            ) : null}
-                            {row.deceasedPersonNames ? (
-                              <p className="mining-incidents-names mining-incidents-names--deceased" title="Deceased persons">
-                                {formatPersonNamesList(row.deceasedPersonNames)}
-                              </p>
-                            ) : null}
-                          </td>
-                          <td data-label="Status">
-                            <span className={investigationStatusClass(row.investigationStatus)}>
-                              {investigationStatusLabel(row.investigationStatus)}
-                            </span>
-                          </td>
-                          <td data-label="Actions" className="actions-cell">
-                            {canMutateIncident(row) ? (
+                      filteredIncidents.map((row) => {
+                        const company = row.memberName || memberMap.get(String(row.memberId)) || '—';
+                        const typeLabel = incidentTypeLabel(row.incidentType);
+                        const injured = Number(row.personsInjured) || 0;
+                        const fatalities = Number(row.fatalities) || 0;
+                        const namesTitle = casualtyNamesTitle(row);
+                        return (
+                          <tr key={row.id}>
+                            <td data-label="Date" className="mi-col-date">
+                              <span className="mi-date">{row.incidentDate || '—'}</span>
+                            </td>
+                            <td data-label="Mining company" className="mi-col-company">
+                              <span className="mi-truncate" title={company !== '—' ? company : undefined}>
+                                {company}
+                              </span>
+                            </td>
+                            <td data-label="Type" className="mi-col-type">
+                              <span className="mi-truncate" title={typeLabel}>
+                                {typeLabel}
+                              </span>
+                            </td>
+                            <td data-label="Severity" className="mi-col-severity">
+                              <span className={severityClass(row.severity)}>{severityLabel(row.severity)}</span>
+                            </td>
+                            <td data-label="Casualties" className="mi-col-casualties mining-incidents-impact">
+                              <div className="mi-casualty-chips" title={namesTitle}>
+                                <span className={`mi-chip mi-chip--injured${injured ? '' : ' is-muted'}`}>
+                                  {injured} injured
+                                </span>
+                                {fatalities > 0 ? (
+                                  <span className="mi-chip mi-chip--fatal">{fatalities} deceased</span>
+                                ) : (
+                                  <span className="mi-chip mi-chip--ok">0 deceased</span>
+                                )}
+                              </div>
+                            </td>
+                            <td data-label="Status" className="mi-col-review">
+                              <span className={`travel-clearance-status travel-clearance-status--${String(row.submissionStatus || '').toLowerCase()}`}>
+                                <span className="travel-clearance-status-dot" aria-hidden="true" />
+                                {formatSubmissionStatusShort(row.submissionStatus)}
+                              </span>
+                            </td>
+                            <td data-label="Actions" className="actions-cell mi-col-actions">
                               <button
                                 type="button"
-                                className="action-icon-btn"
-                                aria-label={`Open actions for incident at ${row.memberName || 'site'}`}
-                                onClick={() => setActionIncident(row)}
+                                className="mi-view-btn"
+                                onClick={() => setViewIncident(row)}
                               >
-                                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" aria-hidden="true">
-                                  <circle cx="12" cy="5" r="1.8" fill="currentColor" />
-                                  <circle cx="12" cy="12" r="1.8" fill="currentColor" />
-                                  <circle cx="12" cy="19" r="1.8" fill="currentColor" />
-                                </svg>
+                                View
                               </button>
-                            ) : (
-                              '—'
-                            )}
-                          </td>
-                        </tr>
-                      ))
+                            </td>
+                          </tr>
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
@@ -535,13 +771,26 @@ export default function MiningIncidentsPage({
         <div className="member-modal-overlay" role="presentation" onClick={closeModal}>
           <div className="member-modal mining-incident-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
             <div className="member-modal-header">
-              <h2>{editingIncident ? 'Update incident report' : 'Report mining incident'}</h2>
+              <h2>
+                {editingIncident?.submissionStatus === 'REJECTED'
+                  ? 'Revise incident report'
+                  : editingIncident
+                    ? 'Update incident report'
+                    : 'Report mining incident'}
+              </h2>
               <button type="button" className="member-modal-close" onClick={closeModal} disabled={saving} aria-label="Close">
                 ×
               </button>
             </div>
 
             <form onSubmit={onSubmit} className="member-modal-form mining-incident-form">
+              {editingIncident?.submissionStatus === 'REJECTED' ? (
+                <StaffReportRejectionNotice
+                  reviewerName={editingIncident.reviewerName}
+                  rejectionReason={editingIncident.rejectionReason}
+                  canRevise={canReviseOwnReport(editingIncident, currentUserId, 'staffId')}
+                />
+              ) : null}
 
               <div className="mining-incident-form-section">
                 <h3 className="mining-incident-section-title">Incident details</h3>
@@ -755,7 +1004,13 @@ export default function MiningIncidentsPage({
               <div className="member-modal-actions">
                 <button type="button" className="btn-secondary" onClick={closeModal} disabled={saving}>Cancel</button>
                 <button type="submit" className="btn-primary" disabled={saving}>
-                  {saving ? 'Saving…' : editingIncident ? 'Save changes' : 'Save report'}
+                  {saving
+                    ? 'Saving…'
+                    : editingIncident?.submissionStatus === 'REJECTED'
+                      ? 'Resubmit for review'
+                      : editingIncident
+                        ? 'Save changes'
+                        : 'Save report'}
                 </button>
               </div>
             </form>
@@ -778,40 +1033,40 @@ export default function MiningIncidentsPage({
         </div>
       )}
 
-      {actionIncident && (
-        <div className="row-action-overlay" role="presentation" onClick={() => setActionIncident(null)}>
-          <div className="row-action-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
-            <h3>Incident actions</h3>
-            <p>{actionIncident.memberName || 'Mining company'} · {actionIncident.incidentDate || '—'}</p>
-            <p className="mining-incident-action-meta">
-              {incidentTypeLabel(actionIncident.incidentType)} · {severityLabel(actionIncident.severity)}
-              {actionIncident.shift ? ` · ${shiftLabel(actionIncident.shift)}` : ''}
-            </p>
-            <div className="row-action-buttons">
-              <button
-                type="button"
-                className="btn-edit"
-                onClick={() => {
-                  openEditModal(actionIncident);
-                  setActionIncident(null);
-                }}
-              >
-                Edit report
-              </button>
-              <button
-                type="button"
-                className="btn-delete"
-                onClick={() => {
-                  setDeleteTarget(actionIncident);
-                  setActionIncident(null);
-                }}
-              >
-                Delete
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {viewIncident ? (
+        <MiningIncidentViewModal
+          incident={viewIncident}
+          companyName={viewIncident.memberName || memberMap.get(String(viewIncident.memberId)) || 'Mining company'}
+          reviewing={reviewing}
+          canMutate={canMutateIncident(viewIncident)}
+          canRevise={canReviseOwnReport(viewIncident, currentUserId, 'staffId')}
+          canReviewReports={canReviewReports}
+          onClose={() => !reviewing && setViewIncident(null)}
+          onEdit={() => {
+            openEditModal(viewIncident);
+            setViewIncident(null);
+          }}
+          onDelete={() => {
+            setDeleteTarget(viewIncident);
+            setViewIncident(null);
+          }}
+          onApprove={() => onApprove(viewIncident)}
+          onReturn={() => {
+            setReturnTarget(viewIncident);
+            setViewIncident(null);
+          }}
+        />
+      ) : null}
+
+      {returnTarget ? (
+        <StaffReportReturnModal
+          title="Return incident report to staff"
+          reportLabel="incident report"
+          reviewing={reviewing}
+          onClose={() => !reviewing && setReturnTarget(null)}
+          onSubmit={submitReturn}
+        />
+      ) : null}
 
       <FeedbackModal
         open={!!feedback?.message}

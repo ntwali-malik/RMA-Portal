@@ -68,7 +68,8 @@
   .env-inspections-page .members-table-card table,
   .mining-incidents-page .members-table-card table,
   .recovery-cases-page .members-table-card table,
-  .weekly-reports-page .members-table-card table {
+  .weekly-reports-page .members-table-card table,
+  .travel-clearance-page .members-table-card table {
     min-width: 0 !important;
   }
 
@@ -77,7 +78,8 @@
   .env-inspections-page .members-table-wrap,
   .mining-incidents-page .members-table-wrap,
   .recovery-cases-page .members-table-wrap,
-  .weekly-reports-page .members-table-wrap {
+  .weekly-reports-page .members-table-wrap,
+  .travel-clearance-page .members-table-wrap {
     overflow-x: visible;
   }
 

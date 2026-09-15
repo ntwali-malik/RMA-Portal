@@ -1,6 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { canViewReportInvoicesFor, getCurrentRole, isGeologistStaffUser, isEnvironmentalistStaffUser, isEnvironmentalCoordinatorStaffUser, isMineEngineerStaffUser, isRecoveryOfficerStaffUser } from '../auth/authSession';
+import {
+  canViewReportInvoicesFor,
+  FULL_REPORT_TABS,
+  getCurrentRole,
+  hasFullPortalAccessFor,
+  isGeologistStaffUser,
+  isEnvironmentalistStaffUser,
+  isEnvironmentalCoordinatorStaffUser,
+  isMineEngineerStaffUser,
+  isRecoveryOfficerStaffUser,
+  normalizeRole,
+} from '../auth/authSession';
 import { getMonthlyInvoiceSummary, getReceivablesSummary } from '../services/invoiceService';
 import { formatGps } from '../utils/deviceGps';
 import { formatLocationPath } from '../services/locationService';
@@ -99,13 +110,12 @@ function defaultMonth() {
 }
 
 function allowedTabsByRole(role, user) {
-  if (role === 'ADMIN') return ['supply', 'members', 'expenses', 'invoices', 'field-visits', 'environmental-inspections', 'mining-incidents', 'recovery-cases'];
-  if (role === 'FINANCE') return ['expenses', 'invoices', 'recovery-cases'];
-  if (role === 'EXSEC') return ['supply', 'members', 'expenses', 'invoices', 'field-visits', 'environmental-inspections', 'mining-incidents', 'recovery-cases'];
-  if (role === 'CHAIRMAN') {
-    return ['supply', 'members', 'expenses', 'invoices', 'field-visits', 'environmental-inspections', 'mining-incidents', 'recovery-cases'];
-  }
-  if (role === 'STAFF') {
+  const normalizedRole = normalizeRole(role);
+  if (hasFullPortalAccessFor(normalizedRole)) return FULL_REPORT_TABS;
+  if (normalizedRole === 'FINANCE') return ['expenses', 'invoices', 'recovery-cases'];
+  if (normalizedRole === 'EXSEC') return FULL_REPORT_TABS;
+  if (normalizedRole === 'CHAIRMAN') return FULL_REPORT_TABS;
+  if (normalizedRole === 'STAFF') {
     if (isGeologistStaffUser(user)) return ['my-field-visits', 'area-mining-incidents', 'my-expenses'];
     if (isEnvironmentalistStaffUser(user)) return ['my-environmental-inspections', 'my-expenses'];
     if (isEnvironmentalCoordinatorStaffUser(user)) return ['environmental-inspections', 'my-expenses'];
@@ -113,8 +123,10 @@ function allowedTabsByRole(role, user) {
     if (isRecoveryOfficerStaffUser(user)) return ['supply', 'my-recovery-cases', 'my-expenses'];
     return ['my-expenses'];
   }
-  if (role === 'MTRADER') return ['invoices'];
-  if (role === 'OPMGR') return ['supply', 'members', 'field-visits', 'environmental-inspections', 'mining-incidents', 'recovery-cases'];
+  if (normalizedRole === 'MTRADER') return ['invoices'];
+  if (normalizedRole === 'OPMGR') {
+    return ['supply', 'members', 'field-visits', 'environmental-inspections', 'mining-incidents', 'recovery-cases'];
+  }
   return ['my-expenses'];
 }
 
@@ -167,7 +179,7 @@ function formatQty(n) {
 
 export default function ReportsPage({ embedded = false, overview = {}, overviewLoading = false, currentUserId = null, currentUser = null }) {
   const location = useLocation();
-  const role = getCurrentRole() || 'GUEST';
+  const role = normalizeRole(currentUser?.role) || normalizeRole(getCurrentRole()) || 'GUEST';
   const preparerName = formatPortalUserName(currentUser) || currentUser?.email || 'Unknown user';
   const preparerEmail = currentUser?.email || '—';
   const generatedBy = useMemo(

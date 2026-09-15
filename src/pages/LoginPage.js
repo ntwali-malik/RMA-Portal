@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import AuthLayout from '../auth/AuthLayout';
-import { AUTH_LOGO_HEIGHT, AUTH_LOGO_SRC, AUTH_LOGO_WIDTH } from '../auth/authLogo';
+import { AUTH_LOGO_HEIGHT, AUTH_LOGO_LIGHT_SRC, AUTH_LOGO_WIDTH } from '../auth/authLogo';
 import {
   getLoginChallenge,
   getMustChangePassword,
@@ -111,7 +111,7 @@ export default function LoginPage() {
         <aside className="login-brand-panel" style={brandBackgroundStyle}>
           <div className="login-brand-overlay" aria-hidden="true" />
           <img
-            src={AUTH_LOGO_SRC}
+            src={AUTH_LOGO_LIGHT_SRC}
             alt="Rwanda Mining Association"
             className="login-logo"
             width={AUTH_LOGO_WIDTH}

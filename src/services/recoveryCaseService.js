@@ -72,3 +72,7 @@ export function updateRecoveryCase(id, payload) {
 export function deleteRecoveryCase(id) {
   return recoveryRequest(`/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
+
+export function reviewRecoveryCase(id, payload) {
+  return recoveryRequest(`/${encodeURIComponent(id)}/review`, { method: 'POST', json: payload });
+}

@@ -7,10 +7,15 @@ import {
   downloadStaffWeeklyReportPdf,
   fetchStaffWeeklyReportPdfBlob,
   listStaffWeeklyReports,
+  reviewStaffWeeklyReport,
   updateStaffWeeklyReport,
 } from '../services/staffWeeklyReportService';
 import PdfViewerModal from '../components/PdfViewerModal';
 import FeedbackModal from '../components/FeedbackModal';
+import StaffReportReturnModal from '../components/StaffReportReturnModal';
+import StaffReportRejectionNotice from '../components/StaffReportRejectionNotice';
+import StaffReportReviewButtons from '../components/StaffReportReviewButtons';
+import { canMutateOwnReport, canReviseOwnReport, formatSubmissionStatusShort } from '../utils/staffReportStatus';
 import { useFeedbackModal, VALIDATION_FEEDBACK_TITLE } from '../hooks/useFeedbackModal';
 import { exportReportToExcel, exportReportToPdf } from '../utils/reportExport';
 import {
@@ -22,6 +27,7 @@ import {
 } from '../utils/weekUtils';
 import './membersPage.css';
 import './weeklyReportsPage.css';
+import './travelClearancePage.css';
 
 function fileToBase64(file) {
   return new Promise((resolve, reject) => {
@@ -90,6 +96,7 @@ export default function WeeklyReportsPage({
   isReviewer = false,
   canSubmit = true,
   currentUser = null,
+  canReviewReports = false,
 }) {
   const [reports, setReports] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -100,6 +107,8 @@ export default function WeeklyReportsPage({
   const [editingReport, setEditingReport] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [actionReport, setActionReport] = useState(null);
+  const [returnTarget, setReturnTarget] = useState(null);
+  const [reviewing, setReviewing] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [pdfFile, setPdfFile] = useState(null);
   const [pdfDragActive, setPdfDragActive] = useState(false);
@@ -346,9 +355,46 @@ export default function WeeklyReportsPage({
   }
 
   function canMutateReport(report) {
-    if (isReviewer && (currentUser?.role === 'ADMIN' || currentUser?.role === 'OPMGR')) return true;
-    if (currentUserId == null || report.staffId == null) return false;
-    return Number(report.staffId) === Number(currentUserId);
+    return canMutateOwnReport(report, currentUserId, 'staffId');
+  }
+
+  function canShowReportActions(report) {
+    return canMutateReport(report)
+      || report.hasPdf
+      || (canReviewReports && report.submissionStatus === 'PENDING');
+  }
+
+  async function onApprove(report) {
+    setReviewing(true);
+    clearFeedback();
+    try {
+      await reviewStaffWeeklyReport(String(report.id), { approved: true });
+      setActionReport(null);
+      await fetchData();
+    } catch (e) {
+      showFeedback(normalizeError(e), 'Could not approve weekly report');
+    } finally {
+      setReviewing(false);
+    }
+  }
+
+  async function submitReturn(feedback) {
+    if (!returnTarget) return;
+    setReviewing(true);
+    clearFeedback();
+    try {
+      await reviewStaffWeeklyReport(String(returnTarget.id), {
+        approved: false,
+        rejectionReason: feedback,
+      });
+      setReturnTarget(null);
+      setActionReport(null);
+      await fetchData();
+    } catch (e) {
+      showFeedback(normalizeError(e), 'Could not return weekly report');
+    } finally {
+      setReviewing(false);
+    }
   }
 
   const exportRows = useMemo(
@@ -510,6 +556,7 @@ export default function WeeklyReportsPage({
                     <col className="weekly-reports-col-summary" />
                     <col className="weekly-reports-col-report" />
                     <col className="weekly-reports-col-updated" />
+                    <col className="weekly-reports-col-status" />
                     <col className="weekly-reports-col-actions" />
                   </colgroup>
                   <thead>
@@ -520,13 +567,14 @@ export default function WeeklyReportsPage({
                       <th scope="col">Summary</th>
                       <th scope="col">Report</th>
                       <th scope="col">Updated</th>
+                      <th scope="col">Status</th>
                       <th scope="col" className="weekly-reports-col-actions-head">Action</th>
                     </tr>
                   </thead>
                   <tbody>
                     {filteredReports.length === 0 ? (
                       <tr>
-                        <td colSpan={isReviewer ? 7 : 5} className="members-empty">
+                        <td colSpan={isReviewer ? 8 : 6} className="members-empty">
                           No weekly reports yet.
                           {!isReviewer ? ' Submit your first report using the button above.' : null}
                         </td>
@@ -583,8 +631,14 @@ export default function WeeklyReportsPage({
                               {formatSubmittedAt(r.updatedAt || r.createdAt)}
                             </time>
                           </td>
+                          <td data-label="Status">
+                            <span className={`travel-clearance-status travel-clearance-status--${String(r.submissionStatus || '').toLowerCase()}`}>
+                              <span className="travel-clearance-status-dot" aria-hidden="true" />
+                              {formatSubmissionStatusShort(r.submissionStatus)}
+                            </span>
+                          </td>
                           <td data-label="Action" className="weekly-reports-cell-actions actions-cell">
-                            {canMutateReport(r) ? (
+                            {canShowReportActions(r) ? (
                               <button
                                 type="button"
                                 className="action-icon-btn"
@@ -624,12 +678,18 @@ export default function WeeklyReportsPage({
             <div className="member-modal-header weekly-report-modal-header">
               <div className="weekly-report-modal-head">
                 <h2 id="weekly-report-modal-title">
-                  {editingReport ? 'Update weekly report' : 'Submit weekly report'}
+                  {editingReport?.submissionStatus === 'REJECTED'
+                    ? 'Revise weekly report'
+                    : editingReport
+                      ? 'Update weekly report'
+                      : 'Submit weekly report'}
                 </h2>
                 <p>
-                  {editingReport
-                    ? 'Replace the PDF or update your summary for this reporting week.'
-                    : 'Attach your weekly PDF and summarise tasks completed between Monday and Sunday.'}
+                  {editingReport?.submissionStatus === 'REJECTED'
+                    ? 'Address the reviewer feedback, update your summary or PDF, then resubmit for review.'
+                    : editingReport
+                      ? 'Replace the PDF or update your summary for this reporting week.'
+                      : 'Attach your weekly PDF and summarise tasks completed between Monday and Sunday.'}
                 </p>
               </div>
               <button
@@ -644,6 +704,13 @@ export default function WeeklyReportsPage({
             </div>
 
             <form className="member-modal-form weekly-report-form" onSubmit={onSubmit}>
+              {editingReport?.submissionStatus === 'REJECTED' ? (
+                <StaffReportRejectionNotice
+                  reviewerName={editingReport.reviewerName}
+                  rejectionReason={editingReport.rejectionReason}
+                  canRevise={canReviseOwnReport(editingReport, currentUserId, 'staffId')}
+                />
+              ) : null}
               <div className="weekly-report-week-panel">
                 <div className="weekly-report-week-panel-top">
                   <span className="weekly-report-week-panel-icon" aria-hidden="true">
@@ -768,7 +835,13 @@ export default function WeeklyReportsPage({
                   Cancel
                 </button>
                 <button type="submit" className="btn-primary" disabled={saving}>
-                  {saving ? 'Saving…' : editingReport ? 'Save changes' : 'Submit report'}
+                  {saving
+                    ? 'Saving…'
+                    : editingReport?.submissionStatus === 'REJECTED'
+                      ? 'Resubmit for review'
+                      : editingReport
+                        ? 'Save changes'
+                        : 'Submit report'}
                 </button>
               </div>
             </form>
@@ -777,7 +850,7 @@ export default function WeeklyReportsPage({
       ) : null}
 
       {actionReport ? (
-        <div className="row-action-overlay" role="presentation" onClick={() => setActionReport(null)}>
+        <div className="row-action-overlay" role="presentation" onClick={() => !reviewing && setActionReport(null)}>
           <div className="row-action-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
             <h3>Action</h3>
             <p>
@@ -787,30 +860,73 @@ export default function WeeklyReportsPage({
             {actionReport.pdfFileName ? (
               <p className="weekly-report-action-file">{actionReport.pdfFileName}</p>
             ) : null}
+            {actionReport.submissionStatus === 'REJECTED' ? (
+              <StaffReportRejectionNotice
+                reviewerName={actionReport.reviewerName}
+                rejectionReason={actionReport.rejectionReason}
+                canRevise={canReviseOwnReport(actionReport, currentUserId, 'staffId')}
+              />
+            ) : null}
             <div className="row-action-buttons">
-              <button
-                type="button"
-                className="btn-edit"
-                onClick={() => {
-                  openEditModal(actionReport);
+              {actionReport.hasPdf ? (
+                <button
+                  type="button"
+                  className="btn-view"
+                  onClick={() => {
+                    openSavedPdfViewer(actionReport);
+                    setActionReport(null);
+                  }}
+                >
+                  View report
+                </button>
+              ) : null}
+              {canMutateReport(actionReport) ? (
+                <>
+                  <button
+                    type="button"
+                    className="btn-edit"
+                    onClick={() => {
+                      openEditModal(actionReport);
+                      setActionReport(null);
+                    }}
+                  >
+                    {actionReport.submissionStatus === 'REJECTED' ? 'Revise & resubmit' : 'Edit'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-delete"
+                    onClick={() => {
+                      setDeleteTarget(actionReport);
+                      setActionReport(null);
+                    }}
+                  >
+                    Delete
+                  </button>
+                </>
+              ) : null}
+              <StaffReportReviewButtons
+                submissionStatus={actionReport.submissionStatus}
+                canReviewReports={canReviewReports}
+                reviewing={reviewing}
+                onApprove={() => onApprove(actionReport)}
+                onReturn={() => {
+                  setReturnTarget(actionReport);
                   setActionReport(null);
                 }}
-              >
-                Edit
-              </button>
-              <button
-                type="button"
-                className="btn-delete"
-                onClick={() => {
-                  setDeleteTarget(actionReport);
-                  setActionReport(null);
-                }}
-              >
-                Delete
-              </button>
+              />
             </div>
           </div>
         </div>
+      ) : null}
+
+      {returnTarget ? (
+        <StaffReportReturnModal
+          title="Return weekly report to staff"
+          reportLabel="weekly report"
+          reviewing={reviewing}
+          onClose={() => !reviewing && setReturnTarget(null)}
+          onSubmit={submitReturn}
+        />
       ) : null}
 
       {deleteTarget ? (

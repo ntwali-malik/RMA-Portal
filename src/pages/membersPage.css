@@ -321,13 +321,17 @@
 .btn-delete,
 .btn-view,
 .btn-primary,
-.btn-secondary {
+.btn-secondary,
+.btn-danger {
   border-radius: 8px;
   border: 1px solid transparent;
   padding: 8px 12px;
   font-size: 0.78rem;
   font-weight: 600;
   cursor: pointer;
+  font-family: inherit;
+  line-height: 1.2;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .btn-primary {
@@ -335,10 +339,37 @@
   color: #fff;
 }
 
+.btn-primary:hover:not(:disabled) {
+  filter: brightness(0.97);
+}
+
 .btn-secondary {
   background: #fff;
   color: var(--rma-primary);
   border-color: var(--rma-primary-border);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: var(--rma-primary-soft);
+}
+
+.btn-danger {
+  background: #fff;
+  color: #b91c1c;
+  border-color: #fecaca;
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  color: #991b1b;
+}
+
+.btn-primary:disabled,
+.btn-secondary:disabled,
+.btn-danger:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .btn-edit {

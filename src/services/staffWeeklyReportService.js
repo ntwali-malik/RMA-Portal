@@ -73,6 +73,10 @@ export function deleteStaffWeeklyReport(id) {
   return weeklyReportRequest(`/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
+export function reviewStaffWeeklyReport(id, payload) {
+  return weeklyReportRequest(`/${encodeURIComponent(id)}/review`, { method: 'POST', json: payload });
+}
+
 export async function fetchStaffWeeklyReportPdfBlob(id) {
   const url = `${getUserApiBaseUrl()}${BASE}/${encodeURIComponent(id)}/pdf`;
   const headers = {};

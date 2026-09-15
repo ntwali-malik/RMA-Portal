@@ -72,3 +72,7 @@ export function updateMiningIncident(id, payload) {
 export function deleteMiningIncident(id) {
   return incidentRequest(`/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
+
+export function reviewMiningIncident(id, payload) {
+  return incidentRequest(`/${encodeURIComponent(id)}/review`, { method: 'POST', json: payload });
+}

@@ -8,16 +8,22 @@ import {
   fetchFieldVisitPdfBlob,
   listFieldVisitMemberOptions,
   listFieldVisits,
+  reviewFieldVisit,
   updateFieldVisit,
 } from '../services/fieldVisitService';
 import PdfViewerModal from '../components/PdfViewerModal';
 import FeedbackModal from '../components/FeedbackModal';
+import StaffReportReturnModal from '../components/StaffReportReturnModal';
+import StaffReportRejectionNotice from '../components/StaffReportRejectionNotice';
+import StaffReportReviewButtons from '../components/StaffReportReviewButtons';
+import { canMutateOwnReport, canReviseOwnReport, formatSubmissionStatusShort } from '../utils/staffReportStatus';
 import { useFeedbackModal, VALIDATION_FEEDBACK_TITLE } from '../hooks/useFeedbackModal';
 import { captureDeviceGps, formatGps } from '../utils/deviceGps';
 import { extractCoordinatesFromPdf } from '../utils/pdfCoordinates';
 import { exportReportToExcel, exportReportToPdf } from '../utils/reportExport';
 import './membersPage.css';
 import './fieldVisitsPage.css';
+import './travelClearancePage.css';
 
 function todayIso() {
   return new Date().toISOString().slice(0, 10);
@@ -58,11 +64,168 @@ function normalizeError(error) {
   return 'Unexpected error. Please try again.';
 }
 
+function DetailRow({ label, children }) {
+  return (
+    <div className="tc-detail-row">
+      <dt className="tc-detail-label">{label}</dt>
+      <dd className="tc-detail-value">{children}</dd>
+    </div>
+  );
+}
+
+function FieldVisitViewModal({
+  visit,
+  siteName,
+  reviewing = false,
+  canMutate = false,
+  canRevise = false,
+  canReviewReports = false,
+  onClose,
+  onEdit,
+  onDelete,
+  onApprove,
+  onReturn,
+  onViewPdf,
+  onDownloadPdf,
+}) {
+  if (!visit) return null;
+
+  const gps = formatGps(visit.gpsLat, visit.gpsLng);
+
+  return (
+    <div className="member-modal-overlay" role="presentation" onClick={() => !reviewing && onClose()}>
+      <div
+        className="member-modal travel-clearance-view-modal field-visit-view-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="fv-view-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <header className="tc-view-hero">
+          <div className="tc-view-hero-top">
+            <div className="tc-view-hero-text">
+              <p className="tc-view-eyebrow">Field visit · {visit.visitDate || '—'}</p>
+              <h2 id="fv-view-title">{siteName}</h2>
+              {visit.geologistName ? (
+                <p className="tc-view-subtitle">Recorded by {visit.geologistName}</p>
+              ) : null}
+            </div>
+            <button type="button" className="tc-view-close" aria-label="Close" onClick={() => !reviewing && onClose()} disabled={reviewing}>
+              ×
+            </button>
+          </div>
+          <div className="tc-view-hero-badges">
+            <span className={`travel-clearance-status travel-clearance-status--${String(visit.submissionStatus || '').toLowerCase()}`}>
+              <span className="travel-clearance-status-dot" aria-hidden="true" />
+              {formatSubmissionStatusShort(visit.submissionStatus)}
+            </span>
+            {visit.hasPdf ? <span className="tc-view-chip">PDF attached</span> : null}
+            {gps !== '—' ? <span className="tc-view-chip fv-view-gps-chip">{gps}</span> : null}
+          </div>
+        </header>
+
+        <div className="tc-view-scroll">
+          {visit.submissionStatus === 'REJECTED' ? (
+            <div className="tc-detail-section">
+              <StaffReportRejectionNotice
+                reviewerName={visit.reviewerName}
+                rejectionReason={visit.rejectionReason}
+                canRevise={canRevise}
+              />
+            </div>
+          ) : null}
+
+          <section className="tc-detail-section">
+            <h3 className="tc-detail-section-title">Visit summary</h3>
+            <dl className="tc-detail-list">
+              <DetailRow label="Visit date">{visit.visitDate || '—'}</DetailRow>
+              <DetailRow label="Mining site">{siteName}</DetailRow>
+              {visit.geologistName ? <DetailRow label="Geologist">{visit.geologistName}</DetailRow> : null}
+              <DetailRow label="Coordinates">
+                <span className="fv-view-gps">{gps}</span>
+              </DetailRow>
+              <DetailRow label="Status">
+                <span className={`travel-clearance-status travel-clearance-status--${String(visit.submissionStatus || '').toLowerCase()}`}>
+                  <span className="travel-clearance-status-dot" aria-hidden="true" />
+                  {formatSubmissionStatusShort(visit.submissionStatus)}
+                </span>
+              </DetailRow>
+              {visit.reviewerName ? <DetailRow label="Reviewed by">{visit.reviewerName}</DetailRow> : null}
+            </dl>
+          </section>
+
+          <section className="tc-detail-section">
+            <h3 className="tc-detail-section-title">Notes</h3>
+            <p className={`fv-view-notes${visit.notes?.trim() ? '' : ' fv-view-notes--empty'}`}>
+              {visit.notes?.trim() || 'No notes recorded.'}
+            </p>
+          </section>
+
+          <section className="tc-detail-section tc-detail-section--document">
+            <h3 className="tc-detail-section-title">Geology report</h3>
+            {visit.hasPdf ? (
+              <div className="tc-view-pdf-card">
+                <div className="tc-view-pdf-icon" aria-hidden="true">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                    <polyline points="14 2 14 8 20 8" />
+                  </svg>
+                </div>
+                <div className="tc-view-pdf-copy">
+                  <strong>{visit.pdfFileName || 'geology-report.pdf'}</strong>
+                  <span>Attached geology report PDF</span>
+                </div>
+                <button type="button" className="btn-primary tc-view-pdf-open" onClick={onViewPdf} disabled={reviewing}>
+                  Open PDF
+                </button>
+              </div>
+            ) : (
+              <p className="tc-view-pdf-empty">No PDF attached.</p>
+            )}
+          </section>
+        </div>
+
+        <footer className="tc-view-toolbar">
+          <button type="button" className="btn-secondary tc-view-toolbar-close" onClick={() => !reviewing && onClose()} disabled={reviewing}>
+            Close
+          </button>
+          <div className="tc-view-toolbar-actions">
+            {visit.hasPdf ? (
+              <button type="button" className="btn-secondary" onClick={onDownloadPdf} disabled={reviewing}>
+                Download PDF
+              </button>
+            ) : null}
+            {canMutate ? (
+              <>
+                <button type="button" className="btn-secondary tc-view-btn-danger-text" onClick={onDelete} disabled={reviewing}>
+                  Delete
+                </button>
+                <button type="button" className="btn-secondary" onClick={onEdit} disabled={reviewing}>
+                  {visit.submissionStatus === 'REJECTED' ? 'Revise & resubmit' : 'Edit visit'}
+                </button>
+              </>
+            ) : null}
+            <StaffReportReviewButtons
+              submissionStatus={visit.submissionStatus}
+              canReviewReports={canReviewReports}
+              reviewing={reviewing}
+              onApprove={onApprove}
+              onReturn={onReturn}
+            />
+          </div>
+        </footer>
+      </div>
+    </div>
+  );
+}
+
 export default function FieldVisitsPage({
   embedded = false,
   currentUserId = null,
   isReviewer = false,
   currentUser = null,
+  canRecord = true,
+  canReviewReports = false,
 }) {
   const [visits, setVisits] = useState([]);
   const [members, setMembers] = useState([]);
@@ -73,7 +236,9 @@ export default function FieldVisitsPage({
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingVisit, setEditingVisit] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
-  const [actionVisit, setActionVisit] = useState(null);
+  const [viewVisit, setViewVisit] = useState(null);
+  const [returnTarget, setReturnTarget] = useState(null);
+  const [reviewing, setReviewing] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [pdfFile, setPdfFile] = useState(null);
   const [gpsMessage, setGpsMessage] = useState('');
@@ -130,12 +295,14 @@ export default function FieldVisitsPage({
     setLoading(true);
     clearFeedback();
     try {
-      const [visitData, memberData] = await Promise.all([
-        listFieldVisits(),
-        listFieldVisitMemberOptions(),
-      ]);
+      const visitData = await listFieldVisits();
       setVisits(Array.isArray(visitData) ? visitData : []);
-      setMembers(Array.isArray(memberData) ? memberData : []);
+      try {
+        const memberData = await listFieldVisitMemberOptions();
+        setMembers(Array.isArray(memberData) ? memberData : []);
+      } catch {
+        setMembers([]);
+      }
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
         clearStoredToken();
@@ -329,9 +496,40 @@ export default function FieldVisitsPage({
   }
 
   function canMutateVisit(visit) {
-    if (isReviewer) return true;
-    if (currentUserId == null || visit.geologistId == null) return false;
-    return Number(visit.geologistId) === Number(currentUserId);
+    return canMutateOwnReport(visit, currentUserId, 'geologistId');
+  }
+
+  async function onApprove(visit) {
+    setReviewing(true);
+    clearFeedback();
+    try {
+      await reviewFieldVisit(String(visit.id), { approved: true });
+      setViewVisit(null);
+      await fetchData();
+    } catch (e) {
+      showFeedback(normalizeError(e), 'Could not approve field visit');
+    } finally {
+      setReviewing(false);
+    }
+  }
+
+  async function submitReturn(feedback) {
+    if (!returnTarget) return;
+    setReviewing(true);
+    clearFeedback();
+    try {
+      await reviewFieldVisit(String(returnTarget.id), {
+        approved: false,
+        rejectionReason: feedback,
+      });
+      setReturnTarget(null);
+      setViewVisit(null);
+      await fetchData();
+    } catch (e) {
+      showFeedback(normalizeError(e), 'Could not return field visit');
+    } finally {
+      setReviewing(false);
+    }
   }
 
   const exportRows = useMemo(
@@ -410,9 +608,11 @@ export default function FieldVisitsPage({
               <button type="button" className="btn-secondary" onClick={onExportPdf} disabled={loading || exportRows.length === 0}>
                 Export PDF
               </button>
-              <button type="button" className="btn-primary" onClick={openCreateModal}>
-                Record visit
-              </button>
+              {canRecord ? (
+                <button type="button" className="btn-primary" onClick={openCreateModal}>
+                  Record visit
+                </button>
+              ) : null}
             </div>
           </header>
 
@@ -430,64 +630,82 @@ export default function FieldVisitsPage({
               <p className="members-loading">Loading field visits…</p>
             ) : (
               <div className="members-table-wrap">
-                <table>
+                <table className="field-visits-table">
                   <thead>
                     <tr>
-                      <th>Date</th>
-                      {isReviewer ? <th>Geologist</th> : null}
-                      <th>Mining site</th>
-                      <th>Coordinates</th>
-                      <th>Notes</th>
-                      <th aria-label="Actions" />
+                      <th className="fv-col-date">Date</th>
+                      {isReviewer ? <th className="fv-col-geologist">Geologist</th> : null}
+                      <th className="fv-col-site">Mining site</th>
+                      <th className="fv-col-gps">Coordinates</th>
+                      <th className="fv-col-notes">Notes</th>
+                      <th className="fv-col-status">Status</th>
+                      <th className="fv-col-actions">Actions</th>
                     </tr>
                   </thead>
                   <tbody>
                     {filteredVisits.length === 0 ? (
                       <tr>
-                        <td colSpan={isReviewer ? 6 : 5} className="members-empty">
+                        <td colSpan={isReviewer ? 7 : 6} className="members-empty">
                           No field visits recorded yet.
                         </td>
                       </tr>
                     ) : (
-                      filteredVisits.map((v) => (
-                        <tr key={v.id}>
-                          <td data-label="Date">{v.visitDate || '—'}</td>
-                          {isReviewer ? <td data-label="Geologist">{v.geologistName || '—'}</td> : null}
-                          <td data-label="Mining site">{v.memberName || memberMap.get(String(v.memberId)) || '—'}</td>
-                          <td data-label="Coordinates" className="field-visits-gps">
-                            {formatGps(v.gpsLat, v.gpsLng)}
-                          </td>
-                          <td data-label="Notes">
-                            <div className="field-visits-notes-cell">
-                              {v.notes ? <span>{v.notes}</span> : null}
-                              {v.hasPdf ? (
-                                <span className="field-visits-pdf-tag" title={v.pdfFileName || 'PDF attached'}>
-                                  PDF
+                      filteredVisits.map((v) => {
+                        const siteName = v.memberName || memberMap.get(String(v.memberId)) || '—';
+                        const notesPreview = v.notes?.trim() || '';
+                        return (
+                          <tr key={v.id}>
+                            <td data-label="Date" className="fv-col-date">
+                              <span className="fv-date">{v.visitDate || '—'}</span>
+                            </td>
+                            {isReviewer ? (
+                              <td data-label="Geologist" className="fv-col-geologist">
+                                <span className="fv-truncate" title={v.geologistName || undefined}>
+                                  {v.geologistName || '—'}
                                 </span>
-                              ) : null}
-                              {!v.notes && !v.hasPdf ? '—' : null}
-                            </div>
-                          </td>
-                          <td data-label="Actions" className="actions-cell">
-                            {v.hasPdf || canMutateVisit(v) ? (
+                              </td>
+                            ) : null}
+                            <td data-label="Mining site" className="fv-col-site">
+                              <span className="fv-truncate" title={siteName !== '—' ? siteName : undefined}>
+                                {siteName}
+                              </span>
+                            </td>
+                            <td data-label="Coordinates" className="fv-col-gps field-visits-gps">
+                              {formatGps(v.gpsLat, v.gpsLng)}
+                            </td>
+                            <td data-label="Notes" className="fv-col-notes">
+                              <div className="field-visits-notes-cell">
+                                <span
+                                  className={`fv-truncate${notesPreview ? '' : ' fv-notes-empty'}`}
+                                  title={notesPreview || undefined}
+                                >
+                                  {notesPreview || '—'}
+                                </span>
+                                {v.hasPdf ? (
+                                  <span className="field-visits-pdf-tag" title={v.pdfFileName || 'PDF attached'}>
+                                    PDF
+                                  </span>
+                                ) : null}
+                              </div>
+                            </td>
+                            <td data-label="Status" className="fv-col-status">
+                              <span className={`travel-clearance-status travel-clearance-status--${String(v.submissionStatus || '').toLowerCase()}`}>
+                                <span className="travel-clearance-status-dot" aria-hidden="true" />
+                                {formatSubmissionStatusShort(v.submissionStatus)}
+                              </span>
+                            </td>
+                            <td data-label="Actions" className="actions-cell fv-col-actions">
                               <button
                                 type="button"
-                                className="action-icon-btn"
-                                aria-label={`Open actions for visit to ${v.memberName || 'site'}`}
-                                onClick={() => setActionVisit(v)}
+                                className="fv-view-btn"
+                                onClick={() => setViewVisit(v)}
                               >
-                                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" aria-hidden="true">
-                                  <circle cx="12" cy="5" r="1.8" fill="currentColor" />
-                                  <circle cx="12" cy="12" r="1.8" fill="currentColor" />
-                                  <circle cx="12" cy="19" r="1.8" fill="currentColor" />
-                                </svg>
+                                View
                               </button>
-                            ) : (
-                              '—'
-                            )}
-                          </td>
-                        </tr>
-                      ))
+                            </td>
+                          </tr>
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
@@ -501,13 +719,26 @@ export default function FieldVisitsPage({
         <div className="member-modal-overlay" role="presentation" onClick={closeModal}>
           <div className="member-modal field-visit-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
             <div className="member-modal-header">
-              <h2>{editingVisit ? 'Update field visit' : 'Record field visit'}</h2>
+              <h2>
+                {editingVisit?.submissionStatus === 'REJECTED'
+                  ? 'Revise field visit'
+                  : editingVisit
+                    ? 'Update field visit'
+                    : 'Record field visit'}
+              </h2>
               <button type="button" className="member-modal-close" onClick={closeModal} disabled={saving} aria-label="Close">
                 ×
               </button>
             </div>
 
             <form onSubmit={onSubmit} className="member-modal-form field-visit-form">
+              {editingVisit?.submissionStatus === 'REJECTED' ? (
+                <StaffReportRejectionNotice
+                  reviewerName={editingVisit.reviewerName}
+                  rejectionReason={editingVisit.rejectionReason}
+                  canRevise={canReviseOwnReport(editingVisit, currentUserId, 'geologistId')}
+                />
+              ) : null}
 
               <label className="member-form-field">
                 <span className="member-form-label">Mining site <span className="required">*</span></span>
@@ -571,7 +802,13 @@ export default function FieldVisitsPage({
               <div className="member-modal-actions">
                 <button type="button" className="btn-secondary" onClick={closeModal} disabled={saving}>Cancel</button>
                 <button type="submit" className="btn-primary" disabled={saving}>
-                  {saving ? 'Saving…' : editingVisit ? 'Save changes' : 'Save visit'}
+                  {saving
+                    ? 'Saving…'
+                    : editingVisit?.submissionStatus === 'REJECTED'
+                      ? 'Resubmit for review'
+                      : editingVisit
+                        ? 'Save changes'
+                        : 'Save visit'}
                 </button>
               </div>
             </form>
@@ -594,67 +831,47 @@ export default function FieldVisitsPage({
         </div>
       )}
 
-      {actionVisit && (
-        <div className="row-action-overlay" role="presentation" onClick={() => setActionVisit(null)}>
-          <div className="row-action-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
-            <h3>Visit actions</h3>
-            <p>{actionVisit.memberName || 'Mining site'} · {actionVisit.visitDate || '—'}</p>
-            {actionVisit.hasPdf ? (
-              <p className="field-visit-action-file">{actionVisit.pdfFileName || 'geology-report.pdf'}</p>
-            ) : null}
-            <div className="row-action-buttons">
-              {actionVisit.hasPdf ? (
-                <>
-                  <button
-                    type="button"
-                    className="btn-view"
-                    onClick={() => {
-                      openSavedPdfViewer(actionVisit);
-                      setActionVisit(null);
-                    }}
-                  >
-                    View report
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    onClick={() => {
-                      downloadFieldVisitPdf(actionVisit.id, actionVisit.pdfFileName || 'geology-report.pdf');
-                      setActionVisit(null);
-                    }}
-                  >
-                    Download report
-                  </button>
-                </>
-              ) : null}
-              {canMutateVisit(actionVisit) ? (
-                <>
-                  <button
-                    type="button"
-                    className="btn-edit"
-                    onClick={() => {
-                      openEditModal(actionVisit);
-                      setActionVisit(null);
-                    }}
-                  >
-                    Edit visit
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-delete"
-                    onClick={() => {
-                      setDeleteTarget(actionVisit);
-                      setActionVisit(null);
-                    }}
-                  >
-                    Delete
-                  </button>
-                </>
-              ) : null}
-            </div>
-          </div>
-        </div>
-      )}
+      {viewVisit ? (
+        <FieldVisitViewModal
+          visit={viewVisit}
+          siteName={viewVisit.memberName || memberMap.get(String(viewVisit.memberId)) || 'Mining site'}
+          reviewing={reviewing}
+          canMutate={canMutateVisit(viewVisit)}
+          canRevise={canReviseOwnReport(viewVisit, currentUserId, 'geologistId')}
+          canReviewReports={canReviewReports}
+          onClose={() => !reviewing && setViewVisit(null)}
+          onEdit={() => {
+            openEditModal(viewVisit);
+            setViewVisit(null);
+          }}
+          onDelete={() => {
+            setDeleteTarget(viewVisit);
+            setViewVisit(null);
+          }}
+          onApprove={() => onApprove(viewVisit)}
+          onReturn={() => {
+            setReturnTarget(viewVisit);
+            setViewVisit(null);
+          }}
+          onViewPdf={() => {
+            openSavedPdfViewer(viewVisit);
+            setViewVisit(null);
+          }}
+          onDownloadPdf={() => {
+            downloadFieldVisitPdf(viewVisit.id, viewVisit.pdfFileName || 'geology-report.pdf');
+          }}
+        />
+      ) : null}
+
+      {returnTarget ? (
+        <StaffReportReturnModal
+          title="Return field visit to staff"
+          reportLabel="field visit"
+          reviewing={reviewing}
+          onClose={() => !reviewing && setReturnTarget(null)}
+          onSubmit={submitReturn}
+        />
+      ) : null}
 
       {pdfViewer ? (
         <PdfViewerModal

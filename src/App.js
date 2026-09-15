@@ -235,6 +235,22 @@ function App() {
           }
         />
         <Route
+          path="/travel-clearance"
+          element={
+            <ProtectedRoute>
+              <RmaDashboard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/leave-clearance"
+          element={
+            <ProtectedRoute>
+              <RmaDashboard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
           path="/transaction-batches"
           element={
             <ProtectedRoute>

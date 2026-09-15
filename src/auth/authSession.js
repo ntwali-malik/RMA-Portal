@@ -98,6 +98,23 @@ export function isAdminRole(role) {
   return normalizeRole(role) === 'ADMIN';
 }
 
+/** Report register tabs on the Reports page (field work + finance). */
+export const FULL_REPORT_TABS = [
+  'supply',
+  'members',
+  'expenses',
+  'invoices',
+  'field-visits',
+  'environmental-inspections',
+  'mining-incidents',
+  'recovery-cases',
+];
+
+/** Admin can open every portal page, including staff field-work and reporting registers. */
+export function hasFullPortalAccessFor(role) {
+  return isAdminRole(role);
+}
+
 export function hasRole(...roles) {
   return hasRoleFor(getCurrentRole(), ...roles);
 }
@@ -303,27 +320,58 @@ export function isRecoveryOfficerStaffUser(user, roleHint) {
   return staffFunctionFromApi(fn) === 'RECOVERY_OFFICER';
 }
 
-/** Record and review geology field visits. */
+/**
+ * Open the field-visits page / API (includes report viewers who only need the register).
+ * Submit rights are separate — see {@link canRecordFieldVisitsFor}.
+ */
 export function canAccessFieldVisitsFor(role, user) {
-  if (isAdminRole(role) || role === 'OPMGR') return true;
+  if (canViewFieldVisitReportsFor(role)) return true;
   return isGeologistStaffUser(user);
 }
 
-/** Record and review environmental inspections. */
-export function canAccessEnvironmentalInspectionsFor(role, user) {
-  if (isAdminRole(role) || role === 'OPMGR') return true;
-  return isEnvironmentalistStaffUser(user) || isEnvironmentalCoordinatorStaffUser(user);
+/** Submit / revise geology field visits (not executive read-only roles). */
+export function canRecordFieldVisitsFor(role, user) {
+  if (hasFullPortalAccessFor(role) || normalizeRole(role) === 'OPMGR') return true;
+  return isGeologistStaffUser(user);
 }
 
-/** Record and review mining operational incidents. */
+/**
+ * Open environmental inspections (includes report viewers).
+ * Submit rights are separate — see {@link canRecordEnvironmentalInspectionsFor}.
+ */
+export function canAccessEnvironmentalInspectionsFor(role, user) {
+  if (canViewEnvironmentalInspectionReportsFor(role, user)) return true;
+  return isEnvironmentalistStaffUser(user);
+}
+
+/** Submit / revise environmental inspections. */
+export function canRecordEnvironmentalInspectionsFor(role, user) {
+  if (hasFullPortalAccessFor(role) || normalizeRole(role) === 'OPMGR') return true;
+  return isEnvironmentalistStaffUser(user);
+}
+
+/**
+ * Open mining incidents (includes report viewers).
+ * Submit rights are separate — see {@link canRecordMiningIncidentsFor}.
+ * Geologists use Reports → Area mining incidents for area-scoped read access.
+ */
 export function canAccessMiningIncidentsFor(role, user) {
-  if (isAdminRole(role) || role === 'OPMGR') return true;
+  if (canViewMiningIncidentReportsFor(role)) return true;
+  return isMineEngineerStaffUser(user);
+}
+
+/** Submit / revise mining incidents. */
+export function canRecordMiningIncidentsFor(role, user) {
+  if (hasFullPortalAccessFor(role) || normalizeRole(role) === 'OPMGR') return true;
   return isMineEngineerStaffUser(user);
 }
 
 /** Read mining incidents in the staff member's assigned province and district (geologists — view only). */
 export function canViewAreaMiningIncidentsFor(role, user) {
-  if (isAdminRole(role) || role === 'OPMGR' || role === 'EXSEC' || role === 'CHAIRMAN') return true;
+  const normalizedRole = normalizeRole(role);
+  if (hasFullPortalAccessFor(normalizedRole) || normalizedRole === 'OPMGR' || normalizedRole === 'EXSEC' || normalizedRole === 'CHAIRMAN') {
+    return true;
+  }
   return isGeologistStaffUser(user);
 }
 
@@ -343,9 +391,18 @@ export function canViewMiningIncidentReportsFor(role) {
   return hasRoleFor(role, 'ADMIN', 'OPMGR', 'EXSEC', 'CHAIRMAN');
 }
 
-/** Record and review contribution recovery cases. */
+/**
+ * Open recovery cases (includes finance / executive report viewers).
+ * Submit rights are separate — see {@link canRecordRecoveryCasesFor}.
+ */
 export function canAccessRecoveryCasesFor(role, user) {
-  if (isAdminRole(role) || role === 'OPMGR' || role === 'FINANCE') return true;
+  if (canViewRecoveryCaseReportsFor(role)) return true;
+  return isRecoveryOfficerStaffUser(user);
+}
+
+/** Submit / revise recovery cases. */
+export function canRecordRecoveryCasesFor(role, user) {
+  if (hasFullPortalAccessFor(role) || normalizeRole(role) === 'OPMGR') return true;
   return isRecoveryOfficerStaffUser(user);
 }
 
@@ -362,4 +419,29 @@ export function canAccessWeeklyReportsFor(role) {
 /** Review all staff weekly reports (executive / operations oversight). */
 export function canViewAllWeeklyReportsFor(role) {
   return hasRoleFor(role, 'ADMIN', 'OPMGR', 'EXSEC', 'CHAIRMAN');
+}
+
+/** Submit and manage own travel clearance requests (all staff). */
+export function canAccessTravelClearanceFor(role) {
+  return hasRoleFor(role, 'ADMIN', 'OPMGR', 'STAFF');
+}
+
+/** Review all travel clearance requests (executive / operations oversight). */
+export function canReviewTravelClearancesFor(role) {
+  return hasRoleFor(role, 'ADMIN', 'OPMGR', 'EXSEC', 'CHAIRMAN');
+}
+
+/** Submit and manage own leave clearance requests (all staff). */
+export function canAccessLeaveClearanceFor(role) {
+  return hasRoleFor(role, 'ADMIN', 'OPMGR', 'STAFF');
+}
+
+/** Review all leave clearance requests (executive / operations oversight). */
+export function canReviewLeaveClearancesFor(role) {
+  return hasRoleFor(role, 'ADMIN', 'OPMGR', 'EXSEC', 'CHAIRMAN');
+}
+
+/** Approve or return staff-submitted field reports (operations oversight). */
+export function canReviewStaffReportsFor(role) {
+  return hasRoleFor(role, 'ADMIN', 'OPMGR');
 }

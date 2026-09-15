@@ -72,3 +72,7 @@ export function updateEnvironmentalInspection(id, payload) {
 export function deleteEnvironmentalInspection(id) {
   return inspectionRequest(`/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
+
+export function reviewEnvironmentalInspection(id, payload) {
+  return inspectionRequest(`/${encodeURIComponent(id)}/review`, { method: 'POST', json: payload });
+}

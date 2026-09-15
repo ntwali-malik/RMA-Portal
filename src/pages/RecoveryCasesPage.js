@@ -10,8 +10,13 @@ import {
   deleteRecoveryCase,
   listRecoveryCaseMemberOptions,
   listRecoveryCases,
+  reviewRecoveryCase,
   updateRecoveryCase,
 } from '../services/recoveryCaseService';
+import StaffReportReturnModal from '../components/StaffReportReturnModal';
+import StaffReportRejectionNotice from '../components/StaffReportRejectionNotice';
+import StaffReportReviewButtons from '../components/StaffReportReviewButtons';
+import { canMutateOwnReport, canReviseOwnReport, formatSubmissionStatusShort } from '../utils/staffReportStatus';
 import { listMineralTransactions } from '../services/mineralTransactionService';
 import { ApiError } from '../services/userService';
 import { formatRwf } from '../utils/currencyFormat';
@@ -22,6 +27,7 @@ import {
   RECOVERY_STATUS,
   RECOVERY_TYPES,
   paymentMethodLabel,
+  recoveryPriorityClass,
   recoveryPriorityLabel,
   recoveryStatusClass,
   recoveryStatusLabel,
@@ -30,6 +36,7 @@ import {
 import { exportReportToExcel, exportReportToPdf } from '../utils/reportExport';
 import './membersPage.css';
 import './recoveryCasesPage.css';
+import './travelClearancePage.css';
 
 function todayIso() {
   return new Date().toISOString().slice(0, 10);
@@ -86,6 +93,187 @@ function caseLocationLabel(row) {
   return formatLocationPath([row?.sector, row?.cell, row?.village]) || '—';
 }
 
+function caseFullLocationLabel(row) {
+  return formatLocationPath([
+    row?.province,
+    row?.district,
+    row?.sector,
+    row?.cell,
+    row?.village,
+  ]) || '—';
+}
+
+function DetailRow({ label, children }) {
+  return (
+    <div className="tc-detail-row">
+      <dt className="tc-detail-label">{label}</dt>
+      <dd className="tc-detail-value">{children}</dd>
+    </div>
+  );
+}
+
+function RecoveryCaseViewModal({
+  row,
+  traderName,
+  reviewing = false,
+  canMutate = false,
+  canRevise = false,
+  canReviewReports = false,
+  onClose,
+  onEdit,
+  onDelete,
+  onApprove,
+  onReturn,
+}) {
+  if (!row) return null;
+
+  const typeLabel = recoveryTypeLabel(row.recoveryType);
+
+  return (
+    <div className="member-modal-overlay" role="presentation" onClick={() => !reviewing && onClose()}>
+      <div
+        className="member-modal travel-clearance-view-modal recovery-case-view-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="rc-view-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <header className="tc-view-hero">
+          <div className="tc-view-hero-top">
+            <div className="tc-view-hero-text">
+              <p className="tc-view-eyebrow">Recovery case · {row.recoveryDate || '—'}</p>
+              <h2 id="rc-view-title">{row.referenceNumber || 'Recovery case'}</h2>
+              <p className="tc-view-subtitle">{traderName}</p>
+            </div>
+            <button type="button" className="tc-view-close" aria-label="Close" onClick={() => !reviewing && onClose()} disabled={reviewing}>
+              ×
+            </button>
+          </div>
+          <div className="tc-view-hero-badges">
+            <span className={recoveryStatusClass(row.status)}>{recoveryStatusLabel(row.status)}</span>
+            <span className={recoveryPriorityClass(row.priority)}>{recoveryPriorityLabel(row.priority)}</span>
+            <span className={`travel-clearance-status travel-clearance-status--${String(row.submissionStatus || '').toLowerCase()}`}>
+              <span className="travel-clearance-status-dot" aria-hidden="true" />
+              {formatSubmissionStatusShort(row.submissionStatus)}
+            </span>
+          </div>
+        </header>
+
+        <div className="tc-view-scroll">
+          {row.submissionStatus === 'REJECTED' ? (
+            <div className="tc-detail-section">
+              <StaffReportRejectionNotice
+                reviewerName={row.reviewerName}
+                rejectionReason={row.rejectionReason}
+                canRevise={canRevise}
+              />
+            </div>
+          ) : null}
+
+          <section className="tc-detail-section">
+            <h3 className="tc-detail-section-title">Case summary</h3>
+            <dl className="tc-detail-list">
+              <DetailRow label="Reference">{row.referenceNumber || '—'}</DetailRow>
+              <DetailRow label="Date">{row.recoveryDate || '—'}</DetailRow>
+              <DetailRow label="Mineral trader">{traderName}</DetailRow>
+              {row.staffName ? <DetailRow label="Recovery officer">{row.staffName}</DetailRow> : null}
+              <DetailRow label="Type">{typeLabel}</DetailRow>
+              <DetailRow label="Period under review">{row.periodUnderReview || '—'}</DetailRow>
+              <DetailRow label="Priority">
+                <span className={recoveryPriorityClass(row.priority)}>{recoveryPriorityLabel(row.priority)}</span>
+              </DetailRow>
+              <DetailRow label="Case status">
+                <span className={recoveryStatusClass(row.status)}>{recoveryStatusLabel(row.status)}</span>
+              </DetailRow>
+              <DetailRow label="Review">
+                <span className={`travel-clearance-status travel-clearance-status--${String(row.submissionStatus || '').toLowerCase()}`}>
+                  <span className="travel-clearance-status-dot" aria-hidden="true" />
+                  {formatSubmissionStatusShort(row.submissionStatus)}
+                </span>
+              </DetailRow>
+              {row.reviewerName ? <DetailRow label="Reviewed by">{row.reviewerName}</DetailRow> : null}
+            </dl>
+          </section>
+
+          <section className="tc-detail-section">
+            <h3 className="tc-detail-section-title">Amounts</h3>
+            <dl className="tc-detail-list">
+              <DetailRow label="Expected">{formatRwf(row.expectedAmount ?? 0)}</DetailRow>
+              <DetailRow label="Recovered">{formatRwf(row.amountRecovered ?? 0)}</DetailRow>
+              <DetailRow label="Outstanding">
+                <strong className="rc-view-outstanding">{formatRwf(row.outstandingBalance ?? 0)}</strong>
+              </DetailRow>
+              <DetailRow label="Payment method">{paymentMethodLabel(row.paymentMethod)}</DetailRow>
+              <DetailRow label="Payment reference">{row.paymentReference || '—'}</DetailRow>
+            </dl>
+          </section>
+
+          <section className="tc-detail-section">
+            <h3 className="tc-detail-section-title">Location & follow-up</h3>
+            <dl className="tc-detail-list">
+              <DetailRow label="Province">{row.province || '—'}</DetailRow>
+              <DetailRow label="District">{row.district || '—'}</DetailRow>
+              <DetailRow label="Sector / Cell / Village">{caseLocationLabel(row)}</DetailRow>
+              <DetailRow label="Full path">{caseFullLocationLabel(row)}</DetailRow>
+              <DetailRow label="Work area">{row.workArea || '—'}</DetailRow>
+              <DetailRow label="Follow-up">
+                {row.followUpRequired ? (row.nextFollowUpDate || 'Required') : 'Not required'}
+              </DetailRow>
+              <DetailRow label="Commitment date">{row.commitmentDate || '—'}</DetailRow>
+              <DetailRow label="Company representative">{row.companyRepresentative || '—'}</DetailRow>
+              <DetailRow label="Representative contact">{row.representativeContact || '—'}</DetailRow>
+            </dl>
+          </section>
+
+          <section className="tc-detail-section">
+            <h3 className="tc-detail-section-title">Action summary</h3>
+            <p className={`rc-view-notes${row.summary?.trim() ? '' : ' rc-view-notes--empty'}`}>
+              {row.summary?.trim() || 'No summary recorded.'}
+            </p>
+            {row.companyResponse?.trim() ? (
+              <>
+                <h3 className="tc-detail-section-title rc-view-subheading">Company response</h3>
+                <p className="rc-view-notes">{row.companyResponse}</p>
+              </>
+            ) : null}
+            {row.notes?.trim() ? (
+              <>
+                <h3 className="tc-detail-section-title rc-view-subheading">Notes</h3>
+                <p className="rc-view-notes">{row.notes}</p>
+              </>
+            ) : null}
+          </section>
+        </div>
+
+        <footer className="tc-view-toolbar">
+          <button type="button" className="btn-secondary tc-view-toolbar-close" onClick={() => !reviewing && onClose()} disabled={reviewing}>
+            Close
+          </button>
+          <div className="tc-view-toolbar-actions">
+            {canMutate ? (
+              <>
+                <button type="button" className="btn-secondary tc-view-btn-danger-text" onClick={onDelete} disabled={reviewing}>
+                  Delete
+                </button>
+                <button type="button" className="btn-secondary" onClick={onEdit} disabled={reviewing}>
+                  {row.submissionStatus === 'REJECTED' ? 'Revise & resubmit' : 'Edit'}
+                </button>
+              </>
+            ) : null}
+            <StaffReportReviewButtons
+              submissionStatus={row.submissionStatus}
+              canReviewReports={canReviewReports}
+              reviewing={reviewing}
+              onApprove={onApprove}
+              onReturn={onReturn}
+            />
+          </div>
+        </footer>
+      </div>
+    </div>
+  );
+}
+
 function parseMoney(value) {
   const n = Number(String(value).replace(/,/g, '').trim());
   return Number.isFinite(n) && n >= 0 ? n : 0;
@@ -110,6 +298,8 @@ export default function RecoveryCasesPage({
   currentUserId = null,
   isReviewer = false,
   currentUser = null,
+  canRecord: canRecordProp = null,
+  canReviewReports = false,
 }) {
   const lockStaffLocation = isRecoveryOfficerStaffUser(currentUser) && !isReviewer;
   const showOfficerColumn = isReviewer || lockStaffLocation;
@@ -123,19 +313,21 @@ export default function RecoveryCasesPage({
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingCase, setEditingCase] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
-  const [actionCase, setActionCase] = useState(null);
+  const [viewCase, setViewCase] = useState(null);
+  const [returnTarget, setReturnTarget] = useState(null);
+  const [reviewing, setReviewing] = useState(false);
   const [form, setForm] = useState(() => emptyForm(currentUser));
 
   const fetchData = useCallback(async () => {
     setLoading(true);
     clearFeedback();
     try {
-      const [caseData, memberData, txData] = await Promise.all([
-        listRecoveryCases(),
-        listRecoveryCaseMemberOptions(),
+      const caseData = await listRecoveryCases();
+      setCases(Array.isArray(caseData) ? caseData : []);
+      const [memberData, txData] = await Promise.all([
+        listRecoveryCaseMemberOptions().catch(() => []),
         listMineralTransactions().catch(() => []),
       ]);
-      setCases(Array.isArray(caseData) ? caseData : []);
       setMembers(Array.isArray(memberData) ? memberData : []);
       setTransactions(Array.isArray(txData) ? txData : []);
     } catch (e) {
@@ -334,12 +526,43 @@ export default function RecoveryCasesPage({
   }
 
   function canMutateCase(row) {
-    if (isReviewer) return true;
-    if (currentUserId == null || row.staffId == null) return false;
-    return Number(row.staffId) === Number(currentUserId);
+    return canMutateOwnReport(row, currentUserId, 'staffId');
   }
 
-  const canRecord = isReviewer || lockStaffLocation;
+  async function onApprove(row) {
+    setReviewing(true);
+    clearFeedback();
+    try {
+      await reviewRecoveryCase(String(row.id), { approved: true });
+      setViewCase(null);
+      await fetchData();
+    } catch (e) {
+      showFeedback(normalizeError(e), 'Could not approve recovery case');
+    } finally {
+      setReviewing(false);
+    }
+  }
+
+  async function submitReturn(feedback) {
+    if (!returnTarget) return;
+    setReviewing(true);
+    clearFeedback();
+    try {
+      await reviewRecoveryCase(String(returnTarget.id), {
+        approved: false,
+        rejectionReason: feedback,
+      });
+      setReturnTarget(null);
+      setViewCase(null);
+      await fetchData();
+    } catch (e) {
+      showFeedback(normalizeError(e), 'Could not return recovery case');
+    } finally {
+      setReviewing(false);
+    }
+  }
+
+  const canRecord = canRecordProp != null ? Boolean(canRecordProp) : isReviewer || lockStaffLocation;
 
   const exportRows = useMemo(
     () =>
@@ -459,18 +682,18 @@ export default function RecoveryCasesPage({
               <p className="members-loading">Loading recovery cases…</p>
             ) : (
               <div className="members-table-wrap">
-                <table>
+                <table className="recovery-cases-table">
                   <thead>
                     <tr>
-                      <th>Reference</th>
-                      <th>Date</th>
-                      {showOfficerColumn ? <th>Officer</th> : null}
-                      <th>Mineral trader</th>
-                      <th>Type</th>
-                      <th>Outstanding</th>
-                      <th>Status</th>
-                      <th>Follow-up</th>
-                      <th aria-label="Actions" />
+                      <th className="rc-col-ref">Reference</th>
+                      <th className="rc-col-date">Date</th>
+                      {showOfficerColumn ? <th className="rc-col-officer">Officer</th> : null}
+                      <th className="rc-col-trader">Mineral trader</th>
+                      <th className="rc-col-type">Type</th>
+                      <th className="rc-col-amount">Outstanding</th>
+                      <th className="rc-col-case-status">Case status</th>
+                      <th className="rc-col-review">Review</th>
+                      <th className="rc-col-actions">Actions</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -481,40 +704,60 @@ export default function RecoveryCasesPage({
                         </td>
                       </tr>
                     ) : (
-                      filteredCases.map((row) => (
-                        <tr key={row.id}>
-                          <td data-label="Reference">{row.referenceNumber || '—'}</td>
-                          <td data-label="Date">{row.recoveryDate || '—'}</td>
-                          {showOfficerColumn ? <td data-label="Officer">{row.staffName || '—'}</td> : null}
-                          <td data-label="Mineral trader">{row.memberName || memberMap.get(String(row.memberId)) || '—'}</td>
-                          <td data-label="Type">{recoveryTypeLabel(row.recoveryType)}</td>
-                          <td data-label="Outstanding">{formatRwf(row.outstandingBalance ?? 0)}</td>
-                          <td data-label="Status">
-                            <span className={recoveryStatusClass(row.status)}>{recoveryStatusLabel(row.status)}</span>
-                          </td>
-                          <td data-label="Follow-up">
-                            {row.followUpRequired ? row.nextFollowUpDate || 'Required' : '—'}
-                          </td>
-                          <td data-label="Actions" className="actions-cell">
-                            {canMutateCase(row) ? (
+                      filteredCases.map((row) => {
+                        const traderName = row.memberName || memberMap.get(String(row.memberId)) || '—';
+                        const typeLabel = recoveryTypeLabel(row.recoveryType);
+                        return (
+                          <tr key={row.id}>
+                            <td data-label="Reference" className="rc-col-ref">
+                              <span className="rc-ref" title={row.referenceNumber || undefined}>
+                                {row.referenceNumber || '—'}
+                              </span>
+                            </td>
+                            <td data-label="Date" className="rc-col-date">
+                              <span className="rc-date">{row.recoveryDate || '—'}</span>
+                            </td>
+                            {showOfficerColumn ? (
+                              <td data-label="Officer" className="rc-col-officer">
+                                <span className="rc-truncate" title={row.staffName || undefined}>
+                                  {row.staffName || '—'}
+                                </span>
+                              </td>
+                            ) : null}
+                            <td data-label="Mineral trader" className="rc-col-trader">
+                              <span className="rc-truncate" title={traderName !== '—' ? traderName : undefined}>
+                                {traderName}
+                              </span>
+                            </td>
+                            <td data-label="Type" className="rc-col-type">
+                              <span className="rc-truncate" title={typeLabel}>
+                                {typeLabel}
+                              </span>
+                            </td>
+                            <td data-label="Outstanding" className="rc-col-amount">
+                              <span className="rc-amount">{formatRwf(row.outstandingBalance ?? 0)}</span>
+                            </td>
+                            <td data-label="Case status" className="rc-col-case-status">
+                              <span className={recoveryStatusClass(row.status)}>{recoveryStatusLabel(row.status)}</span>
+                            </td>
+                            <td data-label="Review" className="rc-col-review">
+                              <span className={`travel-clearance-status travel-clearance-status--${String(row.submissionStatus || '').toLowerCase()}`}>
+                                <span className="travel-clearance-status-dot" aria-hidden="true" />
+                                {formatSubmissionStatusShort(row.submissionStatus)}
+                              </span>
+                            </td>
+                            <td data-label="Actions" className="actions-cell rc-col-actions">
                               <button
                                 type="button"
-                                className="action-icon-btn"
-                                aria-label={`Open actions for ${row.referenceNumber || 'case'}`}
-                                onClick={() => setActionCase(row)}
+                                className="rc-view-btn"
+                                onClick={() => setViewCase(row)}
                               >
-                                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" aria-hidden="true">
-                                  <circle cx="12" cy="5" r="1.8" fill="currentColor" />
-                                  <circle cx="12" cy="12" r="1.8" fill="currentColor" />
-                                  <circle cx="12" cy="19" r="1.8" fill="currentColor" />
-                                </svg>
+                                View
                               </button>
-                            ) : (
-                              '—'
-                            )}
-                          </td>
-                        </tr>
-                      ))
+                            </td>
+                          </tr>
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
@@ -528,13 +771,26 @@ export default function RecoveryCasesPage({
         <div className="member-modal-overlay" role="presentation" onClick={closeModal}>
           <div className="member-modal recovery-case-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
             <div className="member-modal-header">
-              <h2>{editingCase ? 'Update recovery case' : 'Log recovery case'}</h2>
+              <h2>
+                {editingCase?.submissionStatus === 'REJECTED'
+                  ? 'Revise recovery case'
+                  : editingCase
+                    ? 'Update recovery case'
+                    : 'Log recovery case'}
+              </h2>
               <button type="button" className="member-modal-close" onClick={closeModal} disabled={saving} aria-label="Close">
                 ×
               </button>
             </div>
 
             <form onSubmit={onSubmit} className="member-modal-form recovery-case-form">
+              {editingCase?.submissionStatus === 'REJECTED' ? (
+                <StaffReportRejectionNotice
+                  reviewerName={editingCase.reviewerName}
+                  rejectionReason={editingCase.rejectionReason}
+                  canRevise={canReviseOwnReport(editingCase, currentUserId, 'staffId')}
+                />
+              ) : null}
 
               <div className="recovery-case-form-section">
                 <h3 className="recovery-case-section-title">Case details</h3>
@@ -690,7 +946,13 @@ export default function RecoveryCasesPage({
               <div className="member-modal-actions">
                 <button type="button" className="btn-secondary" onClick={closeModal} disabled={saving}>Cancel</button>
                 <button type="submit" className="btn-primary" disabled={saving}>
-                  {saving ? 'Saving…' : editingCase ? 'Save changes' : 'Log case'}
+                  {saving
+                    ? 'Saving…'
+                    : editingCase?.submissionStatus === 'REJECTED'
+                      ? 'Resubmit for review'
+                      : editingCase
+                        ? 'Save changes'
+                        : 'Log case'}
                 </button>
               </div>
             </form>
@@ -698,16 +960,40 @@ export default function RecoveryCasesPage({
         </div>
       )}
 
-      {actionCase && (
-        <div className="member-action-menu-overlay" role="presentation" onClick={() => setActionCase(null)}>
-          <div className="member-action-menu" role="menu" onClick={(e) => e.stopPropagation()}>
-            <p className="member-action-menu-title">{actionCase.referenceNumber}</p>
-            <p className="recovery-case-action-meta">{actionCase.memberName} · {formatRwf(actionCase.outstandingBalance ?? 0)} outstanding</p>
-            <button type="button" role="menuitem" onClick={() => { openEditModal(actionCase); setActionCase(null); }}>Edit</button>
-            <button type="button" role="menuitem" className="danger" onClick={() => { setDeleteTarget(actionCase); setActionCase(null); }}>Delete</button>
-          </div>
-        </div>
-      )}
+      {viewCase ? (
+        <RecoveryCaseViewModal
+          row={viewCase}
+          traderName={viewCase.memberName || memberMap.get(String(viewCase.memberId)) || 'Mineral trader'}
+          reviewing={reviewing}
+          canMutate={canMutateCase(viewCase)}
+          canRevise={canReviseOwnReport(viewCase, currentUserId, 'staffId')}
+          canReviewReports={canReviewReports}
+          onClose={() => !reviewing && setViewCase(null)}
+          onEdit={() => {
+            openEditModal(viewCase);
+            setViewCase(null);
+          }}
+          onDelete={() => {
+            setDeleteTarget(viewCase);
+            setViewCase(null);
+          }}
+          onApprove={() => onApprove(viewCase)}
+          onReturn={() => {
+            setReturnTarget(viewCase);
+            setViewCase(null);
+          }}
+        />
+      ) : null}
+
+      {returnTarget ? (
+        <StaffReportReturnModal
+          title="Return recovery case to staff"
+          reportLabel="recovery case"
+          reviewing={reviewing}
+          onClose={() => !reviewing && setReturnTarget(null)}
+          onSubmit={submitReturn}
+        />
+      ) : null}
 
       {deleteTarget && (
         <div className="delete-modal-overlay" role="presentation" onClick={() => setDeleteTarget(null)}>

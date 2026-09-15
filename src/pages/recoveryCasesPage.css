@@ -74,14 +74,240 @@
   color: var(--rma-muted);
 }
 
+/* Status / priority pills */
+.recovery-cases-page .status-pill,
+.recovery-case-view-modal .status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.14rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.recovery-cases-page .status-pill--success,
+.recovery-case-view-modal .status-pill--success {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.recovery-cases-page .status-pill--warning,
+.recovery-case-view-modal .status-pill--warning {
+  background: #fff7ed;
+  color: #c2410c;
+}
+
+.recovery-cases-page .status-pill--danger,
+.recovery-case-view-modal .status-pill--danger {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+/* ── Compact register table ────────────────────────────────── */
+
+.recovery-cases-page .members-shell {
+  min-width: 0;
+}
+
+.recovery-cases-page .members-table-card {
+  min-width: 0;
+}
+
+.recovery-cases-page .members-table-wrap {
+  overflow-x: auto;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  min-width: 0;
+}
+
+.recovery-cases-page .recovery-cases-table {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.recovery-cases-page .recovery-cases-table th,
+.recovery-cases-page .recovery-cases-table td {
+  padding: 12px 12px;
+  vertical-align: middle;
+  word-break: normal;
+  overflow-wrap: normal;
+  white-space: nowrap;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  border-bottom: 1px solid #eef1f5;
+}
+
+.recovery-cases-page .recovery-cases-table thead th {
+  padding: 11px 12px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #64748b;
+  background: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+  white-space: nowrap;
+}
+
+.recovery-cases-page .recovery-cases-table tbody tr {
+  transition: background 0.12s ease;
+}
+
+.recovery-cases-page .recovery-cases-table tbody tr:hover {
+  background: #f8fafc;
+}
+
+.recovery-cases-page .recovery-cases-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.rc-col-ref { width: 9rem; }
+.rc-col-date { width: 7.25rem; }
+.rc-col-officer { width: 11%; }
+.rc-col-trader { width: 14%; }
+.rc-col-type { width: auto; }
+.rc-col-amount { width: 8.5rem; }
+.rc-col-case-status { width: 8.5rem; }
+.rc-col-review { width: 7.25rem; }
+.rc-col-actions {
+  width: 5.5rem;
+  text-align: right;
+  padding-right: 14px !important;
+}
+
+.rc-col-officer,
+.rc-col-trader,
+.rc-col-type {
+  white-space: normal;
+}
+
+.rc-ref {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.rc-date {
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: #0f172a;
+  white-space: nowrap;
+}
+
+.rc-amount {
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  color: #0f172a;
+  white-space: nowrap;
+}
+
+.rc-truncate {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #1e293b;
+}
+
+.rc-view-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--rma-primary-border, #bfdbfe);
+  background: var(--rma-primary-soft, #eff6ff);
+  color: var(--rma-primary, #1d4ed8);
+  font-size: 0.75rem;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.rc-view-btn:hover {
+  background: #dbeafe;
+  border-color: #93c5fd;
+}
+
+.recovery-cases-page .travel-clearance-status {
+  white-space: nowrap;
+}
+
+.recovery-cases-page .rc-col-actions .rc-view-btn {
+  margin-left: auto;
+}
+
+/* View modal */
+.recovery-case-view-modal {
+  width: min(680px, 100%);
+}
+
+.recovery-case-view-modal .tc-rejection-notice {
+  margin: 0;
+}
+
+.rc-view-outstanding {
+  font-variant-numeric: tabular-nums;
+  color: #b91c1c;
+}
+
+.rc-view-subheading {
+  margin-top: 1rem !important;
+}
+
+.rc-view-notes {
+  margin: 0;
+  padding: 0.9rem 1rem;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 10px;
+  background: #fff;
+  font-size: 0.9rem;
+  line-height: 1.55;
+  color: #1e293b;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.rc-view-notes--empty {
+  color: #94a3b8;
+  font-style: italic;
+}
+
 .recovery-cases-page.members-embedded {
   margin: 0;
   padding: 0;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  height: 100%;
+  max-height: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 
 .recovery-cases-page.members-embedded .members-shell {
   flex: 1 1 0;
   min-height: 0;
+  min-width: 0;
   max-width: none;
   overflow: hidden;
   display: flex;
@@ -90,9 +316,16 @@
   gap: 16px;
 }
 
+.recovery-cases-page.members-embedded .members-header,
+.recovery-cases-page.members-embedded .members-toolbar,
+.recovery-cases-page.members-embedded .members-error {
+  flex-shrink: 0;
+}
+
 .recovery-cases-page.members-embedded .members-table-card {
   flex: 1 1 0;
   min-height: 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -101,17 +334,127 @@
 .recovery-cases-page.members-embedded .members-table-card > .members-table-wrap {
   flex: 1 1 0;
   min-height: 140px;
+  min-width: 0;
   overflow: auto;
+  scrollbar-width: thin;
 }
 
-@media (min-width: 769px) {
-  .recovery-cases-page .members-table-card table {
-    min-width: 960px;
+.recovery-cases-page.members-embedded .members-table-card thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+@media (max-width: 900px) {
+  .recovery-cases-page.members-embedded .members-shell {
+    overflow-x: hidden;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 12px 14px calc(24px + env(safe-area-inset-bottom, 0px));
+    gap: 12px;
+  }
+
+  .recovery-cases-page.members-embedded .members-table-card {
+    flex: none;
+    min-height: auto;
+    overflow: visible;
+  }
+
+  .recovery-cases-page.members-embedded .members-table-card > .members-table-wrap {
+    flex: none;
+    min-height: auto;
+    overflow: visible;
+  }
+
+  .recovery-cases-page .members-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .recovery-cases-header-text p {
+    max-width: none;
+    line-height: 1.45;
+  }
+
+  .recovery-cases-header-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .recovery-cases-header-actions .btn-primary {
+    grid-column: 1 / -1;
+  }
+
+  .recovery-cases-header-actions .btn-secondary,
+  .recovery-cases-header-actions .btn-primary {
+    width: 100%;
+    justify-content: center;
+    text-align: center;
+    padding: 10px 12px;
+    font-size: 0.8125rem;
+  }
+
+  .recovery-cases-page .members-toolbar input {
+    width: 100%;
+  }
+
+  .recovery-cases-page .members-table-wrap {
+    overflow: visible;
+  }
+
+  .recovery-cases-page .recovery-cases-table {
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  .recovery-cases-page .recovery-cases-table th,
+  .recovery-cases-page .recovery-cases-table td {
+    width: auto !important;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .recovery-cases-page .rc-truncate,
+  .recovery-cases-page .rc-ref {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: unset;
+  }
+
+  .recovery-cases-page .rc-col-actions {
+    text-align: left;
+    padding-right: 12px !important;
+  }
+
+  .recovery-cases-page .rc-col-actions .rc-view-btn {
+    margin-left: 0;
+  }
+
+  .recovery-case-modal {
+    width: 100%;
+    max-width: 100%;
   }
 }
 
 @media (max-width: 640px) {
   .recovery-case-form-grid {
     grid-template-columns: 1fr;
+  }
+
+  .recovery-case-checkbox {
+    padding-top: 0;
+  }
+}
+
+@media (max-width: 480px) {
+  .recovery-cases-header-actions {
+    grid-template-columns: 1fr;
+  }
+
+  .recovery-cases-header-actions .btn-primary {
+    grid-column: auto;
   }
 }

@@ -94,6 +94,11 @@
   object-fit: contain;
   flex-shrink: 0;
   mix-blend-mode: screen;
+  filter:
+    brightness(1.55)
+    contrast(1.2)
+    saturate(1.15)
+    drop-shadow(0 2px 8px rgba(0, 0, 0, 0.3));
 }
 
 .brand-text strong {
@@ -424,6 +429,7 @@
 .rma-main > .petty-cash-page.petty-cash-embedded,
 .rma-main > .field-visits-page.members-embedded,
 .rma-main > .weekly-reports-page.members-embedded,
+.rma-main > .travel-clearance-page.members-embedded,
 .rma-main > .env-inspections-page.members-embedded,
 .rma-main > .mining-incidents-page.members-embedded,
 .rma-main > .reports-page.reports-embedded,
@@ -447,6 +453,7 @@
 .rma-main:has(> .petty-cash-page.petty-cash-embedded),
 .rma-main:has(> .field-visits-page.members-embedded),
 .rma-main:has(> .weekly-reports-page.members-embedded),
+.rma-main:has(> .travel-clearance-page.members-embedded),
 .rma-main:has(> .env-inspections-page.members-embedded),
 .rma-main:has(> .mining-incidents-page.members-embedded),
 .rma-main:has(> .reports-page.reports-embedded),

@@ -77,6 +77,10 @@ export function deleteFieldVisit(id) {
   return fieldVisitRequest(`/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
+export function reviewFieldVisit(id, payload) {
+  return fieldVisitRequest(`/${encodeURIComponent(id)}/review`, { method: 'POST', json: payload });
+}
+
 export async function fetchFieldVisitPdfBlob(id) {
   const url = `${getUserApiBaseUrl()}${BASE}/${encodeURIComponent(id)}/pdf`;
   const headers = {};
