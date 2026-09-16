@@ -14,6 +14,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.HashSet;
 import java.util.Set;
 import lombok.Getter;
@@ -47,8 +48,14 @@ public class Member {
 	@Column(name = "mining_license_number", length = 64)
 	private String miningLicenseNumber;
 
+	@Column(name = "mining_license_expiry")
+	private LocalDate miningLicenseExpiry;
+
 	@Column(name = "trader_license_number", length = 64)
 	private String traderLicenseNumber;
+
+	@Column(name = "trader_license_expiry")
+	private LocalDate traderLicenseExpiry;
 
 	@Column(nullable = false, length = 100)
 	private String district;

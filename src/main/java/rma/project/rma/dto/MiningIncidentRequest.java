@@ -29,5 +29,8 @@ public record MiningIncidentRequest(
 		@Size(max = 2000) String correctiveActions,
 		boolean operationsSuspended,
 		@NotBlank @Size(max = 30) String investigationStatus,
-		@Size(max = 2000) String notes
+		@Size(max = 2000) String notes,
+		@Size(max = 255) String pdfFileName,
+		@Size(max = 100) String pdfContentType,
+		@Size(max = 10_000_000) String pdfBase64
 ) {}

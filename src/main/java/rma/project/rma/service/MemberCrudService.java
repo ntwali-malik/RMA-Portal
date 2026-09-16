@@ -55,7 +55,12 @@ public class MemberCrudService {
 		m.setEmail(request.email().trim().toLowerCase());
 		m.setRoles(new HashSet<>(request.roles()));
 		m.setStatus(request.status() != null ? request.status() : MemberStatus.ACTIVE);
-		applyLicenses(m, request.miningLicenseNumber(), request.traderLicenseNumber());
+		applyLicenses(
+				m,
+				request.miningLicenseNumber(),
+				request.miningLicenseExpiry(),
+				request.traderLicenseNumber(),
+				request.traderLicenseExpiry());
 		applyRolePersonnel(m, request);
 		validateMember(m, null);
 		memberRepository.save(m);
@@ -111,8 +116,15 @@ public class MemberCrudService {
 		if (request.miningLicenseNumber() != null) {
 			m.setMiningLicenseNumber(trimToNull(request.miningLicenseNumber()));
 		}
+		if (request.miningLicenseExpiry() != null || request.miningLicenseNumber() != null) {
+			// Explicit null expiry is allowed only when clearing the mining role in validateMember.
+			m.setMiningLicenseExpiry(request.miningLicenseExpiry());
+		}
 		if (request.traderLicenseNumber() != null) {
 			m.setTraderLicenseNumber(trimToNull(request.traderLicenseNumber()));
+		}
+		if (request.traderLicenseExpiry() != null || request.traderLicenseNumber() != null) {
+			m.setTraderLicenseExpiry(request.traderLicenseExpiry());
 		}
 		applyRolePersonnel(m, request);
 		validateMember(m, m.getId());
@@ -127,16 +139,25 @@ public class MemberCrudService {
 		memberRepository.deleteById(id);
 	}
 
-	private void applyLicenses(Member m, String miningLicenseNumber, String traderLicenseNumber) {
+	private void applyLicenses(
+			Member m,
+			String miningLicenseNumber,
+			java.time.LocalDate miningLicenseExpiry,
+			String traderLicenseNumber,
+			java.time.LocalDate traderLicenseExpiry) {
 		if (m.getRoles().contains(MemberType.MINING_COMPANY)) {
 			m.setMiningLicenseNumber(trimToNull(miningLicenseNumber));
+			m.setMiningLicenseExpiry(miningLicenseExpiry);
 		} else {
 			m.setMiningLicenseNumber(null);
+			m.setMiningLicenseExpiry(null);
 		}
 		if (m.getRoles().contains(MemberType.MINERAL_TRADER)) {
 			m.setTraderLicenseNumber(trimToNull(traderLicenseNumber));
+			m.setTraderLicenseExpiry(traderLicenseExpiry);
 		} else {
 			m.setTraderLicenseNumber(null);
+			m.setTraderLicenseExpiry(null);
 		}
 	}
 
@@ -144,6 +165,9 @@ public class MemberCrudService {
 		if (m.isMiningCompany()) {
 			if (!StringUtils.hasText(m.getMiningLicenseNumber())) {
 				throw new IllegalArgumentException("Mining license number is required for mining companies");
+			}
+			if (m.getMiningLicenseExpiry() == null) {
+				throw new IllegalArgumentException("Mining license expiry date is required for mining companies");
 			}
 			String miningLicense = m.getMiningLicenseNumber().trim();
 			boolean licenseTaken = excludeId == null
@@ -172,10 +196,14 @@ public class MemberCrudService {
 			}
 		} else {
 			m.setMiningLicenseNumber(null);
+			m.setMiningLicenseExpiry(null);
 		}
 		if (m.isMineralTrader()) {
 			if (!StringUtils.hasText(m.getTraderLicenseNumber())) {
 				throw new IllegalArgumentException("Trader license number is required for mineral traders");
+			}
+			if (m.getTraderLicenseExpiry() == null) {
+				throw new IllegalArgumentException("Trader license expiry date is required for mineral traders");
 			}
 			String traderLicense = m.getTraderLicenseNumber().trim();
 			boolean licenseTaken = excludeId == null
@@ -186,6 +214,7 @@ public class MemberCrudService {
 			}
 		} else {
 			m.setTraderLicenseNumber(null);
+			m.setTraderLicenseExpiry(null);
 		}
 	}
 

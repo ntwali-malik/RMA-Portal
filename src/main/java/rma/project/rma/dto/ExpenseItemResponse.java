@@ -9,7 +9,8 @@ public record ExpenseItemResponse(
 		BigDecimal amount,
 		Long employeeId,
 		String employeeName,
-		BigDecimal communicationAmount
+		BigDecimal communicationAmount,
+		BigDecimal transportAmount
 ) {
 
 	public static ExpenseItemResponse from(ExpenseItem item) {
@@ -19,6 +20,7 @@ public record ExpenseItemResponse(
 				item.getAmount(),
 				item.getEmployee() != null ? item.getEmployee().getId() : null,
 				item.getEmployee() != null ? item.getEmployee().getFullName() : null,
-				item.getCommunicationAmount() != null ? item.getCommunicationAmount() : BigDecimal.ZERO);
+				item.getCommunicationAmount() != null ? item.getCommunicationAmount() : BigDecimal.ZERO,
+				item.getTransportAmount() != null ? item.getTransportAmount() : BigDecimal.ZERO);
 	}
 }

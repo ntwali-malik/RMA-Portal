@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import rma.project.rma.dto.StaffReportReviewRequest;
 import rma.project.rma.dto.StaffWeeklyReportRequest;
 import rma.project.rma.dto.StaffWeeklyReportResponse;
 import rma.project.rma.security.UserPrincipal;
@@ -61,6 +62,15 @@ public class StaffWeeklyReportController {
 			@Valid @RequestBody StaffWeeklyReportRequest request,
 			@AuthenticationPrincipal UserPrincipal principal) {
 		return staffWeeklyReportCrudService.update(id, request, principal);
+	}
+
+	@PostMapping("/{id:\\d+}/review")
+	@PreAuthorize("hasAnyRole('ADMIN', 'OPMGR')")
+	public StaffWeeklyReportResponse review(
+			@PathVariable Long id,
+			@Valid @RequestBody StaffReportReviewRequest request,
+			@AuthenticationPrincipal UserPrincipal principal) {
+		return staffWeeklyReportCrudService.review(id, request, principal);
 	}
 
 	@DeleteMapping("/{id:\\d+}")

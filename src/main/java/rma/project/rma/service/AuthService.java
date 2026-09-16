@@ -84,8 +84,7 @@ public class AuthService {
 		challenge.setConsumed(false);
 		loginOtpChallengeRepository.save(challenge);
 
-		OtpDeliveryResult delivery = loginOtpNotificationService.sendLoginOtps(
-				user.getEmail(), user.getPhone(), otp, ttlMinutes);
+		OtpDeliveryResult delivery = loginOtpNotificationService.sendLoginOtp(user.getEmail(), otp, ttlMinutes);
 
 		int expiresInSeconds = ttlMinutes * 60;
 		String message = delivery.userMessage();
@@ -99,9 +98,11 @@ public class AuthService {
 	public LoginChallengeResponse resendLoginOtp(UUID challengeId) {
 		LoginOtpChallenge challenge = loginOtpChallengeRepository
 				.findByIdFetchUser(challengeId)
-				.orElseThrow(() -> new IllegalArgumentException("Invalid or expired login challenge"));
+				.orElseThrow(() -> new IllegalArgumentException(
+						"Login session expired. Please go back and sign in again to receive a new code."));
 		if (challenge.isConsumed()) {
-			throw new IllegalArgumentException("This login challenge was already used");
+			throw new IllegalArgumentException(
+					"This verification session is no longer valid. Please sign in again to receive a new code.");
 		}
 		User user = challenge.getUser();
 		if (user.getStatus() != UserStatus.ACTIVE) {
@@ -118,8 +119,7 @@ public class AuthService {
 		challenge.setExpiresAt(Instant.now().plusSeconds(ttlMinutes * 60L));
 		loginOtpChallengeRepository.save(challenge);
 
-		OtpDeliveryResult delivery = loginOtpNotificationService.sendLoginOtps(
-				user.getEmail(), user.getPhone(), otp, ttlMinutes);
+		OtpDeliveryResult delivery = loginOtpNotificationService.sendLoginOtp(user.getEmail(), otp, ttlMinutes);
 
 		int expiresInSeconds = ttlMinutes * 60;
 		return new LoginChallengeResponse(
@@ -140,9 +140,7 @@ public class AuthService {
 			throw new IllegalArgumentException("Login challenge has expired");
 		}
 		String otp = request.otp().trim();
-		boolean matchesEmail = passwordEncoder.matches(otp, challenge.getEmailOtpHash());
-		boolean matchesPhone = passwordEncoder.matches(otp, challenge.getPhoneOtpHash());
-		if (!matchesEmail && !matchesPhone) {
+		if (!passwordEncoder.matches(otp, challenge.getEmailOtpHash())) {
 			throw new IllegalArgumentException("Invalid OTP");
 		}
 		challenge.setConsumed(true);

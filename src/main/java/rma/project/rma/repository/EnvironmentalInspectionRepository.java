@@ -13,6 +13,7 @@ public interface EnvironmentalInspectionRepository extends JpaRepository<Environ
 			SELECT i FROM EnvironmentalInspection i
 			JOIN FETCH i.member
 			JOIN FETCH i.staff
+			LEFT JOIN FETCH i.reviewer
 			WHERE i.staff.id = :staffId
 			ORDER BY i.visitDate DESC, i.id DESC
 			""")
@@ -22,6 +23,7 @@ public interface EnvironmentalInspectionRepository extends JpaRepository<Environ
 			SELECT i FROM EnvironmentalInspection i
 			JOIN FETCH i.member
 			JOIN FETCH i.staff
+			LEFT JOIN FETCH i.reviewer
 			ORDER BY i.visitDate DESC, i.id DESC
 			""")
 	List<EnvironmentalInspection> findAllWithRelations();
@@ -30,6 +32,7 @@ public interface EnvironmentalInspectionRepository extends JpaRepository<Environ
 			SELECT i FROM EnvironmentalInspection i
 			JOIN FETCH i.member
 			JOIN FETCH i.staff
+			LEFT JOIN FETCH i.reviewer
 			WHERE LOWER(i.province) = LOWER(:province)
 			AND LOWER(i.district) = LOWER(:district)
 			ORDER BY i.visitDate DESC, i.id DESC
@@ -42,6 +45,7 @@ public interface EnvironmentalInspectionRepository extends JpaRepository<Environ
 			SELECT i FROM EnvironmentalInspection i
 			JOIN FETCH i.member
 			JOIN FETCH i.staff
+			LEFT JOIN FETCH i.reviewer
 			WHERE i.id = :id
 			""")
 	Optional<EnvironmentalInspection> findByIdWithRelations(@Param("id") Long id);

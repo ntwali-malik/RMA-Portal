@@ -1,22 +1,11 @@
 package rma.project.rma.notification;
 
-public record OtpDeliveryResult(boolean emailDelivered, boolean phoneDelivered) {
-
-	public boolean anyDelivered() {
-		return emailDelivered || phoneDelivered;
-	}
-
-	public boolean bothDelivered() {
-		return emailDelivered && phoneDelivered;
-	}
+public record OtpDeliveryResult(boolean emailDelivered, boolean consoleFallback) {
 
 	public String userMessage() {
-		if (bothDelivered()) {
-			return "OTP sent to your email and phone — use the same code from either message";
+		if (consoleFallback) {
+			return "OTP generated — check the server console if the email did not arrive (dev fallback enabled)";
 		}
-		if (emailDelivered()) {
-			return "OTP sent to your email only (SMS could not be delivered)";
-		}
-		return "OTP sent to your phone only (email could not be delivered)";
+		return "OTP sent to your email — enter the code from that message";
 	}
 }

@@ -32,6 +32,12 @@ public class Employee {
 	@Column(name = "default_salary", precision = 19, scale = 2)
 	private BigDecimal defaultSalary;
 
+	@Column(name = "default_transport", precision = 19, scale = 2)
+	private BigDecimal defaultTransport;
+
+	@Column(name = "default_communication", precision = 19, scale = 2)
+	private BigDecimal defaultCommunication;
+
 	@Column(nullable = false)
 	private boolean active = true;
 

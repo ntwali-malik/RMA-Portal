@@ -3,6 +3,7 @@ package rma.project.rma.dto;
 import java.time.Instant;
 import java.time.LocalDate;
 import rma.project.rma.entity.EnvironmentalInspection;
+import rma.project.rma.entity.StaffReportStatus;
 import rma.project.rma.entity.User;
 
 public record EnvironmentalInspectionResponse(
@@ -18,11 +19,20 @@ public record EnvironmentalInspectionResponse(
 		String sector,
 		String cell,
 		String village,
+		boolean hasPdf,
+		String pdfFileName,
+		String pdfContentType,
+		StaffReportStatus submissionStatus,
+		Long reviewerId,
+		String reviewerName,
+		Instant reviewedAt,
+		String rejectionReason,
 		Instant createdAt,
 		Instant updatedAt
 ) {
 
 	public static EnvironmentalInspectionResponse from(EnvironmentalInspection inspection) {
+		User reviewer = inspection.getReviewer();
 		return new EnvironmentalInspectionResponse(
 				inspection.getId(),
 				inspection.getMember() != null ? inspection.getMember().getId() : null,
@@ -36,6 +46,14 @@ public record EnvironmentalInspectionResponse(
 				inspection.getSector(),
 				inspection.getCell(),
 				inspection.getVillage(),
+				inspection.getPdfData() != null && inspection.getPdfData().length > 0,
+				inspection.getPdfFileName(),
+				inspection.getPdfContentType(),
+				inspection.getSubmissionStatus(),
+				reviewer != null ? reviewer.getId() : null,
+				fullName(reviewer),
+				inspection.getReviewedAt(),
+				inspection.getRejectionReason(),
 				inspection.getCreatedAt(),
 				inspection.getUpdatedAt());
 	}

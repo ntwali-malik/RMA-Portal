@@ -1,5 +1,6 @@
 package rma.project.rma.service;
 
+import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -13,7 +14,9 @@ import org.springframework.util.StringUtils;
 import rma.project.rma.dto.FieldVisitRequest;
 import rma.project.rma.dto.FieldVisitResponse;
 import rma.project.rma.dto.MemberOptionResponse;
+import rma.project.rma.dto.StaffReportReviewRequest;
 import rma.project.rma.entity.FieldVisit;
+import rma.project.rma.entity.StaffReportStatus;
 import rma.project.rma.entity.Member;
 import rma.project.rma.entity.StaffFunction;
 import rma.project.rma.entity.User;
@@ -86,6 +89,7 @@ public class FieldVisitCrudService {
 		FieldVisit visit = new FieldVisit();
 		visit.setMember(resolveMember(request.memberId()));
 		visit.setGeologist(resolveUser(current.id(), "Geologist"));
+		visit.setSubmissionStatus(StaffReportStatus.PENDING);
 		applyEditableFields(visit, request);
 		applyPdf(visit, request, null);
 		return FieldVisitResponse.from(fieldVisitRepository.save(visit));
@@ -97,6 +101,8 @@ public class FieldVisitCrudService {
 				.findById(id)
 				.orElseThrow(() -> new IllegalArgumentException("Field visit not found"));
 		assertCanMutate(visit, current);
+		StaffReportReviewSupport.assertNotApproved(visit.getSubmissionStatus(), "field visit", current);
+		resetOnStaffResubmit(visit);
 		if (request.memberId() != null) {
 			visit.setMember(resolveMember(request.memberId()));
 		}
@@ -106,12 +112,39 @@ public class FieldVisitCrudService {
 	}
 
 	@Transactional
+	public FieldVisitResponse review(Long id, StaffReportReviewRequest request, UserPrincipal current) {
+		assertCanReview(current);
+		FieldVisit visit = fieldVisitRepository
+				.findById(id)
+				.orElseThrow(() -> new IllegalArgumentException("Field visit not found"));
+		if (visit.getSubmissionStatus() != StaffReportStatus.PENDING) {
+			throw new IllegalArgumentException("This field visit report has already been reviewed");
+		}
+		StaffReportReviewSupport.validateRejectFeedback(request.approved(), request.rejectionReason());
+		visit.setSubmissionStatus(request.approved() ? StaffReportStatus.APPROVED : StaffReportStatus.REJECTED);
+		visit.setReviewer(resolveUser(current.id(), "Reviewer"));
+		visit.setReviewedAt(Instant.now());
+		visit.setRejectionReason(StaffReportReviewSupport.trimFeedback(request.approved(), request.rejectionReason()));
+		return FieldVisitResponse.from(fieldVisitRepository.save(visit));
+	}
+
+	@Transactional
 	public void delete(Long id, UserPrincipal current) {
 		FieldVisit visit = fieldVisitRepository
 				.findById(id)
 				.orElseThrow(() -> new IllegalArgumentException("Field visit not found"));
 		assertCanMutate(visit, current);
+		StaffReportReviewSupport.assertNotApproved(visit.getSubmissionStatus(), "field visit", current);
 		fieldVisitRepository.delete(visit);
+	}
+
+	private void resetOnStaffResubmit(FieldVisit visit) {
+		if (visit.getSubmissionStatus() == StaffReportStatus.REJECTED) {
+			visit.setSubmissionStatus(StaffReportStatus.PENDING);
+			visit.setReviewer(null);
+			visit.setReviewedAt(null);
+			visit.setRejectionReason(null);
+		}
 	}
 
 	private void applyEditableFields(FieldVisit visit, FieldVisitRequest request) {
@@ -172,7 +205,7 @@ public class FieldVisitCrudService {
 	}
 
 	private void assertCanSubmitFieldVisit(UserPrincipal current) {
-		if (canViewAllFieldVisits(current) || isGeologistStaff(current)) {
+		if (current.role() == UserRole.ADMIN || current.role() == UserRole.OPMGR || isGeologistStaff(current)) {
 			return;
 		}
 		throw new AccessDeniedException("Only geologists can record field visits");
@@ -189,13 +222,45 @@ public class FieldVisitCrudService {
 	}
 
 	private void assertCanMutate(FieldVisit visit, UserPrincipal current) {
-		if (canViewAllFieldVisits(current)) {
+		if (StaffReportReviewSupport.isSystemAdmin(current)) {
 			return;
 		}
-		if (isGeologistStaff(current) && visit.getGeologist() != null && current.id().equals(visit.getGeologist().getId())) {
+		if (visit.getSubmissionStatus() == StaffReportStatus.REJECTED) {
+			assertCanReviseRejected(visit, current);
+			return;
+		}
+		if (isGeologistStaff(current) && isVisitOwner(visit, current)) {
 			return;
 		}
 		throw new AccessDeniedException("Not allowed to update this field visit");
+	}
+
+	private void assertCanReviseRejected(FieldVisit visit, UserPrincipal current) {
+		if (visit.getSubmissionStatus() != StaffReportStatus.REJECTED) {
+			return;
+		}
+		if (StaffReportReviewSupport.isSystemAdmin(current)) {
+			return;
+		}
+		if (isGeologistStaff(current) && isVisitOwner(visit, current)) {
+			return;
+		}
+		throw new AccessDeniedException("Only the staff member who submitted this report can revise it");
+	}
+
+	private boolean isVisitOwner(FieldVisit visit, UserPrincipal current) {
+		return visit.getGeologist() != null && current.id().equals(visit.getGeologist().getId());
+	}
+
+	private void assertCanReview(UserPrincipal current) {
+		if (canReviewFieldVisits(current)) {
+			return;
+		}
+		throw new AccessDeniedException("Only operations managers can review field visit reports");
+	}
+
+	private boolean canReviewFieldVisits(UserPrincipal current) {
+		return current.role() == UserRole.ADMIN || current.role() == UserRole.OPMGR;
 	}
 
 	private boolean canViewAllFieldVisits(UserPrincipal current) {

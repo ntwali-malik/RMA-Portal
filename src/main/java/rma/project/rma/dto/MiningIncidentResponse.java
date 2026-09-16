@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import rma.project.rma.entity.MiningIncident;
+import rma.project.rma.entity.StaffReportStatus;
 import rma.project.rma.entity.User;
 
 public record MiningIncidentResponse(
@@ -33,11 +34,20 @@ public record MiningIncidentResponse(
 		boolean operationsSuspended,
 		String investigationStatus,
 		String notes,
+		boolean hasPdf,
+		String pdfFileName,
+		String pdfContentType,
+		StaffReportStatus submissionStatus,
+		Long reviewerId,
+		String reviewerName,
+		Instant reviewedAt,
+		String rejectionReason,
 		Instant createdAt,
 		Instant updatedAt
 ) {
 
 	public static MiningIncidentResponse from(MiningIncident incident) {
+		User reviewer = incident.getReviewer();
 		return new MiningIncidentResponse(
 				incident.getId(),
 				incident.getMember() != null ? incident.getMember().getId() : null,
@@ -65,6 +75,14 @@ public record MiningIncidentResponse(
 				incident.isOperationsSuspended(),
 				incident.getInvestigationStatus(),
 				incident.getNotes(),
+				incident.getPdfData() != null && incident.getPdfData().length > 0,
+				incident.getPdfFileName(),
+				incident.getPdfContentType(),
+				incident.getSubmissionStatus(),
+				reviewer != null ? reviewer.getId() : null,
+				fullName(reviewer),
+				incident.getReviewedAt(),
+				incident.getRejectionReason(),
 				incident.getCreatedAt(),
 				incident.getUpdatedAt());
 	}

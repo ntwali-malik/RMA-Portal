@@ -2,6 +2,7 @@ package rma.project.rma.dto;
 
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Size;
+import java.time.LocalDate;
 import java.util.Set;
 import rma.project.rma.entity.MemberStatus;
 import rma.project.rma.entity.MemberType;
@@ -10,7 +11,9 @@ public record UpdateMemberRequest(
 		@Size(max = 200) String companyName,
 		@Size(max = 64) String tinNumber,
 		@Size(max = 64) String miningLicenseNumber,
+		LocalDate miningLicenseExpiry,
 		@Size(max = 64) String traderLicenseNumber,
+		LocalDate traderLicenseExpiry,
 		@Size(max = 100) String district,
 		@Size(max = 100) String province,
 		@Size(max = 100) String sector,

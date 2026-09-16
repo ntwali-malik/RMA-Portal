@@ -13,6 +13,7 @@ public interface FieldVisitRepository extends JpaRepository<FieldVisit, Long> {
 			SELECT v FROM FieldVisit v
 			JOIN FETCH v.member
 			JOIN FETCH v.geologist
+			LEFT JOIN FETCH v.reviewer
 			WHERE v.geologist.id = :geologistId
 			ORDER BY v.visitDate DESC, v.id DESC
 			""")
@@ -22,6 +23,7 @@ public interface FieldVisitRepository extends JpaRepository<FieldVisit, Long> {
 			SELECT v FROM FieldVisit v
 			JOIN FETCH v.member
 			JOIN FETCH v.geologist
+			LEFT JOIN FETCH v.reviewer
 			ORDER BY v.visitDate DESC, v.id DESC
 			""")
 	List<FieldVisit> findAllWithRelations();
@@ -30,6 +32,7 @@ public interface FieldVisitRepository extends JpaRepository<FieldVisit, Long> {
 			SELECT v FROM FieldVisit v
 			JOIN FETCH v.member
 			JOIN FETCH v.geologist
+			LEFT JOIN FETCH v.reviewer
 			WHERE v.id = :id
 			""")
 	Optional<FieldVisit> findByIdWithRelations(@Param("id") Long id);

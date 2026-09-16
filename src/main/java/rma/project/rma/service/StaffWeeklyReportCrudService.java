@@ -1,6 +1,7 @@
 package rma.project.rma.service;
 
 import java.time.DayOfWeek;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.TemporalAdjusters;
 import java.util.Base64;
@@ -13,8 +14,10 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
+import rma.project.rma.dto.StaffReportReviewRequest;
 import rma.project.rma.dto.StaffWeeklyReportRequest;
 import rma.project.rma.dto.StaffWeeklyReportResponse;
+import rma.project.rma.entity.StaffReportStatus;
 import rma.project.rma.entity.StaffWeeklyReport;
 import rma.project.rma.entity.User;
 import rma.project.rma.entity.UserRole;
@@ -85,6 +88,7 @@ public class StaffWeeklyReportCrudService {
 		report.setStaff(resolveStaff(staffId));
 		report.setWeekStart(weekStart);
 		report.setWeekEnd(weekStart.plusDays(6));
+		report.setSubmissionStatus(StaffReportStatus.PENDING);
 		applyEditableFields(report, request);
 		applyPdf(report, request, null);
 		return StaffWeeklyReportResponse.from(reportRepository.save(report));
@@ -96,6 +100,8 @@ public class StaffWeeklyReportCrudService {
 				.findById(id)
 				.orElseThrow(() -> new IllegalArgumentException("Weekly report not found"));
 		assertCanMutate(report, current);
+		StaffReportReviewSupport.assertNotApproved(report.getSubmissionStatus(), "weekly report", current);
+		resetOnStaffResubmit(report);
 		LocalDate weekStart = normalizeWeekStart(request.weekStart());
 		if (!weekStart.equals(report.getWeekStart())
 				&& reportRepository.existsByStaffIdAndWeekStartAndIdNot(
@@ -110,12 +116,39 @@ public class StaffWeeklyReportCrudService {
 	}
 
 	@Transactional
+	public StaffWeeklyReportResponse review(Long id, StaffReportReviewRequest request, UserPrincipal current) {
+		assertCanReview(current);
+		StaffWeeklyReport report = reportRepository
+				.findById(id)
+				.orElseThrow(() -> new IllegalArgumentException("Weekly report not found"));
+		if (report.getSubmissionStatus() != StaffReportStatus.PENDING) {
+			throw new IllegalArgumentException("This weekly report has already been reviewed");
+		}
+		StaffReportReviewSupport.validateRejectFeedback(request.approved(), request.rejectionReason());
+		report.setSubmissionStatus(request.approved() ? StaffReportStatus.APPROVED : StaffReportStatus.REJECTED);
+		report.setReviewer(resolveStaff(current.id()));
+		report.setReviewedAt(Instant.now());
+		report.setRejectionReason(StaffReportReviewSupport.trimFeedback(request.approved(), request.rejectionReason()));
+		return StaffWeeklyReportResponse.from(reportRepository.save(report));
+	}
+
+	@Transactional
 	public void delete(Long id, UserPrincipal current) {
 		StaffWeeklyReport report = reportRepository
 				.findById(id)
 				.orElseThrow(() -> new IllegalArgumentException("Weekly report not found"));
 		assertCanMutate(report, current);
+		StaffReportReviewSupport.assertNotApproved(report.getSubmissionStatus(), "weekly report", current);
 		reportRepository.delete(report);
+	}
+
+	private void resetOnStaffResubmit(StaffWeeklyReport report) {
+		if (report.getSubmissionStatus() == StaffReportStatus.REJECTED) {
+			report.setSubmissionStatus(StaffReportStatus.PENDING);
+			report.setReviewer(null);
+			report.setReviewedAt(null);
+			report.setRejectionReason(null);
+		}
 	}
 
 	private void applyEditableFields(StaffWeeklyReport report, StaffWeeklyReportRequest request) {
@@ -192,7 +225,11 @@ public class StaffWeeklyReportCrudService {
 	}
 
 	private void assertCanMutate(StaffWeeklyReport report, UserPrincipal current) {
-		if (canManageAll(current)) {
+		if (StaffReportReviewSupport.isSystemAdmin(current)) {
+			return;
+		}
+		if (report.getSubmissionStatus() == StaffReportStatus.REJECTED) {
+			assertCanReviseRejected(report, current);
 			return;
 		}
 		if (current.role() == UserRole.STAFF
@@ -201,6 +238,32 @@ public class StaffWeeklyReportCrudService {
 			return;
 		}
 		throw new AccessDeniedException("Not allowed to update this weekly report");
+	}
+
+	private void assertCanReviseRejected(StaffWeeklyReport report, UserPrincipal current) {
+		if (report.getSubmissionStatus() != StaffReportStatus.REJECTED) {
+			return;
+		}
+		if (StaffReportReviewSupport.isSystemAdmin(current)) {
+			return;
+		}
+		if (current.role() == UserRole.STAFF
+				&& report.getStaff() != null
+				&& current.id().equals(report.getStaff().getId())) {
+			return;
+		}
+		throw new AccessDeniedException("Only the staff member who submitted this report can revise it");
+	}
+
+	private void assertCanReview(UserPrincipal current) {
+		if (canReview(current)) {
+			return;
+		}
+		throw new AccessDeniedException("Only operations managers can review weekly reports");
+	}
+
+	private boolean canReview(UserPrincipal current) {
+		return current.role() == UserRole.ADMIN || current.role() == UserRole.OPMGR;
 	}
 
 	private boolean canViewAll(UserPrincipal current) {

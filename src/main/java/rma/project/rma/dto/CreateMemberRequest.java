@@ -4,6 +4,7 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Size;
+import java.time.LocalDate;
 import java.util.Set;
 import rma.project.rma.entity.MemberStatus;
 import rma.project.rma.entity.MemberType;
@@ -12,7 +13,9 @@ public record CreateMemberRequest(
 		@NotBlank @Size(max = 200) String companyName,
 		@NotBlank @Size(max = 64) String tinNumber,
 		@Size(max = 64) String miningLicenseNumber,
+		LocalDate miningLicenseExpiry,
 		@Size(max = 64) String traderLicenseNumber,
+		LocalDate traderLicenseExpiry,
 		@NotBlank @Size(max = 100) String district,
 		@Size(max = 100) String province,
 		@Size(max = 100) String sector,

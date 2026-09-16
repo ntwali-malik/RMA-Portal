@@ -4,6 +4,7 @@ import jakarta.validation.Valid;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 import rma.project.rma.dto.MemberOptionResponse;
 import rma.project.rma.dto.MiningIncidentRequest;
 import rma.project.rma.dto.MiningIncidentResponse;
+import rma.project.rma.dto.StaffReportReviewRequest;
 import rma.project.rma.security.UserPrincipal;
 import rma.project.rma.service.MiningIncidentCrudService;
 
@@ -29,7 +31,7 @@ public class MiningIncidentController {
 	private final MiningIncidentCrudService incidentCrudService;
 
 	@GetMapping("/member-options")
-	@PreAuthorize("hasAnyRole('ADMIN', 'OPMGR', 'EXSEC', 'STAFF')")
+	@PreAuthorize("hasAnyRole('ADMIN', 'OPMGR', 'EXSEC', 'CHAIRMAN', 'STAFF')")
 	public List<MemberOptionResponse> memberOptions() {
 		return incidentCrudService.memberOptions();
 	}
@@ -44,6 +46,12 @@ public class MiningIncidentController {
 	@PreAuthorize("hasAnyRole('ADMIN', 'OPMGR', 'EXSEC', 'CHAIRMAN', 'STAFF')")
 	public MiningIncidentResponse get(@PathVariable Long id, @AuthenticationPrincipal UserPrincipal principal) {
 		return incidentCrudService.getById(id, principal);
+	}
+
+	@GetMapping("/{id:\\d+}/pdf")
+	@PreAuthorize("hasAnyRole('ADMIN', 'OPMGR', 'EXSEC', 'CHAIRMAN', 'STAFF')")
+	public ResponseEntity<byte[]> pdf(@PathVariable Long id, @AuthenticationPrincipal UserPrincipal principal) {
+		return incidentCrudService.getPdf(id, principal);
 	}
 
 	@PostMapping
@@ -61,6 +69,15 @@ public class MiningIncidentController {
 			@Valid @RequestBody MiningIncidentRequest request,
 			@AuthenticationPrincipal UserPrincipal principal) {
 		return incidentCrudService.update(id, request, principal);
+	}
+
+	@PostMapping("/{id:\\d+}/review")
+	@PreAuthorize("hasAnyRole('ADMIN', 'OPMGR')")
+	public MiningIncidentResponse review(
+			@PathVariable Long id,
+			@Valid @RequestBody StaffReportReviewRequest request,
+			@AuthenticationPrincipal UserPrincipal principal) {
+		return incidentCrudService.review(id, request, principal);
 	}
 
 	@DeleteMapping("/{id:\\d+}")

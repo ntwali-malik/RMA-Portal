@@ -1,9 +1,14 @@
 package rma.project.rma.service;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Base64;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -11,8 +16,10 @@ import org.springframework.util.StringUtils;
 import rma.project.rma.dto.MemberOptionResponse;
 import rma.project.rma.dto.RecoveryCaseRequest;
 import rma.project.rma.dto.RecoveryCaseResponse;
+import rma.project.rma.dto.StaffReportReviewRequest;
 import rma.project.rma.entity.Member;
 import rma.project.rma.entity.RecoveryCase;
+import rma.project.rma.entity.StaffReportStatus;
 import rma.project.rma.entity.StaffFunction;
 import rma.project.rma.entity.User;
 import rma.project.rma.entity.UserRole;
@@ -24,6 +31,8 @@ import rma.project.rma.security.UserPrincipal;
 @Service
 @RequiredArgsConstructor
 public class RecoveryCaseCrudService {
+
+	private static final int MAX_PDF_BYTES = 5 * 1024 * 1024;
 
 	private final RecoveryCaseRepository recoveryCaseRepository;
 	private final MemberRepository memberRepository;
@@ -60,6 +69,28 @@ public class RecoveryCaseCrudService {
 		return RecoveryCaseResponse.from(recoveryCase);
 	}
 
+	@Transactional(readOnly = true)
+	public ResponseEntity<byte[]> getPdf(Long id, UserPrincipal current) {
+		RecoveryCase recoveryCase = recoveryCaseRepository
+				.findById(id)
+				.orElseThrow(() -> new IllegalArgumentException("Recovery case not found"));
+		assertCanRead(recoveryCase, current);
+		byte[] data = recoveryCase.getPdfData();
+		if (data == null || data.length == 0) {
+			return ResponseEntity.notFound().build();
+		}
+		String contentType = StringUtils.hasText(recoveryCase.getPdfContentType())
+				? recoveryCase.getPdfContentType()
+				: MediaType.APPLICATION_PDF_VALUE;
+		String fileName = StringUtils.hasText(recoveryCase.getPdfFileName())
+				? recoveryCase.getPdfFileName()
+				: "recovery-case.pdf";
+		return ResponseEntity.ok()
+				.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + fileName.replace("\"", "") + "\"")
+				.contentType(MediaType.parseMediaType(contentType))
+				.body(data);
+	}
+
 	@Transactional
 	public RecoveryCaseResponse create(RecoveryCaseRequest request, UserPrincipal current) {
 		assertCanSubmit(current);
@@ -68,7 +99,9 @@ public class RecoveryCaseCrudService {
 		recoveryCase.setReferenceNumber("PENDING");
 		recoveryCase.setMember(resolveMember(request.memberId()));
 		recoveryCase.setStaff(resolveUser(current.id(), "Staff member"));
+		recoveryCase.setSubmissionStatus(StaffReportStatus.PENDING);
 		applyEditableFields(recoveryCase, request);
+		applyPdf(recoveryCase, request, null);
 		RecoveryCase saved = recoveryCaseRepository.save(recoveryCase);
 		saved.setReferenceNumber(formatReference(saved));
 		return RecoveryCaseResponse.from(recoveryCaseRepository.save(saved));
@@ -80,11 +113,31 @@ public class RecoveryCaseCrudService {
 				.findById(id)
 				.orElseThrow(() -> new IllegalArgumentException("Recovery case not found"));
 		assertCanMutate(recoveryCase, current);
+		StaffReportReviewSupport.assertNotApproved(recoveryCase.getSubmissionStatus(), "recovery case", current);
+		resetOnStaffResubmit(recoveryCase);
 		assertLocationMatchesAssignment(current, request);
 		if (request.memberId() != null) {
 			recoveryCase.setMember(resolveMember(request.memberId()));
 		}
 		applyEditableFields(recoveryCase, request);
+		applyPdf(recoveryCase, request, recoveryCase);
+		return RecoveryCaseResponse.from(recoveryCaseRepository.save(recoveryCase));
+	}
+
+	@Transactional
+	public RecoveryCaseResponse review(Long id, StaffReportReviewRequest request, UserPrincipal current) {
+		assertCanReview(current);
+		RecoveryCase recoveryCase = recoveryCaseRepository
+				.findById(id)
+				.orElseThrow(() -> new IllegalArgumentException("Recovery case not found"));
+		if (recoveryCase.getSubmissionStatus() != StaffReportStatus.PENDING) {
+			throw new IllegalArgumentException("This recovery case report has already been reviewed");
+		}
+		StaffReportReviewSupport.validateRejectFeedback(request.approved(), request.rejectionReason());
+		recoveryCase.setSubmissionStatus(request.approved() ? StaffReportStatus.APPROVED : StaffReportStatus.REJECTED);
+		recoveryCase.setReviewer(resolveUser(current.id(), "Reviewer"));
+		recoveryCase.setReviewedAt(Instant.now());
+		recoveryCase.setRejectionReason(StaffReportReviewSupport.trimFeedback(request.approved(), request.rejectionReason()));
 		return RecoveryCaseResponse.from(recoveryCaseRepository.save(recoveryCase));
 	}
 
@@ -94,7 +147,17 @@ public class RecoveryCaseCrudService {
 				.findById(id)
 				.orElseThrow(() -> new IllegalArgumentException("Recovery case not found"));
 		assertCanMutate(recoveryCase, current);
+		StaffReportReviewSupport.assertNotApproved(recoveryCase.getSubmissionStatus(), "recovery case", current);
 		recoveryCaseRepository.delete(recoveryCase);
+	}
+
+	private void resetOnStaffResubmit(RecoveryCase recoveryCase) {
+		if (recoveryCase.getSubmissionStatus() == StaffReportStatus.REJECTED) {
+			recoveryCase.setSubmissionStatus(StaffReportStatus.PENDING);
+			recoveryCase.setReviewer(null);
+			recoveryCase.setReviewedAt(null);
+			recoveryCase.setRejectionReason(null);
+		}
 	}
 
 	private void applyEditableFields(RecoveryCase recoveryCase, RecoveryCaseRequest request) {
@@ -124,6 +187,41 @@ public class RecoveryCaseCrudService {
 		recoveryCase.setNotes(trimToNull(request.notes()));
 	}
 
+	private void applyPdf(RecoveryCase recoveryCase, RecoveryCaseRequest request, RecoveryCase existing) {
+		if (!StringUtils.hasText(request.pdfBase64())) {
+			if (existing == null) {
+				throw new IllegalArgumentException("Recovery case report PDF is required");
+			}
+			return;
+		}
+		if (!StringUtils.hasText(request.pdfFileName())) {
+			throw new IllegalArgumentException("PDF file name is required");
+		}
+		byte[] data = decodePdf(request.pdfBase64());
+		if (data.length > MAX_PDF_BYTES) {
+			throw new IllegalArgumentException("PDF is too large (maximum 5 MB)");
+		}
+		recoveryCase.setPdfFileName(request.pdfFileName().trim());
+		recoveryCase.setPdfContentType(
+				StringUtils.hasText(request.pdfContentType())
+						? request.pdfContentType().trim()
+						: MediaType.APPLICATION_PDF_VALUE);
+		recoveryCase.setPdfData(data);
+	}
+
+	private byte[] decodePdf(String pdfBase64) {
+		String raw = pdfBase64.trim();
+		int comma = raw.indexOf(',');
+		if (raw.startsWith("data:") && comma > 0) {
+			raw = raw.substring(comma + 1);
+		}
+		try {
+			return Base64.getDecoder().decode(raw);
+		} catch (IllegalArgumentException ex) {
+			throw new IllegalArgumentException("PDF could not be decoded");
+		}
+	}
+
 	private Member resolveMember(Long memberId) {
 		return memberRepository.findById(memberId).orElseThrow(() -> new IllegalArgumentException("Member not found"));
 	}
@@ -140,10 +238,7 @@ public class RecoveryCaseCrudService {
 	}
 
 	private void assertCanSubmit(UserPrincipal current) {
-		if (canViewAll(current) && current.role() != UserRole.STAFF) {
-			return;
-		}
-		if (isRecoveryOfficerStaff(current)) {
+		if (current.role() == UserRole.ADMIN || current.role() == UserRole.OPMGR || isRecoveryOfficerStaff(current)) {
 			return;
 		}
 		throw new AccessDeniedException("Only recovery officers can record recovery cases");
@@ -160,15 +255,45 @@ public class RecoveryCaseCrudService {
 	}
 
 	private void assertCanMutate(RecoveryCase recoveryCase, UserPrincipal current) {
-		if (canViewAll(current) && current.role() != UserRole.STAFF) {
+		if (StaffReportReviewSupport.isSystemAdmin(current)) {
 			return;
 		}
-		if (isRecoveryOfficerStaff(current)
-				&& recoveryCase.getStaff() != null
-				&& current.id().equals(recoveryCase.getStaff().getId())) {
+		if (recoveryCase.getSubmissionStatus() == StaffReportStatus.REJECTED) {
+			assertCanReviseRejected(recoveryCase, current);
+			return;
+		}
+		if (isRecoveryOfficerStaff(current) && isCaseOwner(recoveryCase, current)) {
 			return;
 		}
 		throw new AccessDeniedException("Not allowed to update this recovery case");
+	}
+
+	private void assertCanReviseRejected(RecoveryCase recoveryCase, UserPrincipal current) {
+		if (recoveryCase.getSubmissionStatus() != StaffReportStatus.REJECTED) {
+			return;
+		}
+		if (StaffReportReviewSupport.isSystemAdmin(current)) {
+			return;
+		}
+		if (isRecoveryOfficerStaff(current) && isCaseOwner(recoveryCase, current)) {
+			return;
+		}
+		throw new AccessDeniedException("Only the staff member who submitted this report can revise it");
+	}
+
+	private boolean isCaseOwner(RecoveryCase recoveryCase, UserPrincipal current) {
+		return recoveryCase.getStaff() != null && current.id().equals(recoveryCase.getStaff().getId());
+	}
+
+	private void assertCanReview(UserPrincipal current) {
+		if (canReview(current)) {
+			return;
+		}
+		throw new AccessDeniedException("Only operations managers can review recovery case reports");
+	}
+
+	private boolean canReview(UserPrincipal current) {
+		return current.role() == UserRole.ADMIN || current.role() == UserRole.OPMGR;
 	}
 
 	private void assertLocationMatchesAssignment(UserPrincipal current, RecoveryCaseRequest request) {

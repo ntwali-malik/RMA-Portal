@@ -1,7 +1,12 @@
 package rma.project.rma.service;
 
+import java.time.Instant;
+import java.util.Base64;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -9,8 +14,10 @@ import org.springframework.util.StringUtils;
 import rma.project.rma.dto.MemberOptionResponse;
 import rma.project.rma.dto.MiningIncidentRequest;
 import rma.project.rma.dto.MiningIncidentResponse;
+import rma.project.rma.dto.StaffReportReviewRequest;
 import rma.project.rma.entity.Member;
 import rma.project.rma.entity.MiningIncident;
+import rma.project.rma.entity.StaffReportStatus;
 import rma.project.rma.entity.StaffFunction;
 import rma.project.rma.entity.User;
 import rma.project.rma.entity.UserRole;
@@ -22,6 +29,8 @@ import rma.project.rma.security.UserPrincipal;
 @Service
 @RequiredArgsConstructor
 public class MiningIncidentCrudService {
+
+	private static final int MAX_PDF_BYTES = 5 * 1024 * 1024;
 
 	private final MiningIncidentRepository incidentRepository;
 	private final MemberRepository memberRepository;
@@ -68,6 +77,28 @@ public class MiningIncidentCrudService {
 		return MiningIncidentResponse.from(incident);
 	}
 
+	@Transactional(readOnly = true)
+	public ResponseEntity<byte[]> getPdf(Long id, UserPrincipal current) {
+		MiningIncident incident = incidentRepository
+				.findById(id)
+				.orElseThrow(() -> new IllegalArgumentException("Mining incident not found"));
+		assertCanRead(incident, current);
+		byte[] data = incident.getPdfData();
+		if (data == null || data.length == 0) {
+			return ResponseEntity.notFound().build();
+		}
+		String contentType = StringUtils.hasText(incident.getPdfContentType())
+				? incident.getPdfContentType()
+				: MediaType.APPLICATION_PDF_VALUE;
+		String fileName = StringUtils.hasText(incident.getPdfFileName())
+				? incident.getPdfFileName()
+				: "mining-incident.pdf";
+		return ResponseEntity.ok()
+				.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + fileName.replace("\"", "") + "\"")
+				.contentType(MediaType.parseMediaType(contentType))
+				.body(data);
+	}
+
 	@Transactional
 	public MiningIncidentResponse create(MiningIncidentRequest request, UserPrincipal current) {
 		assertCanSubmit(current);
@@ -75,7 +106,9 @@ public class MiningIncidentCrudService {
 		MiningIncident incident = new MiningIncident();
 		incident.setMember(resolveMember(request.memberId()));
 		incident.setStaff(resolveUser(current.id(), "Staff member"));
+		incident.setSubmissionStatus(StaffReportStatus.PENDING);
 		applyEditableFields(incident, request);
+		applyPdf(incident, request, null);
 		return MiningIncidentResponse.from(incidentRepository.save(incident));
 	}
 
@@ -85,11 +118,31 @@ public class MiningIncidentCrudService {
 				.findById(id)
 				.orElseThrow(() -> new IllegalArgumentException("Mining incident not found"));
 		assertCanMutate(incident, current);
+		StaffReportReviewSupport.assertNotApproved(incident.getSubmissionStatus(), "mining incident", current);
+		resetOnStaffResubmit(incident);
 		assertLocationMatchesAssignment(current, request);
 		if (request.memberId() != null) {
 			incident.setMember(resolveMember(request.memberId()));
 		}
 		applyEditableFields(incident, request);
+		applyPdf(incident, request, incident);
+		return MiningIncidentResponse.from(incidentRepository.save(incident));
+	}
+
+	@Transactional
+	public MiningIncidentResponse review(Long id, StaffReportReviewRequest request, UserPrincipal current) {
+		assertCanReview(current);
+		MiningIncident incident = incidentRepository
+				.findById(id)
+				.orElseThrow(() -> new IllegalArgumentException("Mining incident not found"));
+		if (incident.getSubmissionStatus() != StaffReportStatus.PENDING) {
+			throw new IllegalArgumentException("This mining incident report has already been reviewed");
+		}
+		StaffReportReviewSupport.validateRejectFeedback(request.approved(), request.rejectionReason());
+		incident.setSubmissionStatus(request.approved() ? StaffReportStatus.APPROVED : StaffReportStatus.REJECTED);
+		incident.setReviewer(resolveUser(current.id(), "Reviewer"));
+		incident.setReviewedAt(Instant.now());
+		incident.setRejectionReason(StaffReportReviewSupport.trimFeedback(request.approved(), request.rejectionReason()));
 		return MiningIncidentResponse.from(incidentRepository.save(incident));
 	}
 
@@ -99,7 +152,17 @@ public class MiningIncidentCrudService {
 				.findById(id)
 				.orElseThrow(() -> new IllegalArgumentException("Mining incident not found"));
 		assertCanMutate(incident, current);
+		StaffReportReviewSupport.assertNotApproved(incident.getSubmissionStatus(), "mining incident", current);
 		incidentRepository.delete(incident);
+	}
+
+	private void resetOnStaffResubmit(MiningIncident incident) {
+		if (incident.getSubmissionStatus() == StaffReportStatus.REJECTED) {
+			incident.setSubmissionStatus(StaffReportStatus.PENDING);
+			incident.setReviewer(null);
+			incident.setReviewedAt(null);
+			incident.setRejectionReason(null);
+		}
 	}
 
 	private void applyEditableFields(MiningIncident incident, MiningIncidentRequest request) {
@@ -129,6 +192,41 @@ public class MiningIncidentCrudService {
 		incident.setNotes(trimToNull(request.notes()));
 	}
 
+	private void applyPdf(MiningIncident incident, MiningIncidentRequest request, MiningIncident existing) {
+		if (!StringUtils.hasText(request.pdfBase64())) {
+			if (existing == null) {
+				throw new IllegalArgumentException("Incident report PDF is required");
+			}
+			return;
+		}
+		if (!StringUtils.hasText(request.pdfFileName())) {
+			throw new IllegalArgumentException("PDF file name is required");
+		}
+		byte[] data = decodePdf(request.pdfBase64());
+		if (data.length > MAX_PDF_BYTES) {
+			throw new IllegalArgumentException("PDF is too large (maximum 5 MB)");
+		}
+		incident.setPdfFileName(request.pdfFileName().trim());
+		incident.setPdfContentType(
+				StringUtils.hasText(request.pdfContentType())
+						? request.pdfContentType().trim()
+						: MediaType.APPLICATION_PDF_VALUE);
+		incident.setPdfData(data);
+	}
+
+	private byte[] decodePdf(String pdfBase64) {
+		String raw = pdfBase64.trim();
+		int comma = raw.indexOf(',');
+		if (raw.startsWith("data:") && comma > 0) {
+			raw = raw.substring(comma + 1);
+		}
+		try {
+			return Base64.getDecoder().decode(raw);
+		} catch (IllegalArgumentException ex) {
+			throw new IllegalArgumentException("PDF could not be decoded");
+		}
+	}
+
 	private Member resolveMember(Long memberId) {
 		return memberRepository.findById(memberId).orElseThrow(() -> new IllegalArgumentException("Member not found"));
 	}
@@ -145,7 +243,7 @@ public class MiningIncidentCrudService {
 	}
 
 	private void assertCanSubmit(UserPrincipal current) {
-		if (canViewAll(current) || isMineEngineerStaff(current)) {
+		if (current.role() == UserRole.ADMIN || current.role() == UserRole.OPMGR || isMineEngineerStaff(current)) {
 			return;
 		}
 		throw new AccessDeniedException("Only mine engineers can record mining incidents");
@@ -167,15 +265,45 @@ public class MiningIncidentCrudService {
 	}
 
 	private void assertCanMutate(MiningIncident incident, UserPrincipal current) {
-		if (canViewAll(current)) {
+		if (StaffReportReviewSupport.isSystemAdmin(current)) {
 			return;
 		}
-		if (isMineEngineerStaff(current)
-				&& incident.getStaff() != null
-				&& current.id().equals(incident.getStaff().getId())) {
+		if (incident.getSubmissionStatus() == StaffReportStatus.REJECTED) {
+			assertCanReviseRejected(incident, current);
+			return;
+		}
+		if (isMineEngineerStaff(current) && isIncidentOwner(incident, current)) {
 			return;
 		}
 		throw new AccessDeniedException("Not allowed to update this mining incident");
+	}
+
+	private void assertCanReviseRejected(MiningIncident incident, UserPrincipal current) {
+		if (incident.getSubmissionStatus() != StaffReportStatus.REJECTED) {
+			return;
+		}
+		if (StaffReportReviewSupport.isSystemAdmin(current)) {
+			return;
+		}
+		if (isMineEngineerStaff(current) && isIncidentOwner(incident, current)) {
+			return;
+		}
+		throw new AccessDeniedException("Only the staff member who submitted this report can revise it");
+	}
+
+	private boolean isIncidentOwner(MiningIncident incident, UserPrincipal current) {
+		return incident.getStaff() != null && current.id().equals(incident.getStaff().getId());
+	}
+
+	private void assertCanReview(UserPrincipal current) {
+		if (canReview(current)) {
+			return;
+		}
+		throw new AccessDeniedException("Only operations managers can review mining incident reports");
+	}
+
+	private boolean canReview(UserPrincipal current) {
+		return current.role() == UserRole.ADMIN || current.role() == UserRole.OPMGR;
 	}
 
 	private void assertLocationMatchesAssignment(UserPrincipal current, MiningIncidentRequest request) {

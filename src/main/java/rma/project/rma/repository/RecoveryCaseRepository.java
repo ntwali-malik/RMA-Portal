@@ -13,6 +13,7 @@ public interface RecoveryCaseRepository extends JpaRepository<RecoveryCase, Long
 			SELECT r FROM RecoveryCase r
 			JOIN FETCH r.member
 			JOIN FETCH r.staff
+			LEFT JOIN FETCH r.reviewer
 			WHERE r.staff.id = :staffId
 			ORDER BY r.recoveryDate DESC, r.id DESC
 			""")
@@ -22,6 +23,7 @@ public interface RecoveryCaseRepository extends JpaRepository<RecoveryCase, Long
 			SELECT r FROM RecoveryCase r
 			JOIN FETCH r.member
 			JOIN FETCH r.staff
+			LEFT JOIN FETCH r.reviewer
 			ORDER BY r.recoveryDate DESC, r.id DESC
 			""")
 	List<RecoveryCase> findAllWithRelations();
@@ -30,6 +32,7 @@ public interface RecoveryCaseRepository extends JpaRepository<RecoveryCase, Long
 			SELECT r FROM RecoveryCase r
 			JOIN FETCH r.member
 			JOIN FETCH r.staff
+			LEFT JOIN FETCH r.reviewer
 			WHERE r.id = :id
 			""")
 	Optional<RecoveryCase> findByIdWithRelations(@Param("id") Long id);

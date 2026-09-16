@@ -10,5 +10,6 @@ public record ExpenseItemRequest(
 		@NotBlank @Size(max = 200) String label,
 		@NotNull @DecimalMin(value = "0.01", inclusive = true) BigDecimal amount,
 		Long employeeId,
-		@DecimalMin(value = "0.0", inclusive = true) BigDecimal communicationAmount
+		@DecimalMin(value = "0.0", inclusive = true) BigDecimal communicationAmount,
+		@DecimalMin(value = "0.0", inclusive = true) BigDecimal transportAmount
 ) {}

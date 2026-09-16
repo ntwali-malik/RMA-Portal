@@ -13,6 +13,7 @@ public interface MiningIncidentRepository extends JpaRepository<MiningIncident, 
 			SELECT i FROM MiningIncident i
 			JOIN FETCH i.member
 			JOIN FETCH i.staff
+			LEFT JOIN FETCH i.reviewer
 			WHERE i.staff.id = :staffId
 			ORDER BY i.incidentDate DESC, i.id DESC
 			""")
@@ -22,6 +23,7 @@ public interface MiningIncidentRepository extends JpaRepository<MiningIncident, 
 			SELECT i FROM MiningIncident i
 			JOIN FETCH i.member
 			JOIN FETCH i.staff
+			LEFT JOIN FETCH i.reviewer
 			WHERE LOWER(i.province) = LOWER(:province)
 			AND LOWER(i.district) = LOWER(:district)
 			ORDER BY i.incidentDate DESC, i.id DESC
@@ -34,6 +36,7 @@ public interface MiningIncidentRepository extends JpaRepository<MiningIncident, 
 			SELECT i FROM MiningIncident i
 			JOIN FETCH i.member
 			JOIN FETCH i.staff
+			LEFT JOIN FETCH i.reviewer
 			ORDER BY i.incidentDate DESC, i.id DESC
 			""")
 	List<MiningIncident> findAllWithRelations();
@@ -42,6 +45,7 @@ public interface MiningIncidentRepository extends JpaRepository<MiningIncident, 
 			SELECT i FROM MiningIncident i
 			JOIN FETCH i.member
 			JOIN FETCH i.staff
+			LEFT JOIN FETCH i.reviewer
 			WHERE i.id = :id
 			""")
 	Optional<MiningIncident> findByIdWithRelations(@Param("id") Long id);

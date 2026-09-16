@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 import rma.project.rma.dto.FieldVisitRequest;
 import rma.project.rma.dto.FieldVisitResponse;
 import rma.project.rma.dto.MemberOptionResponse;
+import rma.project.rma.dto.StaffReportReviewRequest;
 import rma.project.rma.security.UserPrincipal;
 import rma.project.rma.service.FieldVisitCrudService;
 
@@ -30,7 +31,7 @@ public class FieldVisitController {
 	private final FieldVisitCrudService fieldVisitCrudService;
 
 	@GetMapping("/member-options")
-	@PreAuthorize("hasAnyRole('ADMIN', 'OPMGR', 'STAFF')")
+	@PreAuthorize("hasAnyRole('ADMIN', 'OPMGR', 'EXSEC', 'CHAIRMAN', 'STAFF')")
 	public List<MemberOptionResponse> memberOptions() {
 		return fieldVisitCrudService.memberOptions();
 	}
@@ -68,6 +69,15 @@ public class FieldVisitController {
 			@Valid @RequestBody FieldVisitRequest request,
 			@AuthenticationPrincipal UserPrincipal principal) {
 		return fieldVisitCrudService.update(id, request, principal);
+	}
+
+	@PostMapping("/{id:\\d+}/review")
+	@PreAuthorize("hasAnyRole('ADMIN', 'OPMGR')")
+	public FieldVisitResponse review(
+			@PathVariable Long id,
+			@Valid @RequestBody StaffReportReviewRequest request,
+			@AuthenticationPrincipal UserPrincipal principal) {
+		return fieldVisitCrudService.review(id, request, principal);
 	}
 
 	@DeleteMapping("/{id:\\d+}")

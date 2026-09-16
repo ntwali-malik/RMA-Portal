@@ -9,6 +9,8 @@ public record EmployeeResponse(
 		String fullName,
 		String jobTitle,
 		BigDecimal defaultSalary,
+		BigDecimal defaultTransport,
+		BigDecimal defaultCommunication,
 		boolean active,
 		Instant createdAt,
 		Instant updatedAt
@@ -20,6 +22,8 @@ public record EmployeeResponse(
 				employee.getFullName(),
 				employee.getJobTitle(),
 				employee.getDefaultSalary(),
+				employee.getDefaultTransport(),
+				employee.getDefaultCommunication(),
 				employee.isActive(),
 				employee.getCreatedAt(),
 				employee.getUpdatedAt());

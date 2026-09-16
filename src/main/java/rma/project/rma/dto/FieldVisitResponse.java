@@ -3,6 +3,7 @@ package rma.project.rma.dto;
 import java.time.Instant;
 import java.time.LocalDate;
 import rma.project.rma.entity.FieldVisit;
+import rma.project.rma.entity.StaffReportStatus;
 import rma.project.rma.entity.User;
 
 public record FieldVisitResponse(
@@ -18,11 +19,17 @@ public record FieldVisitResponse(
 		boolean hasPdf,
 		String pdfFileName,
 		String pdfContentType,
+		StaffReportStatus submissionStatus,
+		Long reviewerId,
+		String reviewerName,
+		Instant reviewedAt,
+		String rejectionReason,
 		Instant createdAt,
 		Instant updatedAt
 ) {
 
 	public static FieldVisitResponse from(FieldVisit visit) {
+		User reviewer = visit.getReviewer();
 		return new FieldVisitResponse(
 				visit.getId(),
 				visit.getMember() != null ? visit.getMember().getId() : null,
@@ -36,6 +43,11 @@ public record FieldVisitResponse(
 				visit.getPdfData() != null && visit.getPdfData().length > 0,
 				visit.getPdfFileName(),
 				visit.getPdfContentType(),
+				visit.getSubmissionStatus(),
+				reviewer != null ? reviewer.getId() : null,
+				fullName(reviewer),
+				visit.getReviewedAt(),
+				visit.getRejectionReason(),
 				visit.getCreatedAt(),
 				visit.getUpdatedAt());
 	}

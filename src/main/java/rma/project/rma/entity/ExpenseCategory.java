@@ -9,6 +9,7 @@ public enum ExpenseCategory {
 	MAINTENANCE,
 	SALARY,
 	PETTY_CASH,
+	FUND,
 	OTHER
 
 }

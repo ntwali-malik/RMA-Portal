@@ -5,6 +5,7 @@ import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.util.StringUtils;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -14,13 +15,19 @@ public class CorsConfig {
 
 	@Bean
 	public CorsConfigurationSource corsConfigurationSource(
-			@Value("${app.cors.allowed-origins:http://localhost:3000,http://127.0.0.1:3000}") String allowedOrigins) {
-		List<String> origins = Arrays.stream(allowedOrigins.split(","))
-				.map(String::trim)
-				.filter(s -> !s.isEmpty())
-				.toList();
+			@Value("${app.cors.allowed-origins:}") String allowedOrigins,
+			@Value("${app.cors.allowed-origin-patterns:}") String allowedOriginPatterns) {
+		List<String> patterns = splitCsv(allowedOriginPatterns);
+		List<String> origins = splitCsv(allowedOrigins);
+
 		CorsConfiguration config = new CorsConfiguration();
-		config.setAllowedOrigins(origins);
+		if (!patterns.isEmpty()) {
+			config.setAllowedOriginPatterns(patterns);
+		} else if (!origins.isEmpty()) {
+			config.setAllowedOrigins(origins);
+		} else {
+			config.setAllowedOriginPatterns(List.of("http://localhost:*", "http://127.0.0.1:*"));
+		}
 		config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
 		config.setAllowedHeaders(List.of("*"));
 		config.setAllowCredentials(true);
@@ -29,5 +36,12 @@ public class CorsConfig {
 		UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
 		source.registerCorsConfiguration("/**", config);
 		return source;
+	}
+
+	private static List<String> splitCsv(String raw) {
+		if (!StringUtils.hasText(raw)) {
+			return List.of();
+		}
+		return Arrays.stream(raw.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
 	}
 }

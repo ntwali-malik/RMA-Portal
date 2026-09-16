@@ -518,6 +518,34 @@ public class DbCompatibilityMigration implements ApplicationRunner {
 					"""
 					DO $$
 					BEGIN
+					  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'expenses') THEN
+					    ALTER TABLE expenses DROP CONSTRAINT IF EXISTS expenses_category_check;
+					    ALTER TABLE expenses ADD CONSTRAINT expenses_category_check CHECK (
+					      category IN (
+					        'TRANSPORT',
+					        'OFFICE_SUPPLIES',
+					        'INTERNET',
+					        'UTILITIES',
+					        'MAINTENANCE',
+					        'SALARY',
+					        'PETTY_CASH',
+					        'FUND',
+					        'OTHER'
+					      )
+					    );
+					  END IF;
+					END $$;
+					""");
+			log.info("expenses.category check constraint includes FUND");
+		} catch (Exception ex) {
+			log.warn("Skipped expenses FUND category migration: {}", ex.getMessage());
+		}
+
+		try {
+			jdbcTemplate.execute(
+					"""
+					DO $$
+					BEGIN
 					  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'users') THEN
 					    ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password boolean NOT NULL DEFAULT false;
 					  END IF;
@@ -774,6 +802,37 @@ public class DbCompatibilityMigration implements ApplicationRunner {
 			log.info("salary communication amount column is ready");
 		} catch (Exception ex) {
 			log.warn("Skipped salary communication amount migration: {}", ex.getMessage());
+		}
+
+		try {
+			jdbcTemplate.execute(
+					"""
+					DO $$
+					BEGIN
+					  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'expense_items') THEN
+					    ALTER TABLE expense_items ADD COLUMN IF NOT EXISTS transport_amount numeric(19, 2) NOT NULL DEFAULT 0;
+					  END IF;
+					END $$;
+					""");
+			log.info("salary transport amount column is ready");
+		} catch (Exception ex) {
+			log.warn("Skipped salary transport amount migration: {}", ex.getMessage());
+		}
+
+		try {
+			jdbcTemplate.execute(
+					"""
+					DO $$
+					BEGIN
+					  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'employees') THEN
+					    ALTER TABLE employees ADD COLUMN IF NOT EXISTS default_transport numeric(19, 2);
+					    ALTER TABLE employees ADD COLUMN IF NOT EXISTS default_communication numeric(19, 2);
+					  END IF;
+					END $$;
+					""");
+			log.info("employee transport and communication columns are ready");
+		} catch (Exception ex) {
+			log.warn("Skipped employee transport/communication migration: {}", ex.getMessage());
 		}
 	}
 }

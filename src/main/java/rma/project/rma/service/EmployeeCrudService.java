@@ -43,6 +43,8 @@ public class EmployeeCrudService {
 		employee.setFullName(request.fullName().trim());
 		employee.setJobTitle(trimToNull(request.jobTitle()));
 		employee.setDefaultSalary(request.defaultSalary());
+		employee.setDefaultTransport(request.defaultTransport());
+		employee.setDefaultCommunication(request.defaultCommunication());
 		employee.setActive(request.active() == null || request.active());
 		return EmployeeResponse.from(employeeRepository.save(employee));
 	}
@@ -59,6 +61,12 @@ public class EmployeeCrudService {
 		}
 		if (request.defaultSalary() != null) {
 			employee.setDefaultSalary(request.defaultSalary());
+		}
+		if (request.defaultTransport() != null) {
+			employee.setDefaultTransport(request.defaultTransport());
+		}
+		if (request.defaultCommunication() != null) {
+			employee.setDefaultCommunication(request.defaultCommunication());
 		}
 		if (request.active() != null) {
 			employee.setActive(request.active());

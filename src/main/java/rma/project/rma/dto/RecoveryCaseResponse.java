@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import rma.project.rma.entity.RecoveryCase;
+import rma.project.rma.entity.StaffReportStatus;
 import rma.project.rma.entity.User;
 
 public record RecoveryCaseResponse(
@@ -37,11 +38,20 @@ public record RecoveryCaseResponse(
 		LocalDate nextFollowUpDate,
 		String summary,
 		String notes,
+		boolean hasPdf,
+		String pdfFileName,
+		String pdfContentType,
+		StaffReportStatus submissionStatus,
+		Long reviewerId,
+		String reviewerName,
+		Instant reviewedAt,
+		String rejectionReason,
 		Instant createdAt,
 		Instant updatedAt
 ) {
 
 	public static RecoveryCaseResponse from(RecoveryCase recoveryCase) {
+		User reviewer = recoveryCase.getReviewer();
 		return new RecoveryCaseResponse(
 				recoveryCase.getId(),
 				recoveryCase.getReferenceNumber(),
@@ -73,6 +83,14 @@ public record RecoveryCaseResponse(
 				recoveryCase.getNextFollowUpDate(),
 				recoveryCase.getSummary(),
 				recoveryCase.getNotes(),
+				recoveryCase.getPdfData() != null && recoveryCase.getPdfData().length > 0,
+				recoveryCase.getPdfFileName(),
+				recoveryCase.getPdfContentType(),
+				recoveryCase.getSubmissionStatus(),
+				reviewer != null ? reviewer.getId() : null,
+				fullName(reviewer),
+				recoveryCase.getReviewedAt(),
+				recoveryCase.getRejectionReason(),
 				recoveryCase.getCreatedAt(),
 				recoveryCase.getUpdatedAt());
 	}

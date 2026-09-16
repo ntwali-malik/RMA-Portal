@@ -1,6 +1,7 @@
 package rma.project.rma.dto;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Set;
 import rma.project.rma.entity.Member;
 import rma.project.rma.entity.MemberStatus;
@@ -11,7 +12,9 @@ public record MemberResponse(
 		String companyName,
 		String tinNumber,
 		String miningLicenseNumber,
+		LocalDate miningLicenseExpiry,
 		String traderLicenseNumber,
+		LocalDate traderLicenseExpiry,
 		String district,
 		String province,
 		String sector,
@@ -44,7 +47,9 @@ public record MemberResponse(
 				m.getCompanyName(),
 				m.getTinNumber(),
 				m.getMiningLicenseNumber(),
+				m.getMiningLicenseExpiry(),
 				m.getTraderLicenseNumber(),
+				m.getTraderLicenseExpiry(),
 				m.getDistrict(),
 				m.getProvince(),
 				m.getSector(),

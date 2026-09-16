@@ -32,5 +32,8 @@ public record RecoveryCaseRequest(
 		boolean followUpRequired,
 		LocalDate nextFollowUpDate,
 		@NotBlank @Size(max = 4000) String summary,
-		@Size(max = 2000) String notes
+		@Size(max = 2000) String notes,
+		@Size(max = 255) String pdfFileName,
+		@Size(max = 100) String pdfContentType,
+		@Size(max = 10_000_000) String pdfBase64
 ) {}

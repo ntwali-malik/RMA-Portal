@@ -4,6 +4,7 @@ import jakarta.validation.Valid;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 import rma.project.rma.dto.MemberOptionResponse;
 import rma.project.rma.dto.RecoveryCaseRequest;
 import rma.project.rma.dto.RecoveryCaseResponse;
+import rma.project.rma.dto.StaffReportReviewRequest;
 import rma.project.rma.security.UserPrincipal;
 import rma.project.rma.service.RecoveryCaseCrudService;
 
@@ -29,7 +31,7 @@ public class RecoveryCaseController {
 	private final RecoveryCaseCrudService recoveryCaseCrudService;
 
 	@GetMapping("/member-options")
-	@PreAuthorize("hasAnyRole('ADMIN', 'OPMGR', 'EXSEC', 'FINANCE', 'STAFF')")
+	@PreAuthorize("hasAnyRole('ADMIN', 'OPMGR', 'EXSEC', 'FINANCE', 'CHAIRMAN', 'STAFF')")
 	public List<MemberOptionResponse> memberOptions(@AuthenticationPrincipal UserPrincipal principal) {
 		return recoveryCaseCrudService.memberOptions(principal);
 	}
@@ -44,6 +46,12 @@ public class RecoveryCaseController {
 	@PreAuthorize("hasAnyRole('ADMIN', 'OPMGR', 'EXSEC', 'FINANCE', 'CHAIRMAN', 'STAFF')")
 	public RecoveryCaseResponse get(@PathVariable Long id, @AuthenticationPrincipal UserPrincipal principal) {
 		return recoveryCaseCrudService.getById(id, principal);
+	}
+
+	@GetMapping("/{id:\\d+}/pdf")
+	@PreAuthorize("hasAnyRole('ADMIN', 'OPMGR', 'EXSEC', 'FINANCE', 'CHAIRMAN', 'STAFF')")
+	public ResponseEntity<byte[]> pdf(@PathVariable Long id, @AuthenticationPrincipal UserPrincipal principal) {
+		return recoveryCaseCrudService.getPdf(id, principal);
 	}
 
 	@PostMapping
@@ -61,6 +69,15 @@ public class RecoveryCaseController {
 			@Valid @RequestBody RecoveryCaseRequest request,
 			@AuthenticationPrincipal UserPrincipal principal) {
 		return recoveryCaseCrudService.update(id, request, principal);
+	}
+
+	@PostMapping("/{id:\\d+}/review")
+	@PreAuthorize("hasAnyRole('ADMIN', 'OPMGR')")
+	public RecoveryCaseResponse review(
+			@PathVariable Long id,
+			@Valid @RequestBody StaffReportReviewRequest request,
+			@AuthenticationPrincipal UserPrincipal principal) {
+		return recoveryCaseCrudService.review(id, request, principal);
 	}
 
 	@DeleteMapping("/{id:\\d+}")

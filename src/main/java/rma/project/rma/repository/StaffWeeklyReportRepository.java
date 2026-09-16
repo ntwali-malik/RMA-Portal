@@ -17,6 +17,7 @@ public interface StaffWeeklyReportRepository extends JpaRepository<StaffWeeklyRe
 	@Query("""
 			SELECT r FROM StaffWeeklyReport r
 			JOIN FETCH r.staff
+			LEFT JOIN FETCH r.reviewer
 			WHERE r.staff.id = :staffId
 			ORDER BY r.weekStart DESC, r.id DESC
 			""")
@@ -25,6 +26,7 @@ public interface StaffWeeklyReportRepository extends JpaRepository<StaffWeeklyRe
 	@Query("""
 			SELECT r FROM StaffWeeklyReport r
 			JOIN FETCH r.staff
+			LEFT JOIN FETCH r.reviewer
 			ORDER BY r.weekStart DESC, r.staff.lastName ASC, r.id DESC
 			""")
 	List<StaffWeeklyReport> findAllWithRelations();
@@ -32,6 +34,7 @@ public interface StaffWeeklyReportRepository extends JpaRepository<StaffWeeklyRe
 	@Query("""
 			SELECT r FROM StaffWeeklyReport r
 			JOIN FETCH r.staff
+			LEFT JOIN FETCH r.reviewer
 			WHERE r.id = :id
 			""")
 	Optional<StaffWeeklyReport> findByIdWithRelations(@Param("id") Long id);

@@ -2,6 +2,8 @@ package rma.project.rma.entity;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -52,6 +54,20 @@ public class StaffWeeklyReport {
 	@Lob
 	@Column(name = "pdf_data")
 	private byte[] pdfData;
+
+	@Enumerated(EnumType.STRING)
+	@Column(name = "submission_status", nullable = false, length = 20)
+	private StaffReportStatus submissionStatus = StaffReportStatus.PENDING;
+
+	@ManyToOne(fetch = FetchType.LAZY)
+	@JoinColumn(name = "reviewer_id")
+	private User reviewer;
+
+	@Column(name = "reviewed_at")
+	private Instant reviewedAt;
+
+	@Column(name = "rejection_reason", length = 500)
+	private String rejectionReason;
 
 	@Column(name = "created_at", nullable = false, updatable = false)
 	@CreationTimestamp

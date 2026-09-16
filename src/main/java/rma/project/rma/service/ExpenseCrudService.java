@@ -4,7 +4,9 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -37,6 +39,10 @@ public class ExpenseCrudService {
 
 	private static final int MAX_ITEMS = 100;
 	private static final int MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
+	private static final Set<ExpenseCategory> FINANCE_ONLY_CATEGORIES = EnumSet.of(
+			ExpenseCategory.SALARY,
+			ExpenseCategory.PETTY_CASH,
+			ExpenseCategory.FUND);
 
 	private final ExpenseRepository expenseRepository;
 	private final UserRepository userRepository;
@@ -61,7 +67,7 @@ public class ExpenseCrudService {
 
 	@Transactional
 	public ExpenseResponse create(ExpenseCrudRequest request, UserPrincipal current) {
-		assertPettyCashCategoryAllowed(request.category(), current.role());
+		assertFinanceOnlyCategoryAllowed(request.category(), current.role());
 		Expense expense = new Expense();
 		User actor = resolveUser(current.id(), "Current user");
 		applyEditableFields(expense, request);
@@ -93,7 +99,7 @@ public class ExpenseCrudService {
 				.findByIdWithItems(id)
 				.orElseThrow(() -> new IllegalArgumentException("Expense not found"));
 		assertCanEdit(expense, current);
-		assertPettyCashCategoryAllowed(request.category(), current.role());
+		assertFinanceOnlyCategoryAllowed(request.category(), current.role());
 		applyEditableFields(expense, request);
 		applyAttachment(expense, request, expense);
 		validatePettyCashAttachment(expense, request.category(), current.role());
@@ -280,12 +286,13 @@ public class ExpenseCrudService {
 		}
 	}
 
-	private void assertPettyCashCategoryAllowed(ExpenseCategory category, UserRole role) {
-		if (category != ExpenseCategory.PETTY_CASH) {
+	private void assertFinanceOnlyCategoryAllowed(ExpenseCategory category, UserRole role) {
+		if (!FINANCE_ONLY_CATEGORIES.contains(category)) {
 			return;
 		}
 		if (role != UserRole.FINANCE && role != UserRole.ADMIN) {
-			throw new AccessDeniedException("Only finance can submit petty cash replenishment requests");
+			throw new AccessDeniedException("Only finance can submit " + category.name().toLowerCase().replace('_', ' ')
+					+ " expense requests");
 		}
 	}
 
@@ -317,8 +324,10 @@ public class ExpenseCrudService {
 			item.setExpense(expense);
 			item.setLabel(itemRequest.label().trim());
 			item.setAmount(itemRequest.amount());
-			BigDecimal communicationAmount = normalizeCommunicationAmount(itemRequest.communicationAmount());
+			BigDecimal communicationAmount = normalizeAllowanceAmount(itemRequest.communicationAmount());
+			BigDecimal transportAmount = normalizeAllowanceAmount(itemRequest.transportAmount());
 			item.setCommunicationAmount(communicationAmount);
+			item.setTransportAmount(transportAmount);
 			item.setLineOrder(order++);
 			if (itemRequest.employeeId() != null) {
 				Employee employee = employeeRepository
@@ -328,10 +337,13 @@ public class ExpenseCrudService {
 				if (!StringUtils.hasText(item.getLabel())) {
 					item.setLabel(employee.getFullName());
 				}
-				if (expense.getCategory() == ExpenseCategory.SALARY
-						&& itemRequest.amount().compareTo(communicationAmount) < 0) {
-					throw new IllegalArgumentException(
-							"Salary line total must be at least the communication amount for " + item.getLabel());
+				if (expense.getCategory() == ExpenseCategory.SALARY) {
+					BigDecimal allowances = communicationAmount.add(transportAmount);
+					if (itemRequest.amount().compareTo(allowances) < 0) {
+						throw new IllegalArgumentException(
+								"Salary line total must be at least the transport and communication amounts for "
+										+ item.getLabel());
+					}
 				}
 			}
 			expense.getItems().add(item);
@@ -441,18 +453,20 @@ public class ExpenseCrudService {
 			return;
 		}
 		for (ExpenseItemRequest item : itemRequests) {
-			BigDecimal communication = normalizeCommunicationAmount(item.communicationAmount());
-			if (communication.compareTo(item.amount()) > 0) {
+			BigDecimal communication = normalizeAllowanceAmount(item.communicationAmount());
+			BigDecimal transport = normalizeAllowanceAmount(item.transportAmount());
+			BigDecimal allowances = communication.add(transport);
+			if (allowances.compareTo(item.amount()) > 0) {
 				throw new IllegalArgumentException(
-						"Communication amount cannot exceed the line total for " + item.label().trim());
+						"Transport and communication amounts cannot exceed the line total for " + item.label().trim());
 			}
 		}
 	}
 
-	private static BigDecimal normalizeCommunicationAmount(BigDecimal communicationAmount) {
-		if (communicationAmount == null || communicationAmount.compareTo(BigDecimal.ZERO) < 0) {
+	private static BigDecimal normalizeAllowanceAmount(BigDecimal amount) {
+		if (amount == null || amount.compareTo(BigDecimal.ZERO) < 0) {
 			return BigDecimal.ZERO;
 		}
-		return communicationAmount;
+		return amount;
 	}
 }

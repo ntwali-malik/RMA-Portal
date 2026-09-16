@@ -3,6 +3,7 @@ package rma.project.rma.dto;
 import java.time.Instant;
 import java.time.LocalDate;
 import rma.project.rma.entity.StaffFunction;
+import rma.project.rma.entity.StaffReportStatus;
 import rma.project.rma.entity.StaffWeeklyReport;
 import rma.project.rma.entity.User;
 
@@ -17,12 +18,18 @@ public record StaffWeeklyReportResponse(
 		boolean hasPdf,
 		String pdfFileName,
 		String pdfContentType,
+		StaffReportStatus submissionStatus,
+		Long reviewerId,
+		String reviewerName,
+		Instant reviewedAt,
+		String rejectionReason,
 		Instant createdAt,
 		Instant updatedAt
 ) {
 
 	public static StaffWeeklyReportResponse from(StaffWeeklyReport report) {
 		User staff = report.getStaff();
+		User reviewer = report.getReviewer();
 		return new StaffWeeklyReportResponse(
 				report.getId(),
 				staff != null ? staff.getId() : null,
@@ -34,6 +41,11 @@ public record StaffWeeklyReportResponse(
 				report.getPdfData() != null && report.getPdfData().length > 0,
 				report.getPdfFileName(),
 				report.getPdfContentType(),
+				report.getSubmissionStatus(),
+				reviewer != null ? reviewer.getId() : null,
+				fullName(reviewer),
+				report.getReviewedAt(),
+				report.getRejectionReason(),
 				report.getCreatedAt(),
 				report.getUpdatedAt());
 	}

@@ -40,6 +40,9 @@ public class ExpenseItem {
 	@Column(name = "communication_amount", precision = 19, scale = 2)
 	private BigDecimal communicationAmount = BigDecimal.ZERO;
 
+	@Column(name = "transport_amount", precision = 19, scale = 2)
+	private BigDecimal transportAmount = BigDecimal.ZERO;
+
 	@Column(name = "line_order", nullable = false)
 	private int lineOrder;
 }

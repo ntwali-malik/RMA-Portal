@@ -13,5 +13,8 @@ public record EnvironmentalInspectionRequest(
 		@NotBlank @Size(max = 100) String district,
 		@NotBlank @Size(max = 100) String sector,
 		@NotBlank @Size(max = 100) String cell,
-		@NotBlank @Size(max = 100) String village
+		@NotBlank @Size(max = 100) String village,
+		@Size(max = 255) String pdfFileName,
+		@Size(max = 100) String pdfContentType,
+		@Size(max = 10_000_000) String pdfBase64
 ) {}
