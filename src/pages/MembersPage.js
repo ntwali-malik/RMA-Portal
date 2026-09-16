@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   createMember,
   deleteMember,
@@ -9,6 +9,14 @@ import {
 import { clearStoredToken } from '../auth/authStorage';
 import { ApiError } from '../services/userService';
 import { formatMemberRoles, memberRoles } from '../utils/memberRoles';
+import {
+  formatLicenseExpiryDate,
+  formatLicenseExpiryStatus,
+  getMemberLicenseEntries,
+  getMemberWorstLicenseStatus,
+  licenseExpiryStatusClass,
+  memberMatchesLicenseFilter,
+} from '../utils/memberLicenseExpiry';
 import { canMutateMemberFor, canCreateMembersFor, getCurrentRole } from '../auth/authSession';
 import LocationCascade from '../components/LocationCascade';
 import FeedbackModal from '../components/FeedbackModal';
@@ -20,7 +28,9 @@ const emptyForm = {
   companyName: '',
   tinNumber: '',
   miningLicenseNumber: '',
+  miningLicenseExpiry: '',
   traderLicenseNumber: '',
+  traderLicenseExpiry: '',
   province: '',
   district: '',
   sector: '',
@@ -45,6 +55,14 @@ const emptyForm = {
   roleMineralTrader: false,
   status: 'ACTIVE',
 };
+
+const LICENSE_FILTERS = [
+  { value: '', label: 'All licenses' },
+  { value: 'ATTENTION', label: 'Needs attention' },
+  { value: 'EXPIRED', label: 'Expired' },
+  { value: 'EXPIRING_SOON', label: 'Expiring soon' },
+  { value: 'VALID', label: 'Valid' },
+];
 
 const MINING_FIELD_KEYS = [
   'mineManager',
@@ -108,27 +126,47 @@ function buildMemberPayload(form) {
   };
   if (form.roleMiningCompany) {
     payload.miningLicenseNumber = form.miningLicenseNumber?.trim() || null;
+    payload.miningLicenseExpiry = form.miningLicenseExpiry?.trim() || null;
     MINING_FIELD_KEYS.forEach((key) => {
       payload[key] = form[key]?.trim() || null;
     });
   } else {
     payload.miningLicenseNumber = null;
+    payload.miningLicenseExpiry = null;
     MINING_FIELD_KEYS.forEach((key) => {
       payload[key] = null;
     });
   }
   if (form.roleMineralTrader) {
     payload.traderLicenseNumber = form.traderLicenseNumber?.trim() || null;
+    payload.traderLicenseExpiry = form.traderLicenseExpiry?.trim() || null;
     TRADER_FIELD_KEYS.forEach((key) => {
       payload[key] = form[key]?.trim() || null;
     });
   } else {
     payload.traderLicenseNumber = null;
+    payload.traderLicenseExpiry = null;
     TRADER_FIELD_KEYS.forEach((key) => {
       payload[key] = null;
     });
   }
   return payload;
+}
+
+function toDateInputValue(value) {
+  if (!value) return '';
+  const raw = String(value).trim();
+  const iso = /^(\d{4}-\d{2}-\d{2})/.exec(raw);
+  return iso ? iso[1] : '';
+}
+
+function LicenseStatusPill({ status }) {
+  if (!status) return null;
+  return (
+    <span className={licenseExpiryStatusClass(status)}>
+      {formatLicenseExpiryStatus(status)}
+    </span>
+  );
 }
 
 function PersonnelContactRow({ nameLabel, nameField, contactLabel, contactField, form, onFieldChange }) {
@@ -181,11 +219,16 @@ export default function MembersPage({
   canMutateMember = (member) => canMutateMemberFor(userRole, member),
 }) {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [members, setMembers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState(null);
   const [saving, setSaving] = useState(false);
   const [query, setQuery] = useState('');
+  const [licenseFilter, setLicenseFilter] = useState(() => {
+    const raw = String(searchParams.get('license') || '').trim().toUpperCase();
+    return LICENSE_FILTERS.some((f) => f.value === raw) ? raw : '';
+  });
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingMember, setEditingMember] = useState(null);
   const [actionMember, setActionMember] = useState(null);
@@ -225,6 +268,13 @@ export default function MembersPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    const raw = String(searchParams.get('license') || '').trim().toUpperCase();
+    if (LICENSE_FILTERS.some((f) => f.value === raw)) {
+      setLicenseFilter(raw);
+    }
+  }, [searchParams]);
+
   function openCreateModal() {
     setEditingMember(null);
     setForm(emptyForm);
@@ -248,7 +298,9 @@ export default function MembersPage({
       companyName: member.companyName || '',
       tinNumber: member.tinNumber || '',
       miningLicenseNumber: member.miningLicenseNumber || '',
+      miningLicenseExpiry: toDateInputValue(member.miningLicenseExpiry),
       traderLicenseNumber: member.traderLicenseNumber || '',
+      traderLicenseExpiry: toDateInputValue(member.traderLicenseExpiry),
       province,
       district: member.district || '',
       sector: member.sector || '',
@@ -290,10 +342,16 @@ export default function MembersPage({
         [name]: type === 'checkbox' ? checked : value,
       };
       if (name === 'roleMiningCompany' && !checked) {
-        Object.assign(next, blankFields(MINING_FIELD_KEYS), { miningLicenseNumber: '' });
+        Object.assign(next, blankFields(MINING_FIELD_KEYS), {
+          miningLicenseNumber: '',
+          miningLicenseExpiry: '',
+        });
       }
       if (name === 'roleMineralTrader' && !checked) {
-        Object.assign(next, blankFields(TRADER_FIELD_KEYS), { traderLicenseNumber: '' });
+        Object.assign(next, blankFields(TRADER_FIELD_KEYS), {
+          traderLicenseNumber: '',
+          traderLicenseExpiry: '',
+        });
       }
       return next;
     });
@@ -336,6 +394,11 @@ export default function MembersPage({
         setSaving(false);
         return;
       }
+      if (!payload.miningLicenseExpiry) {
+        showFeedback('Mining license expiry date is required for mining companies.', VALIDATION_FEEDBACK_TITLE);
+        setSaving(false);
+        return;
+      }
       if (!payload.sector?.trim() || !payload.cell?.trim() || !payload.village?.trim()) {
         showFeedback('Mining companies require the full site location down to village level.', VALIDATION_FEEDBACK_TITLE);
         setSaving(false);
@@ -351,10 +414,17 @@ export default function MembersPage({
         return;
       }
     }
-    if (payload.roles.includes('MINERAL_TRADER') && !payload.traderLicenseNumber?.trim()) {
-      showFeedback('Trader license number is required for mineral traders.', VALIDATION_FEEDBACK_TITLE);
-      setSaving(false);
-      return;
+    if (payload.roles.includes('MINERAL_TRADER')) {
+      if (!payload.traderLicenseNumber?.trim()) {
+        showFeedback('Trader license number is required for mineral traders.', VALIDATION_FEEDBACK_TITLE);
+        setSaving(false);
+        return;
+      }
+      if (!payload.traderLicenseExpiry) {
+        showFeedback('Trader license expiry date is required for mineral traders.', VALIDATION_FEEDBACK_TITLE);
+        setSaving(false);
+        return;
+      }
     }
     try {
       if (editingMember?.id != null) {
@@ -399,9 +469,26 @@ export default function MembersPage({
 
   const filteredMembers = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return members;
-    return members.filter((m) =>
-      [m.companyName, m.tinNumber, m.miningLicenseNumber, m.traderLicenseNumber, m.district, m.representativeName, m.email, m.phone, m.status]
+    return members.filter((m) => {
+      if (!memberMatchesLicenseFilter(m, licenseFilter)) return false;
+      if (!q) return true;
+      const licenseStatusLabels = getMemberLicenseEntries(m)
+        .map((e) => formatLicenseExpiryStatus(e.status))
+        .join(' ');
+      return [
+        m.companyName,
+        m.tinNumber,
+        m.miningLicenseNumber,
+        m.traderLicenseNumber,
+        m.miningLicenseExpiry,
+        m.traderLicenseExpiry,
+        licenseStatusLabels,
+        m.district,
+        m.representativeName,
+        m.email,
+        m.phone,
+        m.status,
+      ]
         .concat([
           ...memberRoles(m),
           m.mineManager,
@@ -418,9 +505,23 @@ export default function MembersPage({
           m.chiefFinanceOfficerContact,
         ])
         .filter(Boolean)
-        .some((v) => String(v).toLowerCase().includes(q))
-    );
-  }, [members, query]);
+        .some((v) => String(v).toLowerCase().includes(q));
+    });
+  }, [members, query, licenseFilter]);
+
+  const licenseAttention = useMemo(() => {
+    let expired = 0;
+    let soon = 0;
+    let missing = 0;
+    members.forEach((m) => {
+      getMemberLicenseEntries(m).forEach((entry) => {
+        if (entry.status === 'EXPIRED') expired += 1;
+        else if (entry.status === 'EXPIRING_SOON') soon += 1;
+        else if (entry.status === 'MISSING') missing += 1;
+      });
+    });
+    return { expired, soon, missing, total: expired + soon + missing };
+  }, [members]);
 
   return (
     <>
@@ -444,7 +545,35 @@ export default function MembersPage({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
+            <label className="members-license-filter">
+              <span className="sr-only">License status</span>
+              <select value={licenseFilter} onChange={(e) => setLicenseFilter(e.target.value)}>
+                {LICENSE_FILTERS.map((opt) => (
+                  <option key={opt.value || 'all'} value={opt.value}>{opt.label}</option>
+                ))}
+              </select>
+            </label>
           </section>
+
+          {licenseAttention.total > 0 ? (
+            <section className="members-license-alert" aria-live="polite">
+              <div className="members-license-alert-text">
+                <strong>License follow-up</strong>
+                <span>
+                  {[
+                    licenseAttention.expired ? `${licenseAttention.expired} expired` : null,
+                    licenseAttention.soon ? `${licenseAttention.soon} expiring soon` : null,
+                    licenseAttention.missing ? `${licenseAttention.missing} missing expiry` : null,
+                  ].filter(Boolean).join(' · ')}
+                </span>
+              </div>
+              {licenseFilter !== 'ATTENTION' ? (
+                <button type="button" className="btn-secondary members-license-alert-btn" onClick={() => setLicenseFilter('ATTENTION')}>
+                  Show needs attention
+                </button>
+              ) : null}
+            </section>
+          ) : null}
 
           <section className="members-table-card">
             {loading ? (
@@ -470,13 +599,18 @@ export default function MembersPage({
                         </td>
                       </tr>
                     ) : (
-                      filteredMembers.map((member) => (
+                      filteredMembers.map((member) => {
+                        const worstLicense = getMemberWorstLicenseStatus(member);
+                        return (
                         <tr key={member.id}>
                           <td data-label="Company">
                             <div className="member-company-cell">
                               <span className="member-company-name">{member.companyName}</span>
                               {member.district ? (
                                 <span className="member-company-meta">{member.district}</span>
+                              ) : null}
+                              {worstLicense && worstLicense !== 'VALID' ? (
+                                <LicenseStatusPill status={worstLicense} />
                               ) : null}
                             </div>
                           </td>
@@ -503,7 +637,8 @@ export default function MembersPage({
                             </button>
                           </td>
                         </tr>
-                      ))
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
@@ -616,6 +751,16 @@ export default function MembersPage({
                         placeholder="Unique mining company license"
                       />
                     </label>
+                    <label className="member-form-field">
+                      <span className="member-form-label">Mining license expiry</span>
+                      <input
+                        type="date"
+                        name="miningLicenseExpiry"
+                        value={form.miningLicenseExpiry}
+                        onChange={onFieldChange}
+                        required
+                      />
+                    </label>
                   </div>
                   <div className="member-personnel-grid">
                     <PersonnelContactRow
@@ -667,6 +812,16 @@ export default function MembersPage({
                         required
                         maxLength={64}
                         placeholder="Unique mineral trader license"
+                      />
+                    </label>
+                    <label className="member-form-field">
+                      <span className="member-form-label">Trader license expiry</span>
+                      <input
+                        type="date"
+                        name="traderLicenseExpiry"
+                        value={form.traderLicenseExpiry}
+                        onChange={onFieldChange}
+                        required
                       />
                     </label>
                   </div>
@@ -795,11 +950,21 @@ export default function MembersPage({
                   {memberRoles(viewMember).includes('MINING_COMPANY') ? (
                     <>
                       <dt>Mining license</dt><dd>{viewMember.miningLicenseNumber || '—'}</dd>
+                      <dt>Mining license expiry</dt>
+                      <dd className="member-license-expiry-dd">
+                        <span>{formatLicenseExpiryDate(viewMember.miningLicenseExpiry)}</span>
+                        <LicenseStatusPill status={getMemberLicenseEntries(viewMember).find((e) => e.kind === 'mining')?.status} />
+                      </dd>
                     </>
                   ) : null}
                   {memberRoles(viewMember).includes('MINERAL_TRADER') ? (
                     <>
                       <dt>Trader license</dt><dd>{viewMember.traderLicenseNumber || '—'}</dd>
+                      <dt>Trader license expiry</dt>
+                      <dd className="member-license-expiry-dd">
+                        <span>{formatLicenseExpiryDate(viewMember.traderLicenseExpiry)}</span>
+                        <LicenseStatusPill status={getMemberLicenseEntries(viewMember).find((e) => e.kind === 'trader')?.status} />
+                      </dd>
                     </>
                   ) : null}
                   <dt>Location</dt>

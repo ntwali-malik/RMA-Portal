@@ -86,6 +86,7 @@ import RecoveryCasesPage from './RecoveryCasesPage';
 import WeeklyReportsPage from './WeeklyReportsPage';
 import TravelClearancePage from './TravelClearancePage';
 import LeaveClearancePage from './LeaveClearancePage';
+import NotificationsBell from '../components/NotificationsBell';
 import './dashboard.css';
 import './chairmanDashboard.css';
 import './reportsPage.css';
@@ -2605,10 +2606,12 @@ export default function RmaDashboard() {
               </div>
             ) : null}
             <span className="role-badge">{formatRoleLabel(userRole) || 'Guest'}</span>
-            <button type="button" className="topbar-bell" aria-label="Notifications">
-              <Ic d="M18 8a6 6 0 10-12 0c0 7-3 8-3 8h18s-3-1-3-8 M13.73 21a2 2 0 01-3.46 0" size={16} />
-              <span className="topbar-bell-dot" />
-            </button>
+            <NotificationsBell
+              role={userRole}
+              userId={currentUserId}
+              user={user}
+              enabled={!loading && Boolean(userRole)}
+            />
             <div className="topbar-user">
               <span className="topbar-user-name">{accountLabel}</span>
               <div className="topbar-avatar" title={accountLabel}>{initials}</div>

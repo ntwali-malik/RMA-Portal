@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf';
 import {
   drawClearancePdfFooter,
   drawClearancePdfHeader,
+  drawExecutiveSecretarySignature,
   drawInlineField,
   formatPdfDate,
   getKigaliTodayIso,
@@ -79,9 +80,10 @@ export async function generateLeaveClearancePdf(form, options = {}) {
   doc.setFontSize(10);
   doc.setTextColor(40, 40, 40);
   doc.text(`Done at Kigali on ${formatPdfDate(doneAtKigaliOn)}`, margin, y);
+  y = drawExecutiveSecretarySignature(doc, margin, y);
 
   if (status && status !== 'PENDING') {
-    y += 14;
+    y += 12;
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(11);
     doc.setTextColor(status === 'APPROVED' ? 22 : 160, status === 'APPROVED' ? 120 : 40, status === 'APPROVED' ? 60 : 40);

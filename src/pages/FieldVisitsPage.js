@@ -53,12 +53,12 @@ function fileToBase64(file) {
 function normalizeError(error) {
   if (error instanceof ApiError) {
     if (error.status === 401) return 'Your session expired. Please sign in again.';
-    if (error.status === 403) return 'You do not have permission to record field visits.';
     if (typeof error.body === 'string' && error.body) return error.body;
     if (error.body && typeof error.body === 'object') {
       if (typeof error.body.error === 'string' && error.body.error) return error.body.error;
       if (typeof error.body.message === 'string' && error.body.message) return error.body.message;
     }
+    if (error.status === 403) return 'You do not have permission to manage this field visit.';
     return error.message || 'Request failed';
   }
   return 'Unexpected error. Please try again.';
@@ -496,7 +496,9 @@ export default function FieldVisitsPage({
   }
 
   function canMutateVisit(visit) {
-    return canMutateOwnReport(visit, currentUserId, 'geologistId');
+    return canMutateOwnReport(visit, currentUserId, 'geologistId', {
+      isAdmin: currentUser?.role === 'ADMIN',
+    });
   }
 
   async function onApprove(visit) {
@@ -736,7 +738,7 @@ export default function FieldVisitsPage({
                 <StaffReportRejectionNotice
                   reviewerName={editingVisit.reviewerName}
                   rejectionReason={editingVisit.rejectionReason}
-                  canRevise={canReviseOwnReport(editingVisit, currentUserId, 'geologistId')}
+                  canRevise={canReviseOwnReport(editingVisit, currentUserId, 'geologistId', { isAdmin: currentUser?.role === 'ADMIN' })}
                 />
               ) : null}
 
@@ -837,7 +839,7 @@ export default function FieldVisitsPage({
           siteName={viewVisit.memberName || memberMap.get(String(viewVisit.memberId)) || 'Mining site'}
           reviewing={reviewing}
           canMutate={canMutateVisit(viewVisit)}
-          canRevise={canReviseOwnReport(viewVisit, currentUserId, 'geologistId')}
+          canRevise={canReviseOwnReport(viewVisit, currentUserId, 'geologistId', { isAdmin: currentUser?.role === 'ADMIN' })}
           canReviewReports={canReviewReports}
           onClose={() => !reviewing && setViewVisit(null)}
           onEdit={() => {

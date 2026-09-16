@@ -4,6 +4,8 @@ import { ApiError } from '../services/userService';
 import {
   createEnvironmentalInspection,
   deleteEnvironmentalInspection,
+  downloadEnvironmentalInspectionPdf,
+  fetchEnvironmentalInspectionPdfBlob,
   listEnvironmentalInspectionMemberOptions,
   listEnvironmentalInspections,
   reviewEnvironmentalInspection,
@@ -11,6 +13,7 @@ import {
 } from '../services/environmentalInspectionService';
 import LocationCascade from '../components/LocationCascade';
 import FeedbackModal from '../components/FeedbackModal';
+import PdfViewerModal from '../components/PdfViewerModal';
 import StaffReportReturnModal from '../components/StaffReportReturnModal';
 import StaffReportRejectionNotice from '../components/StaffReportRejectionNotice';
 import StaffReportReviewButtons from '../components/StaffReportReviewButtons';
@@ -22,6 +25,19 @@ import { exportReportToExcel, exportReportToPdf } from '../utils/reportExport';
 import './membersPage.css';
 import './environmentalInspectionsPage.css';
 import './travelClearancePage.css';
+
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = String(reader.result || '');
+      const comma = result.indexOf(',');
+      resolve(comma >= 0 ? result.slice(comma + 1) : result);
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
 
 function todayIso() {
   return new Date().toISOString().slice(0, 10);
@@ -91,6 +107,8 @@ function EnvironmentalInspectionViewModal({
   onDelete,
   onApprove,
   onReturn,
+  onViewPdf,
+  onDownloadPdf,
 }) {
   if (!inspection) return null;
 
@@ -121,6 +139,7 @@ function EnvironmentalInspectionViewModal({
               <span className="travel-clearance-status-dot" aria-hidden="true" />
               {formatSubmissionStatusShort(inspection.submissionStatus)}
             </span>
+            {inspection.hasPdf ? <span className="tc-view-chip">PDF attached</span> : null}
             {inspection.district ? <span className="tc-view-chip">{inspection.district}</span> : null}
             {inspection.province ? <span className="tc-view-chip">{inspection.province}</span> : null}
           </div>
@@ -171,6 +190,29 @@ function EnvironmentalInspectionViewModal({
               {inspection.notes?.trim() || 'No notes recorded.'}
             </p>
           </section>
+
+          <section className="tc-detail-section tc-detail-section--document">
+            <h3 className="tc-detail-section-title">Inspection report</h3>
+            {inspection.hasPdf ? (
+              <div className="tc-view-pdf-card">
+                <div className="tc-view-pdf-icon" aria-hidden="true">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                    <polyline points="14 2 14 8 20 8" />
+                  </svg>
+                </div>
+                <div className="tc-view-pdf-copy">
+                  <strong>{inspection.pdfFileName || 'environmental-inspection.pdf'}</strong>
+                  <span>Attached inspection report PDF</span>
+                </div>
+                <button type="button" className="btn-primary tc-view-pdf-open" onClick={onViewPdf} disabled={reviewing}>
+                  Open PDF
+                </button>
+              </div>
+            ) : (
+              <p className="tc-view-pdf-empty">No PDF attached.</p>
+            )}
+          </section>
         </div>
 
         <footer className="tc-view-toolbar">
@@ -178,6 +220,11 @@ function EnvironmentalInspectionViewModal({
             Close
           </button>
           <div className="tc-view-toolbar-actions">
+            {inspection.hasPdf ? (
+              <button type="button" className="btn-secondary" onClick={onDownloadPdf} disabled={reviewing}>
+                Download PDF
+              </button>
+            ) : null}
             {canMutate ? (
               <>
                 <button type="button" className="btn-secondary tc-view-btn-danger-text" onClick={onDelete} disabled={reviewing}>
@@ -239,6 +286,54 @@ export default function EnvironmentalInspectionsPage({
   const [returnTarget, setReturnTarget] = useState(null);
   const [reviewing, setReviewing] = useState(false);
   const [form, setForm] = useState(() => emptyForm(currentUser));
+  const [pdfFile, setPdfFile] = useState(null);
+  const [pdfViewer, setPdfViewer] = useState(null);
+
+  function closePdfViewer() {
+    setPdfViewer((prev) => {
+      if (prev?.blobUrl) URL.revokeObjectURL(prev.blobUrl);
+      return null;
+    });
+  }
+
+  async function openSavedPdfViewer(inspection) {
+    const fileName = inspection.pdfFileName || 'environmental-inspection.pdf';
+    setPdfViewer({
+      title: inspection.memberName || 'Environmental inspection report',
+      fileName,
+      blobUrl: null,
+      loading: true,
+      error: '',
+      download: () => downloadEnvironmentalInspectionPdf(inspection.id, fileName),
+    });
+    try {
+      const blob = await fetchEnvironmentalInspectionPdfBlob(inspection.id);
+      const blobUrl = URL.createObjectURL(blob);
+      setPdfViewer((prev) => (prev ? { ...prev, blobUrl, loading: false } : null));
+    } catch (e) {
+      setPdfViewer((prev) => (prev ? { ...prev, loading: false, error: normalizeError(e) } : null));
+    }
+  }
+
+  function openLocalPdfPreview(file) {
+    if (!file) return;
+    const blobUrl = URL.createObjectURL(file);
+    setPdfViewer({
+      title: 'Report preview',
+      fileName: file.name,
+      blobUrl,
+      loading: false,
+      error: '',
+      download: () => {
+        const link = document.createElement('a');
+        link.href = blobUrl;
+        link.download = file.name;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+      },
+    });
+  }
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -300,6 +395,7 @@ export default function EnvironmentalInspectionsPage({
   function openCreateModal() {
     setEditingInspection(null);
     setForm(emptyForm(currentUser));
+    setPdfFile(null);
     clearFeedback();
     setIsModalOpen(true);
   }
@@ -318,6 +414,7 @@ export default function EnvironmentalInspectionsPage({
         village: inspection.village || '',
       },
     });
+    setPdfFile(null);
     clearFeedback();
     setIsModalOpen(true);
   }
@@ -336,9 +433,26 @@ export default function EnvironmentalInspectionsPage({
     setForm((prev) => ({ ...prev, location }));
   }
 
-  function buildPayload() {
+  async function onPdfSelected(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+      showFeedback('Please choose a PDF inspection report.', VALIDATION_FEEDBACK_TITLE);
+      e.target.value = '';
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      showFeedback('PDF must be 5 MB or smaller.', VALIDATION_FEEDBACK_TITLE);
+      e.target.value = '';
+      return;
+    }
+    setPdfFile(file);
+    clearFeedback();
+  }
+
+  async function buildPayload() {
     const { location } = form;
-    return {
+    const payload = {
       memberId: Number(form.memberId),
       visitDate: form.visitDate,
       notes: form.notes.trim() || null,
@@ -348,6 +462,14 @@ export default function EnvironmentalInspectionsPage({
       cell: location.cell.trim(),
       village: location.village.trim(),
     };
+
+    if (pdfFile) {
+      payload.pdfFileName = pdfFile.name;
+      payload.pdfContentType = pdfFile.type || 'application/pdf';
+      payload.pdfBase64 = await fileToBase64(pdfFile);
+    }
+
+    return payload;
   }
 
   async function onSubmit(e) {
@@ -376,9 +498,14 @@ export default function EnvironmentalInspectionsPage({
       setSaving(false);
       return;
     }
+    if (!editingInspection && !pdfFile) {
+      showFeedback('Attach the inspection report PDF.', VALIDATION_FEEDBACK_TITLE);
+      setSaving(false);
+      return;
+    }
 
     try {
-      const payload = buildPayload();
+      const payload = await buildPayload();
       if (editingInspection?.id != null) {
         await updateEnvironmentalInspection(String(editingInspection.id), payload);
       } else {
@@ -405,7 +532,9 @@ export default function EnvironmentalInspectionsPage({
 
   function canMutateInspection(inspection) {
     if (isCoordinatorView) return false;
-    return canMutateOwnReport(inspection, currentUserId, 'staffId');
+    return canMutateOwnReport(inspection, currentUserId, 'staffId', {
+      isAdmin: currentUser?.role === 'ADMIN',
+    });
   }
 
   async function onApprove(inspection) {
@@ -450,6 +579,7 @@ export default function EnvironmentalInspectionsPage({
         province: row.province || '—',
         district: row.district || '—',
         location: inspectionLocationLabel(row),
+        report: row.hasPdf ? row.pdfFileName || 'Attached' : '—',
         notes: row.notes || '—',
       })),
     [filteredInspections, memberMap]
@@ -468,6 +598,7 @@ export default function EnvironmentalInspectionsPage({
       { key: 'province', label: 'Province' },
       { key: 'district', label: 'District' },
       { key: 'location', label: 'Sector / Cell / Village' },
+      { key: 'report', label: 'Report PDF' },
       { key: 'notes', label: 'Notes' }
     );
     return cols;
@@ -606,12 +737,19 @@ export default function EnvironmentalInspectionsPage({
                               </span>
                             </td>
                             <td data-label="Notes" className="ei-col-notes">
-                              <span
-                                className={`ei-truncate${notesPreview ? '' : ' ei-notes-empty'}`}
-                                title={notesPreview || undefined}
-                              >
-                                {notesPreview || '—'}
-                              </span>
+                              <div className="ei-notes-cell">
+                                <span
+                                  className={`ei-truncate${notesPreview ? '' : ' ei-notes-empty'}`}
+                                  title={notesPreview || undefined}
+                                >
+                                  {notesPreview || '—'}
+                                </span>
+                                {row.hasPdf ? (
+                                  <span className="field-visits-pdf-tag" title={row.pdfFileName || 'PDF attached'}>
+                                    PDF
+                                  </span>
+                                ) : null}
+                              </div>
                             </td>
                             <td data-label="Status" className="ei-col-status">
                               <span className={`travel-clearance-status travel-clearance-status--${String(row.submissionStatus || '').toLowerCase()}`}>
@@ -661,7 +799,7 @@ export default function EnvironmentalInspectionsPage({
                 <StaffReportRejectionNotice
                   reviewerName={editingInspection.reviewerName}
                   rejectionReason={editingInspection.rejectionReason}
-                  canRevise={canReviseOwnReport(editingInspection, currentUserId, 'staffId')}
+                  canRevise={canReviseOwnReport(editingInspection, currentUserId, 'staffId', { isAdmin: currentUser?.role === 'ADMIN' })}
                 />
               ) : null}
 
@@ -691,6 +829,33 @@ export default function EnvironmentalInspectionsPage({
                   lockDistrict={lockStaffLocation}
                 />
               </div>
+
+              <label className="member-form-field">
+                <span className="member-form-label">
+                  Inspection report PDF {!editingInspection ? <span className="required">*</span> : null}
+                </span>
+                <input
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  onChange={onPdfSelected}
+                />
+                {pdfFile ? (
+                  <div className="field-visit-file-actions">
+                    <span className="field-visit-file-name">{pdfFile.name}</span>
+                    <button type="button" className="btn-view field-visits-pdf-btn" onClick={() => openLocalPdfPreview(pdfFile)}>
+                      Preview
+                    </button>
+                  </div>
+                ) : null}
+                {editingInspection?.hasPdf && !pdfFile ? (
+                  <div className="field-visit-file-actions">
+                    <span className="field-visit-file-name">Current: {editingInspection.pdfFileName || 'environmental-inspection.pdf'}</span>
+                    <button type="button" className="btn-view field-visits-pdf-btn" onClick={() => openSavedPdfViewer(editingInspection)}>
+                      View
+                    </button>
+                  </div>
+                ) : null}
+              </label>
 
               <label className="member-form-field">
                 <span className="member-form-label">Inspection notes</span>
@@ -742,7 +907,7 @@ export default function EnvironmentalInspectionsPage({
           siteName={viewInspection.memberName || memberMap.get(String(viewInspection.memberId)) || 'Mining site'}
           reviewing={reviewing}
           canMutate={canMutateInspection(viewInspection)}
-          canRevise={canReviseOwnReport(viewInspection, currentUserId, 'staffId')}
+          canRevise={canReviseOwnReport(viewInspection, currentUserId, 'staffId', { isAdmin: currentUser?.role === 'ADMIN' })}
           canReviewReports={!isCoordinatorView && canReviewReports}
           onClose={() => !reviewing && setViewInspection(null)}
           onEdit={() => {
@@ -758,6 +923,13 @@ export default function EnvironmentalInspectionsPage({
             setReturnTarget(viewInspection);
             setViewInspection(null);
           }}
+          onViewPdf={() => {
+            openSavedPdfViewer(viewInspection);
+            setViewInspection(null);
+          }}
+          onDownloadPdf={() => {
+            downloadEnvironmentalInspectionPdf(viewInspection.id, viewInspection.pdfFileName || 'environmental-inspection.pdf');
+          }}
         />
       ) : null}
 
@@ -768,6 +940,18 @@ export default function EnvironmentalInspectionsPage({
           reviewing={reviewing}
           onClose={() => !reviewing && setReturnTarget(null)}
           onSubmit={submitReturn}
+        />
+      ) : null}
+
+      {pdfViewer ? (
+        <PdfViewerModal
+          title={pdfViewer.title}
+          fileName={pdfViewer.fileName}
+          blobUrl={pdfViewer.blobUrl}
+          loading={pdfViewer.loading}
+          error={pdfViewer.error}
+          onClose={closePdfViewer}
+          onDownload={pdfViewer.download}
         />
       ) : null}
 

@@ -90,6 +90,164 @@ const emptyForm = {
   summary: '',
 };
 
+function DetailRow({ label, children }) {
+  return (
+    <div className="tc-detail-row">
+      <dt className="tc-detail-label">{label}</dt>
+      <dd className="tc-detail-value">{children}</dd>
+    </div>
+  );
+}
+
+function WeeklyReportViewModal({
+  report,
+  isReviewer = false,
+  reviewing = false,
+  canMutate = false,
+  canRevise = false,
+  canReviewReports = false,
+  onClose,
+  onEdit,
+  onDelete,
+  onApprove,
+  onReturn,
+  onOpenPdf,
+}) {
+  if (!report) return null;
+
+  const weekLabel = formatWeekRange(report.weekStart, report.weekEnd);
+  const staffLabel = formatPersonName(report.staffName);
+
+  return (
+    <div className="member-modal-overlay" role="presentation" onClick={() => !reviewing && onClose()}>
+      <div
+        className="member-modal travel-clearance-view-modal weekly-report-view-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="wr-view-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <header className="tc-view-hero">
+          <div className="tc-view-hero-top">
+            <div className="tc-view-hero-text">
+              <p className="tc-view-eyebrow">
+                Weekly report
+                {isCurrentWeek(report.weekStart) ? ' · This week' : ''}
+              </p>
+              <h2 id="wr-view-title">{weekLabel}</h2>
+              {isReviewer ? (
+                <p className="tc-view-subtitle">{staffLabel}</p>
+              ) : null}
+            </div>
+            <button type="button" className="tc-view-close" aria-label="Close" onClick={() => !reviewing && onClose()} disabled={reviewing}>
+              ×
+            </button>
+          </div>
+          <div className="tc-view-hero-badges">
+            <span className={`travel-clearance-status travel-clearance-status--${String(report.submissionStatus || '').toLowerCase()}`}>
+              <span className="travel-clearance-status-dot" aria-hidden="true" />
+              {formatSubmissionStatusShort(report.submissionStatus)}
+            </span>
+            {report.staffFunction ? (
+              <span className="tc-view-chip">{report.staffFunction}</span>
+            ) : null}
+          </div>
+        </header>
+
+        <div className="tc-view-scroll">
+          {report.submissionStatus === 'REJECTED' ? (
+            <div className="tc-detail-section">
+              <StaffReportRejectionNotice
+                reviewerName={report.reviewerName}
+                rejectionReason={report.rejectionReason}
+                canRevise={canRevise}
+              />
+            </div>
+          ) : null}
+
+          <section className="tc-detail-section">
+            <h3 className="tc-detail-section-title">Report details</h3>
+            <dl className="tc-detail-list">
+              <DetailRow label="Week">{weekLabel}</DetailRow>
+              {isReviewer ? <DetailRow label="Staff member">{staffLabel}</DetailRow> : null}
+              {isReviewer ? (
+                <DetailRow label="Function">
+                  {report.staffFunction ? (
+                    <span className="weekly-reports-function-badge">{report.staffFunction}</span>
+                  ) : (
+                    <span className="weekly-reports-function-empty">Unassigned</span>
+                  )}
+                </DetailRow>
+              ) : null}
+              <DetailRow label="Status">
+                <span className={`travel-clearance-status travel-clearance-status--${String(report.submissionStatus || '').toLowerCase()}`}>
+                  <span className="travel-clearance-status-dot" aria-hidden="true" />
+                  {formatSubmissionStatusShort(report.submissionStatus)}
+                </span>
+              </DetailRow>
+              <DetailRow label="Last updated">
+                <time dateTime={report.updatedAt || report.createdAt || undefined}>
+                  {formatSubmittedAt(report.updatedAt || report.createdAt)}
+                </time>
+              </DetailRow>
+              {report.reviewerName ? <DetailRow label="Reviewed by">{report.reviewerName}</DetailRow> : null}
+              <DetailRow label="PDF">
+                {report.hasPdf ? (
+                  <button
+                    type="button"
+                    className="weekly-reports-report-link"
+                    onClick={() => onOpenPdf?.(report)}
+                    title={report.pdfFileName || 'View weekly report'}
+                  >
+                    <span className="weekly-reports-report-link-icon" aria-hidden="true">PDF</span>
+                    <span className="weekly-reports-report-link-name">
+                      {report.pdfFileName || 'View report'}
+                    </span>
+                  </button>
+                ) : (
+                  <span className="weekly-reports-muted">No file attached</span>
+                )}
+              </DetailRow>
+            </dl>
+          </section>
+
+          <section className="tc-detail-section">
+            <h3 className="tc-detail-section-title">Summary</h3>
+            <p className={`weekly-report-view-summary${report.summary?.trim() ? '' : ' weekly-report-view-summary--empty'}`}>
+              {report.summary?.trim() || 'No summary recorded.'}
+            </p>
+          </section>
+        </div>
+
+        <footer className="tc-view-toolbar">
+          <button type="button" className="btn-secondary tc-view-toolbar-close" onClick={() => !reviewing && onClose()} disabled={reviewing}>
+            Close
+          </button>
+          <div className="tc-view-toolbar-actions">
+            {canMutate ? (
+              <>
+                <button type="button" className="btn-secondary tc-view-btn-danger-text" onClick={onDelete} disabled={reviewing}>
+                  Delete
+                </button>
+                <button type="button" className="btn-secondary" onClick={onEdit} disabled={reviewing}>
+                  {report.submissionStatus === 'REJECTED' ? 'Revise & resubmit' : 'Edit'}
+                </button>
+              </>
+            ) : null}
+            <StaffReportReviewButtons
+              submissionStatus={report.submissionStatus}
+              canReviewReports={canReviewReports}
+              reviewing={reviewing}
+              onApprove={onApprove}
+              onReturn={onReturn}
+            />
+          </div>
+        </footer>
+      </div>
+    </div>
+  );
+}
+
 export default function WeeklyReportsPage({
   embedded = false,
   currentUserId = null,
@@ -106,7 +264,7 @@ export default function WeeklyReportsPage({
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingReport, setEditingReport] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
-  const [actionReport, setActionReport] = useState(null);
+  const [viewReport, setViewReport] = useState(null);
   const [returnTarget, setReturnTarget] = useState(null);
   const [reviewing, setReviewing] = useState(false);
   const [form, setForm] = useState(emptyForm);
@@ -355,13 +513,9 @@ export default function WeeklyReportsPage({
   }
 
   function canMutateReport(report) {
-    return canMutateOwnReport(report, currentUserId, 'staffId');
-  }
-
-  function canShowReportActions(report) {
-    return canMutateReport(report)
-      || report.hasPdf
-      || (canReviewReports && report.submissionStatus === 'PENDING');
+    return canMutateOwnReport(report, currentUserId, 'staffId', {
+      isAdmin: currentUser?.role === 'ADMIN',
+    });
   }
 
   async function onApprove(report) {
@@ -369,7 +523,7 @@ export default function WeeklyReportsPage({
     clearFeedback();
     try {
       await reviewStaffWeeklyReport(String(report.id), { approved: true });
-      setActionReport(null);
+      setViewReport(null);
       await fetchData();
     } catch (e) {
       showFeedback(normalizeError(e), 'Could not approve weekly report');
@@ -388,7 +542,7 @@ export default function WeeklyReportsPage({
         rejectionReason: feedback,
       });
       setReturnTarget(null);
-      setActionReport(null);
+      setViewReport(null);
       await fetchData();
     } catch (e) {
       showFeedback(normalizeError(e), 'Could not return weekly report');
@@ -552,29 +706,23 @@ export default function WeeklyReportsPage({
                   <colgroup>
                     <col className="weekly-reports-col-week" />
                     {isReviewer ? <col className="weekly-reports-col-staff" /> : null}
-                    {isReviewer ? <col className="weekly-reports-col-function" /> : null}
-                    <col className="weekly-reports-col-summary" />
                     <col className="weekly-reports-col-report" />
-                    <col className="weekly-reports-col-updated" />
                     <col className="weekly-reports-col-status" />
                     <col className="weekly-reports-col-actions" />
                   </colgroup>
                   <thead>
                     <tr>
-                      <th scope="col">Week</th>
-                      {isReviewer ? <th scope="col">Staff member</th> : null}
-                      {isReviewer ? <th scope="col">Function</th> : null}
-                      <th scope="col">Summary</th>
-                      <th scope="col">Report</th>
-                      <th scope="col">Updated</th>
-                      <th scope="col">Status</th>
-                      <th scope="col" className="weekly-reports-col-actions-head">Action</th>
+                      <th scope="col" className="weekly-reports-col-week">Week</th>
+                      {isReviewer ? <th scope="col" className="weekly-reports-col-staff">Staff member</th> : null}
+                      <th scope="col" className="weekly-reports-col-report">Report</th>
+                      <th scope="col" className="weekly-reports-col-status">Status</th>
+                      <th scope="col" className="weekly-reports-col-actions">Action</th>
                     </tr>
                   </thead>
                   <tbody>
                     {filteredReports.length === 0 ? (
                       <tr>
-                        <td colSpan={isReviewer ? 8 : 6} className="members-empty">
+                        <td colSpan={isReviewer ? 5 : 4} className="members-empty">
                           No weekly reports yet.
                           {!isReviewer ? ' Submit your first report using the button above.' : null}
                         </td>
@@ -595,20 +743,6 @@ export default function WeeklyReportsPage({
                               <span className="weekly-reports-staff-name">{formatPersonName(r.staffName)}</span>
                             </td>
                           ) : null}
-                          {isReviewer ? (
-                            <td data-label="Function" className="weekly-reports-cell-function">
-                              {r.staffFunction ? (
-                                <span className="weekly-reports-function-badge">{r.staffFunction}</span>
-                              ) : (
-                                <span className="weekly-reports-function-empty">Unassigned</span>
-                              )}
-                            </td>
-                          ) : null}
-                          <td data-label="Summary" className="weekly-reports-cell-summary">
-                            <div className="weekly-reports-summary-cell" title={r.summary || undefined}>
-                              {r.summary || <span className="weekly-reports-muted">No summary</span>}
-                            </div>
-                          </td>
                           <td data-label="Report" className="weekly-reports-cell-report">
                             {r.hasPdf ? (
                               <button
@@ -626,34 +760,20 @@ export default function WeeklyReportsPage({
                               <span className="weekly-reports-muted">No file</span>
                             )}
                           </td>
-                          <td data-label="Updated" className="weekly-reports-cell-updated">
-                            <time className="weekly-reports-updated-at" dateTime={r.updatedAt || r.createdAt || undefined}>
-                              {formatSubmittedAt(r.updatedAt || r.createdAt)}
-                            </time>
-                          </td>
-                          <td data-label="Status">
+                          <td data-label="Status" className="weekly-reports-cell-status">
                             <span className={`travel-clearance-status travel-clearance-status--${String(r.submissionStatus || '').toLowerCase()}`}>
                               <span className="travel-clearance-status-dot" aria-hidden="true" />
                               {formatSubmissionStatusShort(r.submissionStatus)}
                             </span>
                           </td>
                           <td data-label="Action" className="weekly-reports-cell-actions actions-cell">
-                            {canShowReportActions(r) ? (
-                              <button
-                                type="button"
-                                className="action-icon-btn"
-                                aria-label={`Open actions for week ${formatWeekRange(r.weekStart, r.weekEnd)}`}
-                                onClick={() => setActionReport(r)}
-                              >
-                                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" aria-hidden="true">
-                                  <circle cx="12" cy="5" r="1.8" fill="currentColor" />
-                                  <circle cx="12" cy="12" r="1.8" fill="currentColor" />
-                                  <circle cx="12" cy="19" r="1.8" fill="currentColor" />
-                                </svg>
-                              </button>
-                            ) : (
-                              <span className="weekly-reports-muted">—</span>
-                            )}
+                            <button
+                              type="button"
+                              className="weekly-reports-view-btn"
+                              onClick={() => setViewReport(r)}
+                            >
+                              View
+                            </button>
                           </td>
                         </tr>
                       ))
@@ -708,7 +828,7 @@ export default function WeeklyReportsPage({
                 <StaffReportRejectionNotice
                   reviewerName={editingReport.reviewerName}
                   rejectionReason={editingReport.rejectionReason}
-                  canRevise={canReviseOwnReport(editingReport, currentUserId, 'staffId')}
+                  canRevise={canReviseOwnReport(editingReport, currentUserId, 'staffId', { isAdmin: currentUser?.role === 'ADMIN' })}
                 />
               ) : null}
               <div className="weekly-report-week-panel">
@@ -849,74 +969,35 @@ export default function WeeklyReportsPage({
         </div>
       ) : null}
 
-      {actionReport ? (
-        <div className="row-action-overlay" role="presentation" onClick={() => !reviewing && setActionReport(null)}>
-          <div className="row-action-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
-            <h3>Action</h3>
-            <p>
-              {formatWeekRange(actionReport.weekStart, actionReport.weekEnd)}
-              {isReviewer && actionReport.staffName ? ` · ${formatPersonName(actionReport.staffName)}` : ''}
-            </p>
-            {actionReport.pdfFileName ? (
-              <p className="weekly-report-action-file">{actionReport.pdfFileName}</p>
-            ) : null}
-            {actionReport.submissionStatus === 'REJECTED' ? (
-              <StaffReportRejectionNotice
-                reviewerName={actionReport.reviewerName}
-                rejectionReason={actionReport.rejectionReason}
-                canRevise={canReviseOwnReport(actionReport, currentUserId, 'staffId')}
-              />
-            ) : null}
-            <div className="row-action-buttons">
-              {actionReport.hasPdf ? (
-                <button
-                  type="button"
-                  className="btn-view"
-                  onClick={() => {
-                    openSavedPdfViewer(actionReport);
-                    setActionReport(null);
-                  }}
-                >
-                  View report
-                </button>
-              ) : null}
-              {canMutateReport(actionReport) ? (
-                <>
-                  <button
-                    type="button"
-                    className="btn-edit"
-                    onClick={() => {
-                      openEditModal(actionReport);
-                      setActionReport(null);
-                    }}
-                  >
-                    {actionReport.submissionStatus === 'REJECTED' ? 'Revise & resubmit' : 'Edit'}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-delete"
-                    onClick={() => {
-                      setDeleteTarget(actionReport);
-                      setActionReport(null);
-                    }}
-                  >
-                    Delete
-                  </button>
-                </>
-              ) : null}
-              <StaffReportReviewButtons
-                submissionStatus={actionReport.submissionStatus}
-                canReviewReports={canReviewReports}
-                reviewing={reviewing}
-                onApprove={() => onApprove(actionReport)}
-                onReturn={() => {
-                  setReturnTarget(actionReport);
-                  setActionReport(null);
-                }}
-              />
-            </div>
-          </div>
-        </div>
+      {viewReport ? (
+        <WeeklyReportViewModal
+          report={viewReport}
+          isReviewer={isReviewer}
+          reviewing={reviewing}
+          canMutate={canMutateReport(viewReport)}
+          canRevise={canReviseOwnReport(viewReport, currentUserId, 'staffId', { isAdmin: currentUser?.role === 'ADMIN' })}
+          canReviewReports={canReviewReports}
+          onClose={() => {
+            if (!reviewing) setViewReport(null);
+          }}
+          onEdit={() => {
+            openEditModal(viewReport);
+            setViewReport(null);
+          }}
+          onDelete={() => {
+            setDeleteTarget(viewReport);
+            setViewReport(null);
+          }}
+          onApprove={() => onApprove(viewReport)}
+          onReturn={() => {
+            setReturnTarget(viewReport);
+            setViewReport(null);
+          }}
+          onOpenPdf={(report) => {
+            openSavedPdfViewer(report);
+            setViewReport(null);
+          }}
+        />
       ) : null}
 
       {returnTarget ? (

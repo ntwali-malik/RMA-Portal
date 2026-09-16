@@ -426,9 +426,9 @@ export function canAccessTravelClearanceFor(role) {
   return hasRoleFor(role, 'ADMIN', 'OPMGR', 'STAFF');
 }
 
-/** Review all travel clearance requests (executive / operations oversight). */
+/** Review travel clearance requests — Executive Secretary only (ADMIN retains system access). */
 export function canReviewTravelClearancesFor(role) {
-  return hasRoleFor(role, 'ADMIN', 'OPMGR', 'EXSEC', 'CHAIRMAN');
+  return hasRoleFor(role, 'ADMIN', 'EXSEC');
 }
 
 /** Submit and manage own leave clearance requests (all staff). */
@@ -436,9 +436,9 @@ export function canAccessLeaveClearanceFor(role) {
   return hasRoleFor(role, 'ADMIN', 'OPMGR', 'STAFF');
 }
 
-/** Review all leave clearance requests (executive / operations oversight). */
+/** Review leave clearance requests — Executive Secretary only (ADMIN retains system access). */
 export function canReviewLeaveClearancesFor(role) {
-  return hasRoleFor(role, 'ADMIN', 'OPMGR', 'EXSEC', 'CHAIRMAN');
+  return hasRoleFor(role, 'ADMIN', 'EXSEC');
 }
 
 /** Approve or return staff-submitted field reports (operations oversight). */

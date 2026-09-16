@@ -3,11 +3,13 @@ import { clearStoredToken } from '../auth/authStorage';
 import { isRecoveryOfficerStaffUser } from '../auth/authSession';
 import LocationCascade from '../components/LocationCascade';
 import FeedbackModal from '../components/FeedbackModal';
-import { useFeedbackModal } from '../hooks/useFeedbackModal';
+import { useFeedbackModal, VALIDATION_FEEDBACK_TITLE } from '../hooks/useFeedbackModal';
 import { formatLocationPath } from '../services/locationService';
 import {
   createRecoveryCase,
   deleteRecoveryCase,
+  downloadRecoveryCasePdf,
+  fetchRecoveryCasePdfBlob,
   listRecoveryCaseMemberOptions,
   listRecoveryCases,
   reviewRecoveryCase,
@@ -16,6 +18,7 @@ import {
 import StaffReportReturnModal from '../components/StaffReportReturnModal';
 import StaffReportRejectionNotice from '../components/StaffReportRejectionNotice';
 import StaffReportReviewButtons from '../components/StaffReportReviewButtons';
+import PdfViewerModal from '../components/PdfViewerModal';
 import { canMutateOwnReport, canReviseOwnReport, formatSubmissionStatusShort } from '../utils/staffReportStatus';
 import { listMineralTransactions } from '../services/mineralTransactionService';
 import { ApiError } from '../services/userService';
@@ -37,6 +40,19 @@ import { exportReportToExcel, exportReportToPdf } from '../utils/reportExport';
 import './membersPage.css';
 import './recoveryCasesPage.css';
 import './travelClearancePage.css';
+
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = String(reader.result || '');
+      const comma = result.indexOf(',');
+      resolve(comma >= 0 ? result.slice(comma + 1) : result);
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
 
 function todayIso() {
   return new Date().toISOString().slice(0, 10);
@@ -124,6 +140,8 @@ function RecoveryCaseViewModal({
   onDelete,
   onApprove,
   onReturn,
+  onViewPdf,
+  onDownloadPdf,
 }) {
   if (!row) return null;
 
@@ -156,6 +174,7 @@ function RecoveryCaseViewModal({
               <span className="travel-clearance-status-dot" aria-hidden="true" />
               {formatSubmissionStatusShort(row.submissionStatus)}
             </span>
+            {row.hasPdf ? <span className="tc-view-chip">PDF attached</span> : null}
           </div>
         </header>
 
@@ -243,6 +262,29 @@ function RecoveryCaseViewModal({
               </>
             ) : null}
           </section>
+
+          <section className="tc-detail-section tc-detail-section--document">
+            <h3 className="tc-detail-section-title">Case report</h3>
+            {row.hasPdf ? (
+              <div className="tc-view-pdf-card">
+                <div className="tc-view-pdf-icon" aria-hidden="true">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                    <polyline points="14 2 14 8 20 8" />
+                  </svg>
+                </div>
+                <div className="tc-view-pdf-copy">
+                  <strong>{row.pdfFileName || 'recovery-case.pdf'}</strong>
+                  <span>Attached case report PDF</span>
+                </div>
+                <button type="button" className="btn-primary tc-view-pdf-open" onClick={onViewPdf} disabled={reviewing}>
+                  Open PDF
+                </button>
+              </div>
+            ) : (
+              <p className="tc-view-pdf-empty">No PDF attached.</p>
+            )}
+          </section>
         </div>
 
         <footer className="tc-view-toolbar">
@@ -250,6 +292,11 @@ function RecoveryCaseViewModal({
             Close
           </button>
           <div className="tc-view-toolbar-actions">
+            {row.hasPdf ? (
+              <button type="button" className="btn-secondary" onClick={onDownloadPdf} disabled={reviewing}>
+                Download PDF
+              </button>
+            ) : null}
             {canMutate ? (
               <>
                 <button type="button" className="btn-secondary tc-view-btn-danger-text" onClick={onDelete} disabled={reviewing}>
@@ -317,6 +364,54 @@ export default function RecoveryCasesPage({
   const [returnTarget, setReturnTarget] = useState(null);
   const [reviewing, setReviewing] = useState(false);
   const [form, setForm] = useState(() => emptyForm(currentUser));
+  const [pdfFile, setPdfFile] = useState(null);
+  const [pdfViewer, setPdfViewer] = useState(null);
+
+  function closePdfViewer() {
+    setPdfViewer((prev) => {
+      if (prev?.blobUrl) URL.revokeObjectURL(prev.blobUrl);
+      return null;
+    });
+  }
+
+  async function openSavedPdfViewer(row) {
+    const fileName = row.pdfFileName || 'recovery-case.pdf';
+    setPdfViewer({
+      title: row.referenceNumber || row.memberName || 'Recovery case report',
+      fileName,
+      blobUrl: null,
+      loading: true,
+      error: '',
+      download: () => downloadRecoveryCasePdf(row.id, fileName),
+    });
+    try {
+      const blob = await fetchRecoveryCasePdfBlob(row.id);
+      const blobUrl = URL.createObjectURL(blob);
+      setPdfViewer((prev) => (prev ? { ...prev, blobUrl, loading: false } : null));
+    } catch (e) {
+      setPdfViewer((prev) => (prev ? { ...prev, loading: false, error: normalizeError(e) } : null));
+    }
+  }
+
+  function openLocalPdfPreview(file) {
+    if (!file) return;
+    const blobUrl = URL.createObjectURL(file);
+    setPdfViewer({
+      title: 'Report preview',
+      fileName: file.name,
+      blobUrl,
+      loading: false,
+      error: '',
+      download: () => {
+        const link = document.createElement('a');
+        link.href = blobUrl;
+        link.download = file.name;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+      },
+    });
+  }
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -382,6 +477,7 @@ export default function RecoveryCasesPage({
   function openCreateModal() {
     setEditingCase(null);
     setForm(emptyForm(currentUser));
+    setPdfFile(null);
     clearFeedback();
     setIsModalOpen(true);
   }
@@ -417,6 +513,7 @@ export default function RecoveryCasesPage({
       summary: row.summary || '',
       notes: row.notes || '',
     });
+    setPdfFile(null);
     clearFeedback();
     setIsModalOpen(true);
   }
@@ -464,9 +561,26 @@ export default function RecoveryCasesPage({
     setForm((prev) => ({ ...prev, location }));
   }
 
-  function buildPayload() {
+  async function onPdfSelected(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+      showFeedback('Please choose a PDF case report.', VALIDATION_FEEDBACK_TITLE);
+      e.target.value = '';
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      showFeedback('PDF must be 5 MB or smaller.', VALIDATION_FEEDBACK_TITLE);
+      e.target.value = '';
+      return;
+    }
+    setPdfFile(file);
+    clearFeedback();
+  }
+
+  async function buildPayload() {
     const { location } = form;
-    return {
+    const payload = {
       memberId: Number(form.memberId),
       recoveryDate: form.recoveryDate,
       recoveryType: form.recoveryType,
@@ -493,14 +607,29 @@ export default function RecoveryCasesPage({
       summary: form.summary.trim(),
       notes: form.notes.trim() || null,
     };
+
+    if (pdfFile) {
+      payload.pdfFileName = pdfFile.name;
+      payload.pdfContentType = pdfFile.type || 'application/pdf';
+      payload.pdfBase64 = await fileToBase64(pdfFile);
+    }
+
+    return payload;
   }
 
   async function onSubmit(e) {
     e.preventDefault();
     setSaving(true);
     clearFeedback();
+
+    if (!editingCase && !pdfFile) {
+      showFeedback('Attach the recovery case report PDF.', VALIDATION_FEEDBACK_TITLE);
+      setSaving(false);
+      return;
+    }
+
     try {
-      const payload = buildPayload();
+      const payload = await buildPayload();
       if (editingCase) {
         await updateRecoveryCase(editingCase.id, payload);
       } else {
@@ -526,7 +655,9 @@ export default function RecoveryCasesPage({
   }
 
   function canMutateCase(row) {
-    return canMutateOwnReport(row, currentUserId, 'staffId');
+    return canMutateOwnReport(row, currentUserId, 'staffId', {
+      isAdmin: currentUser?.role === 'ADMIN',
+    });
   }
 
   async function onApprove(row) {
@@ -581,6 +712,7 @@ export default function RecoveryCasesPage({
         paymentReference: row.paymentReference || '—',
         location: caseLocationLabel(row),
         followUp: row.followUpRequired ? (row.nextFollowUpDate || 'Yes') : 'No',
+        report: row.hasPdf ? row.pdfFileName || 'Attached' : '—',
         summary: row.summary || '—',
       })),
     [filteredCases, memberMap]
@@ -604,6 +736,7 @@ export default function RecoveryCasesPage({
       { key: 'paymentReference', label: 'Payment reference' },
       { key: 'location', label: 'Location' },
       { key: 'followUp', label: 'Follow-up' },
+      { key: 'report', label: 'Report PDF' },
       { key: 'summary', label: 'Summary' }
     );
     return cols;
@@ -710,9 +843,16 @@ export default function RecoveryCasesPage({
                         return (
                           <tr key={row.id}>
                             <td data-label="Reference" className="rc-col-ref">
-                              <span className="rc-ref" title={row.referenceNumber || undefined}>
-                                {row.referenceNumber || '—'}
-                              </span>
+                              <div className="rc-ref-cell">
+                                <span className="rc-ref" title={row.referenceNumber || undefined}>
+                                  {row.referenceNumber || '—'}
+                                </span>
+                                {row.hasPdf ? (
+                                  <span className="field-visits-pdf-tag" title={row.pdfFileName || 'PDF attached'}>
+                                    PDF
+                                  </span>
+                                ) : null}
+                              </div>
                             </td>
                             <td data-label="Date" className="rc-col-date">
                               <span className="rc-date">{row.recoveryDate || '—'}</span>
@@ -788,7 +928,7 @@ export default function RecoveryCasesPage({
                 <StaffReportRejectionNotice
                   reviewerName={editingCase.reviewerName}
                   rejectionReason={editingCase.rejectionReason}
-                  canRevise={canReviseOwnReport(editingCase, currentUserId, 'staffId')}
+                  canRevise={canReviseOwnReport(editingCase, currentUserId, 'staffId', { isAdmin: currentUser?.role === 'ADMIN' })}
                 />
               ) : null}
 
@@ -941,6 +1081,32 @@ export default function RecoveryCasesPage({
                   <span className="member-form-label">Internal notes</span>
                   <textarea name="notes" value={form.notes} onChange={onFieldChange} rows={2} maxLength={2000} />
                 </label>
+                <label className="member-form-field recovery-case-field-wide">
+                  <span className="member-form-label">
+                    Case report PDF {!editingCase ? <span className="required">*</span> : null}
+                  </span>
+                  <input
+                    type="file"
+                    accept="application/pdf,.pdf"
+                    onChange={onPdfSelected}
+                  />
+                  {pdfFile ? (
+                    <div className="field-visit-file-actions">
+                      <span className="field-visit-file-name">{pdfFile.name}</span>
+                      <button type="button" className="btn-view field-visits-pdf-btn" onClick={() => openLocalPdfPreview(pdfFile)}>
+                        Preview
+                      </button>
+                    </div>
+                  ) : null}
+                  {editingCase?.hasPdf && !pdfFile ? (
+                    <div className="field-visit-file-actions">
+                      <span className="field-visit-file-name">Current: {editingCase.pdfFileName || 'recovery-case.pdf'}</span>
+                      <button type="button" className="btn-view field-visits-pdf-btn" onClick={() => openSavedPdfViewer(editingCase)}>
+                        View
+                      </button>
+                    </div>
+                  ) : null}
+                </label>
               </div>
 
               <div className="member-modal-actions">
@@ -966,7 +1132,7 @@ export default function RecoveryCasesPage({
           traderName={viewCase.memberName || memberMap.get(String(viewCase.memberId)) || 'Mineral trader'}
           reviewing={reviewing}
           canMutate={canMutateCase(viewCase)}
-          canRevise={canReviseOwnReport(viewCase, currentUserId, 'staffId')}
+          canRevise={canReviseOwnReport(viewCase, currentUserId, 'staffId', { isAdmin: currentUser?.role === 'ADMIN' })}
           canReviewReports={canReviewReports}
           onClose={() => !reviewing && setViewCase(null)}
           onEdit={() => {
@@ -981,6 +1147,13 @@ export default function RecoveryCasesPage({
           onReturn={() => {
             setReturnTarget(viewCase);
             setViewCase(null);
+          }}
+          onViewPdf={() => {
+            openSavedPdfViewer(viewCase);
+            setViewCase(null);
+          }}
+          onDownloadPdf={() => {
+            downloadRecoveryCasePdf(viewCase.id, viewCase.pdfFileName || 'recovery-case.pdf');
           }}
         />
       ) : null}
@@ -1009,6 +1182,18 @@ export default function RecoveryCasesPage({
           </div>
         </div>
       )}
+
+      {pdfViewer ? (
+        <PdfViewerModal
+          title={pdfViewer.title}
+          fileName={pdfViewer.fileName}
+          blobUrl={pdfViewer.blobUrl}
+          loading={pdfViewer.loading}
+          error={pdfViewer.error}
+          onClose={closePdfViewer}
+          onDownload={pdfViewer.download}
+        />
+      ) : null}
 
       <FeedbackModal
         open={!!feedback?.message}

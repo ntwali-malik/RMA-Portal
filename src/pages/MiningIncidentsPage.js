@@ -7,6 +7,8 @@ import { useFeedbackModal, VALIDATION_FEEDBACK_TITLE } from '../hooks/useFeedbac
 import {
   createMiningIncident,
   deleteMiningIncident,
+  downloadMiningIncidentPdf,
+  fetchMiningIncidentPdfBlob,
   listMiningIncidentMemberOptions,
   listMiningIncidents,
   reviewMiningIncident,
@@ -15,6 +17,7 @@ import {
 import StaffReportReturnModal from '../components/StaffReportReturnModal';
 import StaffReportRejectionNotice from '../components/StaffReportRejectionNotice';
 import StaffReportReviewButtons from '../components/StaffReportReviewButtons';
+import PdfViewerModal from '../components/PdfViewerModal';
 import { canMutateOwnReport, canReviseOwnReport, formatSubmissionStatusShort } from '../utils/staffReportStatus';
 import { ApiError } from '../services/userService';
 import {
@@ -35,6 +38,19 @@ import { exportReportToExcel, exportReportToPdf } from '../utils/reportExport';
 import './membersPage.css';
 import './miningIncidentsPage.css';
 import './travelClearancePage.css';
+
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = String(reader.result || '');
+      const comma = result.indexOf(',');
+      resolve(comma >= 0 ? result.slice(comma + 1) : result);
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
 
 function todayIso() {
   return new Date().toISOString().slice(0, 10);
@@ -125,6 +141,8 @@ function MiningIncidentViewModal({
   onDelete,
   onApprove,
   onReturn,
+  onViewPdf,
+  onDownloadPdf,
 }) {
   if (!incident) return null;
 
@@ -163,6 +181,7 @@ function MiningIncidentViewModal({
               <span className="travel-clearance-status-dot" aria-hidden="true" />
               {formatSubmissionStatusShort(incident.submissionStatus)}
             </span>
+            {incident.hasPdf ? <span className="tc-view-chip">PDF attached</span> : null}
             {incident.shift ? <span className="tc-view-chip">{shiftLabel(incident.shift)}</span> : null}
           </div>
         </header>
@@ -250,6 +269,29 @@ function MiningIncidentViewModal({
               </DetailRow>
             </dl>
           </section>
+
+          <section className="tc-detail-section tc-detail-section--document">
+            <h3 className="tc-detail-section-title">Incident report</h3>
+            {incident.hasPdf ? (
+              <div className="tc-view-pdf-card">
+                <div className="tc-view-pdf-icon" aria-hidden="true">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                    <polyline points="14 2 14 8 20 8" />
+                  </svg>
+                </div>
+                <div className="tc-view-pdf-copy">
+                  <strong>{incident.pdfFileName || 'mining-incident.pdf'}</strong>
+                  <span>Attached incident report PDF</span>
+                </div>
+                <button type="button" className="btn-primary tc-view-pdf-open" onClick={onViewPdf} disabled={reviewing}>
+                  Open PDF
+                </button>
+              </div>
+            ) : (
+              <p className="tc-view-pdf-empty">No PDF attached.</p>
+            )}
+          </section>
         </div>
 
         <footer className="tc-view-toolbar">
@@ -257,6 +299,11 @@ function MiningIncidentViewModal({
             Close
           </button>
           <div className="tc-view-toolbar-actions">
+            {incident.hasPdf ? (
+              <button type="button" className="btn-secondary" onClick={onDownloadPdf} disabled={reviewing}>
+                Download PDF
+              </button>
+            ) : null}
             {canMutate ? (
               <>
                 <button type="button" className="btn-secondary tc-view-btn-danger-text" onClick={onDelete} disabled={reviewing}>
@@ -318,6 +365,54 @@ export default function MiningIncidentsPage({
   const [returnTarget, setReturnTarget] = useState(null);
   const [reviewing, setReviewing] = useState(false);
   const [form, setForm] = useState(() => emptyForm(currentUser));
+  const [pdfFile, setPdfFile] = useState(null);
+  const [pdfViewer, setPdfViewer] = useState(null);
+
+  function closePdfViewer() {
+    setPdfViewer((prev) => {
+      if (prev?.blobUrl) URL.revokeObjectURL(prev.blobUrl);
+      return null;
+    });
+  }
+
+  async function openSavedPdfViewer(incident) {
+    const fileName = incident.pdfFileName || 'mining-incident.pdf';
+    setPdfViewer({
+      title: incident.memberName || 'Mining incident report',
+      fileName,
+      blobUrl: null,
+      loading: true,
+      error: '',
+      download: () => downloadMiningIncidentPdf(incident.id, fileName),
+    });
+    try {
+      const blob = await fetchMiningIncidentPdfBlob(incident.id);
+      const blobUrl = URL.createObjectURL(blob);
+      setPdfViewer((prev) => (prev ? { ...prev, blobUrl, loading: false } : null));
+    } catch (e) {
+      setPdfViewer((prev) => (prev ? { ...prev, loading: false, error: normalizeError(e) } : null));
+    }
+  }
+
+  function openLocalPdfPreview(file) {
+    if (!file) return;
+    const blobUrl = URL.createObjectURL(file);
+    setPdfViewer({
+      title: 'Report preview',
+      fileName: file.name,
+      blobUrl,
+      loading: false,
+      error: '',
+      download: () => {
+        const link = document.createElement('a');
+        link.href = blobUrl;
+        link.download = file.name;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+      },
+    });
+  }
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -383,6 +478,7 @@ export default function MiningIncidentsPage({
   function openCreateModal() {
     setEditingIncident(null);
     setForm(emptyForm(currentUser));
+    setPdfFile(null);
     clearFeedback();
     setIsModalOpen(true);
   }
@@ -415,6 +511,7 @@ export default function MiningIncidentsPage({
       investigationStatus: incident.investigationStatus || 'OPEN',
       notes: incident.notes || '',
     });
+    setPdfFile(null);
     clearFeedback();
     setIsModalOpen(true);
   }
@@ -436,9 +533,26 @@ export default function MiningIncidentsPage({
     setForm((prev) => ({ ...prev, location }));
   }
 
-  function buildPayload() {
+  async function onPdfSelected(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+      showFeedback('Please choose a PDF incident report.', VALIDATION_FEEDBACK_TITLE);
+      e.target.value = '';
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      showFeedback('PDF must be 5 MB or smaller.', VALIDATION_FEEDBACK_TITLE);
+      e.target.value = '';
+      return;
+    }
+    setPdfFile(file);
+    clearFeedback();
+  }
+
+  async function buildPayload() {
     const { location } = form;
-    return {
+    const payload = {
       memberId: Number(form.memberId),
       incidentDate: form.incidentDate,
       incidentTime: form.incidentTime.trim() || null,
@@ -462,6 +576,14 @@ export default function MiningIncidentsPage({
       investigationStatus: form.investigationStatus,
       notes: form.notes.trim() || null,
     };
+
+    if (pdfFile) {
+      payload.pdfFileName = pdfFile.name;
+      payload.pdfContentType = pdfFile.type || 'application/pdf';
+      payload.pdfBase64 = await fileToBase64(pdfFile);
+    }
+
+    return payload;
   }
 
   async function onSubmit(e) {
@@ -502,9 +624,14 @@ export default function MiningIncidentsPage({
       setSaving(false);
       return;
     }
+    if (!editingIncident && !pdfFile) {
+      showFeedback('Attach the incident report PDF.', VALIDATION_FEEDBACK_TITLE);
+      setSaving(false);
+      return;
+    }
 
     try {
-      const payload = buildPayload();
+      const payload = await buildPayload();
       if (editingIncident?.id != null) {
         await updateMiningIncident(String(editingIncident.id), payload);
       } else {
@@ -530,7 +657,9 @@ export default function MiningIncidentsPage({
   }
 
   function canMutateIncident(incident) {
-    return canMutateOwnReport(incident, currentUserId, 'staffId');
+    return canMutateOwnReport(incident, currentUserId, 'staffId', {
+      isAdmin: currentUser?.role === 'ADMIN',
+    });
   }
 
   async function onApprove(incident) {
@@ -582,6 +711,7 @@ export default function MiningIncidentsPage({
         fatalities: row.fatalities ?? 0,
         deceasedNames: formatPersonNamesList(row.deceasedPersonNames),
         investigationStatus: investigationStatusLabel(row.investigationStatus),
+        report: row.hasPdf ? row.pdfFileName || 'Attached' : '—',
         notes: row.notes || '—',
       })),
     [filteredIncidents, memberMap]
@@ -604,6 +734,7 @@ export default function MiningIncidentsPage({
       { key: 'fatalities', label: 'Fatalities' },
       { key: 'deceasedNames', label: 'Deceased persons' },
       { key: 'investigationStatus', label: 'Investigation' },
+      { key: 'report', label: 'Report PDF' },
       { key: 'notes', label: 'Notes' }
     );
     return cols;
@@ -716,9 +847,16 @@ export default function MiningIncidentsPage({
                               <span className="mi-date">{row.incidentDate || '—'}</span>
                             </td>
                             <td data-label="Mining company" className="mi-col-company">
-                              <span className="mi-truncate" title={company !== '—' ? company : undefined}>
-                                {company}
-                              </span>
+                              <div className="mi-company-cell">
+                                <span className="mi-truncate" title={company !== '—' ? company : undefined}>
+                                  {company}
+                                </span>
+                                {row.hasPdf ? (
+                                  <span className="field-visits-pdf-tag" title={row.pdfFileName || 'PDF attached'}>
+                                    PDF
+                                  </span>
+                                ) : null}
+                              </div>
                             </td>
                             <td data-label="Type" className="mi-col-type">
                               <span className="mi-truncate" title={typeLabel}>
@@ -788,7 +926,7 @@ export default function MiningIncidentsPage({
                 <StaffReportRejectionNotice
                   reviewerName={editingIncident.reviewerName}
                   rejectionReason={editingIncident.rejectionReason}
-                  canRevise={canReviseOwnReport(editingIncident, currentUserId, 'staffId')}
+                  canRevise={canReviseOwnReport(editingIncident, currentUserId, 'staffId', { isAdmin: currentUser?.role === 'ADMIN' })}
                 />
               ) : null}
 
@@ -999,6 +1137,33 @@ export default function MiningIncidentsPage({
                     placeholder="Witnesses, follow-up inspections, regulator contact…"
                   />
                 </label>
+
+                <label className="member-form-field">
+                  <span className="member-form-label">
+                    Incident report PDF {!editingIncident ? <span className="required">*</span> : null}
+                  </span>
+                  <input
+                    type="file"
+                    accept="application/pdf,.pdf"
+                    onChange={onPdfSelected}
+                  />
+                  {pdfFile ? (
+                    <div className="field-visit-file-actions">
+                      <span className="field-visit-file-name">{pdfFile.name}</span>
+                      <button type="button" className="btn-view field-visits-pdf-btn" onClick={() => openLocalPdfPreview(pdfFile)}>
+                        Preview
+                      </button>
+                    </div>
+                  ) : null}
+                  {editingIncident?.hasPdf && !pdfFile ? (
+                    <div className="field-visit-file-actions">
+                      <span className="field-visit-file-name">Current: {editingIncident.pdfFileName || 'mining-incident.pdf'}</span>
+                      <button type="button" className="btn-view field-visits-pdf-btn" onClick={() => openSavedPdfViewer(editingIncident)}>
+                        View
+                      </button>
+                    </div>
+                  ) : null}
+                </label>
               </div>
 
               <div className="member-modal-actions">
@@ -1039,7 +1204,7 @@ export default function MiningIncidentsPage({
           companyName={viewIncident.memberName || memberMap.get(String(viewIncident.memberId)) || 'Mining company'}
           reviewing={reviewing}
           canMutate={canMutateIncident(viewIncident)}
-          canRevise={canReviseOwnReport(viewIncident, currentUserId, 'staffId')}
+          canRevise={canReviseOwnReport(viewIncident, currentUserId, 'staffId', { isAdmin: currentUser?.role === 'ADMIN' })}
           canReviewReports={canReviewReports}
           onClose={() => !reviewing && setViewIncident(null)}
           onEdit={() => {
@@ -1055,6 +1220,13 @@ export default function MiningIncidentsPage({
             setReturnTarget(viewIncident);
             setViewIncident(null);
           }}
+          onViewPdf={() => {
+            openSavedPdfViewer(viewIncident);
+            setViewIncident(null);
+          }}
+          onDownloadPdf={() => {
+            downloadMiningIncidentPdf(viewIncident.id, viewIncident.pdfFileName || 'mining-incident.pdf');
+          }}
         />
       ) : null}
 
@@ -1065,6 +1237,18 @@ export default function MiningIncidentsPage({
           reviewing={reviewing}
           onClose={() => !reviewing && setReturnTarget(null)}
           onSubmit={submitReturn}
+        />
+      ) : null}
+
+      {pdfViewer ? (
+        <PdfViewerModal
+          title={pdfViewer.title}
+          fileName={pdfViewer.fileName}
+          blobUrl={pdfViewer.blobUrl}
+          loading={pdfViewer.loading}
+          error={pdfViewer.error}
+          onClose={closePdfViewer}
+          onDownload={pdfViewer.download}
         />
       ) : null}
 

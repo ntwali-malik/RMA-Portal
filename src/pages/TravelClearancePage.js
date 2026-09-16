@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { clearStoredToken } from '../auth/authStorage';
 import { ApiError } from '../services/userService';
 import {
@@ -313,12 +314,19 @@ export default function TravelClearancePage({
   isReviewer = false,
   canSubmit = true,
 }) {
+  const [searchParams] = useSearchParams();
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
   const { feedback, showFeedback, clearFeedback } = useFeedbackModal();
   const [saving, setSaving] = useState(false);
   const [query, setQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState(isReviewer ? 'PENDING' : 'ALL');
+  const [statusFilter, setStatusFilter] = useState(() => {
+    const fromUrl = String(searchParams.get('status') || '').trim().toUpperCase();
+    if (fromUrl === 'PENDING' || fromUrl === 'APPROVED' || fromUrl === 'REJECTED' || fromUrl === 'ALL') {
+      return fromUrl;
+    }
+    return isReviewer ? 'PENDING' : 'ALL';
+  });
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingRequest, setEditingRequest] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -384,6 +392,13 @@ export default function TravelClearancePage({
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  useEffect(() => {
+    const fromUrl = String(searchParams.get('status') || '').trim().toUpperCase();
+    if (fromUrl === 'PENDING' || fromUrl === 'APPROVED' || fromUrl === 'REJECTED' || fromUrl === 'ALL') {
+      setStatusFilter(fromUrl);
+    }
+  }, [searchParams]);
 
   const stats = useMemo(() => {
     const total = requests.length;
@@ -556,6 +571,7 @@ export default function TravelClearancePage({
   }
 
   function canMutateRequest(request) {
+    if (currentUser?.role === 'ADMIN') return true;
     if (request.status === 'APPROVED') return false;
     const isOwner = Number(request.staffId) === Number(currentUserId);
     if (request.status === 'REJECTED' || request.status === 'PENDING') return isOwner;

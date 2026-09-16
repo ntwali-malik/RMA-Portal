@@ -20,6 +20,13 @@ import { formatMiningIncidentLocation, formatPersonNamesList, incidentTypeLabel,
 import { formatPortalUserName } from '../utils/userDisplayName';
 import { formatExpenseAmount, formatRwf } from '../utils/currencyFormat';
 import { formatMemberRoles, memberHasRole } from '../utils/memberRoles';
+import {
+  formatLicenseExpiryDate,
+  formatLicenseExpiryStatus,
+  getMemberWorstLicenseStatus,
+  getMemberLicenseEntries,
+  memberMatchesLicenseFilter,
+} from '../utils/memberLicenseExpiry';
 import { ES_LABEL, formatExpenseStatusLabel } from '../utils/roleLabels';
 import { requiresChairmanApproval } from '../utils/expenseApproval';
 import { exportReportToExcel, exportReportToPdf, formatRoleLabel } from '../utils/reportExport';
@@ -199,6 +206,7 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
   const [supplySellerId, setSupplySellerId] = useState('');
   const [supplyBuyerId, setSupplyBuyerId] = useState('');
   const [supplyMineralId, setSupplyMineralId] = useState('');
+  const [memberLicenseFilter, setMemberLicenseFilter] = useState('');
 
   useEffect(() => {
     const st = location.state;
@@ -214,6 +222,9 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
     }
     if (st.dateTo) {
       setDateTo(String(st.dateTo));
+    }
+    if (st.memberLicenseFilter != null) {
+      setMemberLicenseFilter(String(st.memberLicenseFilter));
     }
   }, [location.state, tabs]);
 
@@ -348,6 +359,7 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
         const statusOk = !memberStatus || String(m.status || '').toUpperCase() === memberStatus;
         const districtOk = !memberDistrict || String(m.district || '').trim() === memberDistrict;
         const roleOk = !memberRole || memberHasRole(m, memberRole);
+        const licenseOk = memberMatchesLicenseFilter(m, memberLicenseFilter);
         const queryOk = !q || [
           m.companyName,
           m.tinNumber,
@@ -357,12 +369,15 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
           m.phone,
           m.mineManager,
           m.mineEngineer,
+          m.miningLicenseNumber,
+          m.traderLicenseNumber,
           formatMemberRoles(m),
+          formatLicenseExpiryStatus(getMemberWorstLicenseStatus(m)),
         ].filter(Boolean).some((v) => String(v).toLowerCase().includes(q));
-        return statusOk && districtOk && roleOk && queryOk;
+        return statusOk && districtOk && roleOk && licenseOk && queryOk;
       })
       .sort((a, b) => String(a.companyName || '').localeCompare(String(b.companyName || '')));
-  }, [members, memberStatus, memberDistrict, memberRole, query]);
+  }, [members, memberStatus, memberDistrict, memberRole, memberLicenseFilter, query]);
 
   const expenseRows = useMemo(() => {
     const rows = scopedExpenses.filter((e) => {
@@ -767,7 +782,15 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
     const districts = new Set(memberRows.map((m) => String(m.district || '').trim()).filter(Boolean));
     const mining = memberRows.filter((m) => memberHasRole(m, 'MINING_COMPANY')).length;
     const traders = memberRows.filter((m) => memberHasRole(m, 'MINERAL_TRADER')).length;
-    return { active, districts: districts.size, mining, traders };
+    let expired = 0;
+    let expiringSoon = 0;
+    memberRows.forEach((m) => {
+      getMemberLicenseEntries(m).forEach((entry) => {
+        if (entry.status === 'EXPIRED') expired += 1;
+        else if (entry.status === 'EXPIRING_SOON') expiringSoon += 1;
+      });
+    });
+    return { active, districts: districts.size, mining, traders, expired, expiringSoon };
   }, [memberRows]);
 
   const selected = useMemo(() => {
@@ -809,7 +832,10 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
           { key: 'company', label: 'Company' },
           { key: 'tin', label: 'TIN' },
           { key: 'miningLicense', label: 'Mining license' },
+          { key: 'miningExpiry', label: 'Mining expiry' },
           { key: 'traderLicense', label: 'Trader license' },
+          { key: 'traderExpiry', label: 'Trader expiry' },
+          { key: 'licenseStatus', label: 'License status' },
           { key: 'location', label: 'Location' },
           { key: 'district', label: 'District' },
           { key: 'representative', label: 'Representative' },
@@ -818,20 +844,26 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
           { key: 'email', label: 'Email' },
           { key: 'status', label: 'Status', badge: true },
         ],
-        rows: memberRows.map((m) => ({
-          company: m.companyName || '—',
-          tin: m.tinNumber || '—',
-          miningLicense: m.miningLicenseNumber || '—',
-          traderLicense: m.traderLicenseNumber || '—',
-          location: formatLocationPath([m.province, m.district, m.sector, m.cell, m.village]) || '—',
-          district: m.district || '—',
-          representative: m.representativeName || '—',
-          roles: formatMemberRoles(m) || '—',
-          phone: m.phone || '—',
-          email: m.email || '—',
-          status: normalizeMemberStatus(m.status),
-          statusRaw: m.status,
-        })),
+        rows: memberRows.map((m) => {
+          const worst = getMemberWorstLicenseStatus(m);
+          return {
+            company: m.companyName || '—',
+            tin: m.tinNumber || '—',
+            miningLicense: m.miningLicenseNumber || '—',
+            miningExpiry: memberHasRole(m, 'MINING_COMPANY') ? formatLicenseExpiryDate(m.miningLicenseExpiry) : '—',
+            traderLicense: m.traderLicenseNumber || '—',
+            traderExpiry: memberHasRole(m, 'MINERAL_TRADER') ? formatLicenseExpiryDate(m.traderLicenseExpiry) : '—',
+            licenseStatus: formatLicenseExpiryStatus(worst),
+            location: formatLocationPath([m.province, m.district, m.sector, m.cell, m.village]) || '—',
+            district: m.district || '—',
+            representative: m.representativeName || '—',
+            roles: formatMemberRoles(m) || '—',
+            phone: m.phone || '—',
+            email: m.email || '—',
+            status: normalizeMemberStatus(m.status),
+            statusRaw: m.status,
+          };
+        }),
         totalAmount: 0,
         memberStats,
       };
@@ -1124,6 +1156,14 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
         Status: memberStatus ? normalizeMemberStatus(memberStatus) : 'All',
         District: memberDistrict || 'All',
         'Member role': MEMBER_ROLE_FILTERS.find((r) => r.value === memberRole)?.label || 'All roles',
+        'License status': memberLicenseFilter
+          ? ({
+              ATTENTION: 'Needs attention',
+              EXPIRED: 'Expired',
+              EXPIRING_SOON: 'Expiring soon',
+              VALID: 'Valid',
+            }[memberLicenseFilter] || memberLicenseFilter)
+          : 'All',
       };
     }
     if (isFieldVisitTab(activeTab)) {
@@ -1176,6 +1216,7 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
     memberStatus,
     memberDistrict,
     memberRole,
+    memberLicenseFilter,
     fieldVisitMemberId,
     fieldVisitGeologistId,
     fieldVisitMemberOptions,
@@ -1201,7 +1242,7 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
       return Boolean(supplySellerId || supplyBuyerId || supplyMineralId);
     }
     if (activeTab === 'members') {
-      return Boolean(memberStatus || memberDistrict || memberRole);
+      return Boolean(memberStatus || memberDistrict || memberRole || memberLicenseFilter);
     }
     if (isFieldVisitTab(activeTab)) {
       return Boolean(fieldVisitMemberId || fieldVisitGeologistId);
@@ -1216,7 +1257,7 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
       return Boolean(status || category);
     }
     return false;
-  }, [activeTab, query, supplySellerId, supplyBuyerId, supplyMineralId, memberStatus, memberDistrict, memberRole, fieldVisitMemberId, fieldVisitGeologistId, envInspectionMemberId, envInspectionStaffId, miningIncidentMemberId, miningIncidentEngineerId, status, category]);
+  }, [activeTab, query, supplySellerId, supplyBuyerId, supplyMineralId, memberStatus, memberDistrict, memberRole, memberLicenseFilter, fieldVisitMemberId, fieldVisitGeologistId, envInspectionMemberId, envInspectionStaffId, miningIncidentMemberId, miningIncidentEngineerId, status, category]);
 
   function resetFilters() {
     setQuery('');
@@ -1225,6 +1266,7 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
     setMemberStatus('');
     setMemberDistrict('');
     setMemberRole('');
+    setMemberLicenseFilter('');
     setFieldVisitMemberId('');
     setFieldVisitGeologistId('');
     setEnvInspectionMemberId('');
@@ -1468,6 +1510,16 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
                     ))}
                   </select>
                 </label>
+                <label className="reports-filter">
+                  <span>License</span>
+                  <select value={memberLicenseFilter} onChange={(e) => setMemberLicenseFilter(e.target.value)}>
+                    <option value="">All licenses</option>
+                    <option value="ATTENTION">Needs attention</option>
+                    <option value="EXPIRED">Expired</option>
+                    <option value="EXPIRING_SOON">Expiring soon (60 days)</option>
+                    <option value="VALID">Valid</option>
+                  </select>
+                </label>
               </>
             ) : null}
             {isExpenseTab(activeTab) ? (
@@ -1602,6 +1654,14 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
               <article className="reports-kpi-card">
                 <span className="reports-kpi-label">Districts</span>
                 <strong className="reports-kpi-value">{memberStats.districts.toLocaleString()}</strong>
+              </article>
+              <article className="reports-kpi-card">
+                <span className="reports-kpi-label">Expired licenses</span>
+                <strong className="reports-kpi-value">{memberStats.expired.toLocaleString()}</strong>
+              </article>
+              <article className="reports-kpi-card">
+                <span className="reports-kpi-label">Expiring soon</span>
+                <strong className="reports-kpi-value">{memberStats.expiringSoon.toLocaleString()}</strong>
               </article>
             </>
           ) : selected.kpiMode === 'expenses' ? (

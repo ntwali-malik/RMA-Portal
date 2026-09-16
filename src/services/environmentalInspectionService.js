@@ -76,3 +76,30 @@ export function deleteEnvironmentalInspection(id) {
 export function reviewEnvironmentalInspection(id, payload) {
   return inspectionRequest(`/${encodeURIComponent(id)}/review`, { method: 'POST', json: payload });
 }
+
+export async function fetchEnvironmentalInspectionPdfBlob(id) {
+  const url = `${getUserApiBaseUrl()}${BASE}/${encodeURIComponent(id)}/pdf`;
+  const headers = {};
+  const token = getStoredToken();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  applyApiTunnelHeaders(headers);
+  const res = await fetch(url, { headers });
+  if (!res.ok) {
+    throw new ApiError(res.statusText || 'Failed to load PDF', { status: res.status });
+  }
+  return res.blob();
+}
+
+export async function downloadEnvironmentalInspectionPdf(id, fileName = 'environmental-inspection.pdf') {
+  const blob = await fetchEnvironmentalInspectionPdfBlob(id);
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = objectUrl;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(objectUrl);
+}

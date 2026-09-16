@@ -14,8 +14,14 @@ export function formatSubmissionStatusShort(status) {
   return key.replace(/_/g, ' ') || '—';
 }
 
-export function canMutateOwnReport(report, currentUserId, ownerField = 'staffId') {
-  if (!report || report.submissionStatus === 'APPROVED') return false;
+/**
+ * Staff can edit/delete their own pending/returned reports.
+ * System ADMIN has full CRUD on every report (including approved).
+ */
+export function canMutateOwnReport(report, currentUserId, ownerField = 'staffId', options = {}) {
+  if (!report) return false;
+  if (options.isAdmin) return true;
+  if (report.submissionStatus === 'APPROVED') return false;
   const ownerId = report[ownerField] ?? report.staffId ?? report.geologistId;
   if (currentUserId == null || ownerId == null) return false;
   if (report.submissionStatus === 'REJECTED' || report.submissionStatus === 'PENDING') {
@@ -24,8 +30,9 @@ export function canMutateOwnReport(report, currentUserId, ownerField = 'staffId'
   return false;
 }
 
-export function canReviseOwnReport(report, currentUserId, ownerField = 'staffId') {
-  return canMutateOwnReport(report, currentUserId, ownerField) && report.submissionStatus === 'REJECTED';
+export function canReviseOwnReport(report, currentUserId, ownerField = 'staffId', options = {}) {
+  if (options.isAdmin && report?.submissionStatus === 'REJECTED') return true;
+  return canMutateOwnReport(report, currentUserId, ownerField, options) && report.submissionStatus === 'REJECTED';
 }
 
 export function validateReturnFeedback(feedback) {

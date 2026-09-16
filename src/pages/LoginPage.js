@@ -29,7 +29,7 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
   const formPanelRef = useRef(null);
   const brandBackgroundStyle = {
-    backgroundImage: `linear-gradient(160deg, rgba(8, 39, 35, 0.85) 0%, rgba(18, 74, 66, 0.76) 45%, rgba(37, 104, 89, 0.66) 100%), url(${process.env.PUBLIC_URL}/login.png)`,
+    backgroundImage: `url(${process.env.PUBLIC_URL}/login.png)`,
   };
 
   const readLoginToken = useCallback((body) => extractLoginToken(body), []);

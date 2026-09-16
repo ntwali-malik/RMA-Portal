@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { findAllUsers, getCurrentUser, ApiError } from '../services/userService';
 import {
   createExpense,
@@ -207,6 +208,7 @@ const APPROVAL_STEP_STATUS_LABEL = {
 };
 
 export default function ExpensesPage({ embedded = false }) {
+  const [searchParams] = useSearchParams();
   const currentRole = getCurrentRole();
   const isAdmin = currentRole === 'ADMIN';
   const isFinanceUser = currentRole === 'FINANCE';
@@ -249,7 +251,11 @@ export default function ExpensesPage({ embedded = false }) {
   const [users, setUsers] = useState([]);
   const [currentUserName, setCurrentUserName] = useState('');
   const [query, setQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState(() => (getCurrentRole() === 'CHAIRMAN' ? 'PENDING_CHAIRMAN' : ''));
+  const [statusFilter, setStatusFilter] = useState(() => {
+    const fromUrl = String(searchParams.get('status') || '').trim().toUpperCase();
+    if (fromUrl) return fromUrl;
+    return getCurrentRole() === 'CHAIRMAN' ? 'PENDING_CHAIRMAN' : '';
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -301,6 +307,11 @@ export default function ExpensesPage({ embedded = false }) {
   useEffect(() => {
     fetchPageData();
   }, [fetchPageData]);
+
+  useEffect(() => {
+    const fromUrl = String(searchParams.get('status') || '').trim().toUpperCase();
+    if (fromUrl) setStatusFilter(fromUrl);
+  }, [searchParams]);
 
   const userOptions = useMemo(
     () => users.map((u) => ({ id: u.id, label: fullName(u), email: u.email })),

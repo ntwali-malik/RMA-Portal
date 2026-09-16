@@ -76,3 +76,30 @@ export function deleteRecoveryCase(id) {
 export function reviewRecoveryCase(id, payload) {
   return recoveryRequest(`/${encodeURIComponent(id)}/review`, { method: 'POST', json: payload });
 }
+
+export async function fetchRecoveryCasePdfBlob(id) {
+  const url = `${getUserApiBaseUrl()}${BASE}/${encodeURIComponent(id)}/pdf`;
+  const headers = {};
+  const token = getStoredToken();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  applyApiTunnelHeaders(headers);
+  const res = await fetch(url, { headers });
+  if (!res.ok) {
+    throw new ApiError(res.statusText || 'Failed to load PDF', { status: res.status });
+  }
+  return res.blob();
+}
+
+export async function downloadRecoveryCasePdf(id, fileName = 'recovery-case.pdf') {
+  const blob = await fetchRecoveryCasePdfBlob(id);
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = objectUrl;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(objectUrl);
+}

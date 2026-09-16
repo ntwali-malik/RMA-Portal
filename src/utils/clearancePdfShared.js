@@ -149,6 +149,29 @@ export async function drawClearancePdfHeader(doc, formTitle) {
   return { margin, contentWidth, startY: 56 };
 }
 
+/** Signature block for Executive Secretary under "Done at …". */
+export function drawExecutiveSecretarySignature(doc, margin, startY) {
+  let y = startY + 18;
+  const lineWidth = 55;
+  doc.setDrawColor(40, 40, 40);
+  doc.setLineWidth(0.35);
+  doc.line(margin, y, margin + lineWidth, y);
+
+  y += 6;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10);
+  doc.setTextColor(20, 20, 20);
+  doc.text('Deus Kayitakirwa', margin, y);
+
+  y += 5;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.setTextColor(60, 60, 60);
+  doc.text('Executive Secretary', margin, y);
+
+  return y;
+}
+
 export function drawClearancePdfFooter(doc, y, footerText) {
   const pageWidth = doc.internal.pageSize.getWidth();
   const margin = 18;
