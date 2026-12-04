@@ -834,5 +834,39 @@ public class DbCompatibilityMigration implements ApplicationRunner {
 		} catch (Exception ex) {
 			log.warn("Skipped employee transport/communication migration: {}", ex.getMessage());
 		}
+
+		try {
+			jdbcTemplate.execute(
+					"""
+					DO $$
+					BEGIN
+					  IF NOT EXISTS (
+					    SELECT 1 FROM information_schema.tables WHERE table_name = 'trader_monthly_contribution_fees'
+					  ) THEN
+					    CREATE TABLE trader_monthly_contribution_fees (
+					      id bigserial PRIMARY KEY,
+					      trader_id bigint NOT NULL REFERENCES members(id),
+					      billing_month varchar(7) NOT NULL,
+					      status varchar(20) NOT NULL,
+					      amount_due numeric(19, 2) NOT NULL,
+					      amount_paid numeric(19, 2) NOT NULL DEFAULT 0,
+					      currency varchar(3) NOT NULL DEFAULT 'RWF',
+					      payment_date date,
+					      payment_method varchar(50),
+					      reference_number varchar(100),
+					      notes varchar(500),
+					      paid_at timestamptz,
+					      recorded_by_id bigint REFERENCES users(id),
+					      created_at timestamptz NOT NULL DEFAULT now(),
+					      updated_at timestamptz NOT NULL DEFAULT now(),
+					      CONSTRAINT uk_trader_monthly_contribution_trader_month UNIQUE (trader_id, billing_month)
+					    );
+					  END IF;
+					END $$;
+					""");
+			log.info("trader monthly contribution fee table is ready");
+		} catch (Exception ex) {
+			log.warn("Skipped trader monthly contribution fee migration: {}", ex.getMessage());
+		}
 	}
 }
