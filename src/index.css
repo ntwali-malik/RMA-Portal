@@ -1,6 +1,26 @@
 @import './theme.css';
 @import './responsive.css';
 
+/* Tailwind (preflight disabled in tailwind.config.js, so `base` only adds the
+   variables that utilities like shadow/ring/translate need — no global reset). */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Scoped reset for pages converted to Tailwind: add className="tw" on the page root.
+   Gives Tailwind's border/box-sizing behaviour there without touching classic pages. */
+@layer base {
+  .tw,
+  .tw *,
+  .tw ::before,
+  .tw ::after {
+    box-sizing: border-box;
+    border-width: 0;
+    border-style: solid;
+    border-color: var(--rma-border);
+  }
+}
+
 :root {
   --app-font: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI',
     sans-serif;

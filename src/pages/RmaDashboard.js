@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { AUTH_LOGO_HEIGHT, AUTH_LOGO_LIGHT_SRC, AUTH_LOGO_WIDTH } from '../auth/authLogo';
 import { clearStoredToken, isPendingOtp } from '../auth/authStorage';
 import {
   canAccessReportsFor,
@@ -32,6 +31,7 @@ import {
   canManagePettyCashFor,
   isAdminRole,
   canManageInvoicesFor,
+  canManageTraderMonthlyContributionFeesFor,
   canManageMineralTransactionsFor,
   canRecordMineralContributionsFor,
   canManageUsersFor,
@@ -47,6 +47,7 @@ import {
   isEnvironmentalCoordinatorStaffUser,
   isMineEngineerStaffUser,
   isRecoveryOfficerStaffUser,
+  isMemberEditorStaffUser,
   normalizeRole,
   syncRoleFromUser,
 } from '../auth/authSession';
@@ -64,11 +65,13 @@ import { listMiningIncidents } from '../services/miningIncidentService';
 import { listRecoveryCases } from '../services/recoveryCaseService';
 import { listInvoices, listMyInvoices } from '../services/invoiceService';
 import { findMineralTraderMemberByEmail, filterTransactionsForTrader } from '../utils/traderMember';
+import { getOwnLicenseAlerts } from '../utils/memberLicenseExpiry';
 import { getAuthErrorMessage } from '../auth/authErrors';
 import { formatCompactRwf, formatRwf } from '../utils/currencyFormat';
 import { memberHasRole } from '../utils/memberRoles';
 import { sumMonthlySupplierSupply } from '../utils/supplyChainReport';
 import MembersPage from './MembersPage';
+import MiningCompanyPortalPage from './MiningCompanyPortalPage';
 import MineralsPage from './MineralsPage';
 import VouchersPage from './VouchersPage';
 import ExpensesPage from './ExpensesPage';
@@ -77,6 +80,7 @@ import EmployeesPage from './EmployeesPage';
 import MineralTransactionsPage from './MineralTransactionsPage';
 import UsersPage from './UsersPage';
 import InvoicePage from './InvoicePage';
+import TraderMonthlyContributionFeesPage from './TraderMonthlyContributionFeesPage';
 import TraderInvoicesPage from './TraderInvoicesPage';
 import ReportsPage from './ReportsPage';
 import FieldVisitsPage from './FieldVisitsPage';
@@ -87,19 +91,22 @@ import WeeklyReportsPage from './WeeklyReportsPage';
 import TravelClearancePage from './TravelClearancePage';
 import LeaveClearancePage from './LeaveClearancePage';
 import NotificationsBell from '../components/NotificationsBell';
+import Sidebar from '../components/Sidebar';
+import { Alert, Badge, btn, ConfirmDialog, cx, Icon, inputBase } from '../components/ui/tw';
+import { Card, CardLink, Cell, ChipRow, DataTable, LinkPills, MetricStrip, MonthlyChart, RankedBars, StatRow } from '../components/ui/dashboard';
 import './dashboard.css';
-import './chairmanDashboard.css';
-import './reportsPage.css';
 import { formatGps } from '../utils/deviceGps';
 import { formatLocationPath } from '../services/locationService';
 import { incidentTypeLabel, severityLabel, formatMiningIncidentLocation, formatPersonNamesList, investigationStatusLabel } from '../utils/miningIncidentFormat';
 import { recoveryStatusLabel, recoveryTypeLabel } from '../utils/recoveryCaseFormat';
-import { RMA_THEME_COLORS as TC } from '../themeColors';
 import { chairmanApprovalThresholdLabel, requiresChairmanApproval } from '../utils/expenseApproval';
 
 const USER_ADMIN_PATHS = new Set(['/users']);
 const OPERATIONS_CATALOG_PATHS = new Set(['/members', '/minerals']);
+/** Self-service screens for Mining Company users (role MCOMPANY) — shown to nobody else, Admin included. */
+const MINING_COMPANY_PATHS = new Set(['/my-production', '/my-contributions', '/my-supply']);
 const INVOICE_PATHS = new Set(['/invoices']);
+const TRADER_MONTHLY_CONTRIBUTION_FEE_PATHS = new Set(['/trader-monthly-contribution-fees']);
 const TRADER_INVOICE_PATHS = new Set(['/my-invoices']);
 const MINERAL_TRANSACTION_PATHS = new Set(['/mineral-transactions']);
 const EMPLOYEE_PATHS = new Set(['/employees']);
@@ -115,70 +122,61 @@ const WEEKLY_REPORT_PATHS = new Set(['/weekly-reports']);
 const TRAVEL_CLEARANCE_PATHS = new Set(['/travel-clearance']);
 const LEAVE_CLEARANCE_PATHS = new Set(['/leave-clearance']);
 
-/* ── tiny SVG icon helper ── */
-function Ic({ d, size = 18 }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none"
-      stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round">
-      <path d={d} />
-    </svg>
-  );
-}
-
 /* ── nav items ── */
 const NAV_GROUPS = [
   {
     label: 'Operations',
     items: [
-      { label: 'Dashboard', path: '/dashboard', d: 'M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z M9 22V12h6v10' },
-      { label: 'Members', path: '/members', d: 'M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2 M9 11a4 4 0 100-8 4 4 0 000 8 M23 21v-2a4 4 0 00-3-3.87 M16 3.13a4 4 0 010 7.75' },
-      { label: 'Minerals', path: '/minerals', d: 'M12 2l8 4.5v9L12 22l-8-4.5v-9L12 2z M12 8v8 M8 10l8 4' },
-      { label: 'RMA Contribution', path: '/mineral-transactions', d: 'M5 12h14M12 5l7 7-7 7 M12 19l-7-7 7-7' },
+      { label: 'Dashboard', path: '/dashboard', icon: 'home' },
+      { label: 'Members', path: '/members', icon: 'users' },
+      { label: 'Minerals', path: '/minerals', icon: 'gem' },
+      { label: 'RMA Contribution', path: '/mineral-transactions', icon: 'receipt' },
+    ],
+  },
+  {
+    label: 'My company',
+    items: [
+      { label: 'Mining production', path: '/my-production', icon: 'tool' },
+      { label: 'My Imisanzu', path: '/my-contributions', icon: 'receipt' },
+      { label: 'Supply tracking', path: '/my-supply', icon: 'truck' },
     ],
   },
   {
     label: 'Finance',
     items: [
-      { label: 'Expense Requests', path: '/expense-requests', d: 'M3 10h18 M7 15h1m4 0h1 M3 6h18a1 1 0 011 1v10a1 1 0 01-1 1H3a1 1 0 01-1-1V7a1 1 0 011-1z' },
-      { label: 'Daily Expenses', path: '/petty-cash', d: 'M2 17h20M6 17V9l3-2 4 2 5-3v11M9 9V6l3-2 3 2v3' },
-      { label: 'Employees', path: '/employees', d: 'M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2 M9 11a4 4 0 100-8 4 4 0 000 8 M23 21v-2a4 4 0 00-3-3.87 M16 3.13a4 4 0 010 7.75' },
-      { label: 'Monthly Invoices', path: '/invoices', d: 'M9 12h6m-6 4h6M9 8h6m-9 8h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2z M16 2v4M8 2v4' },
-      { label: 'My Invoices', path: '/my-invoices', d: 'M9 12h6m-6 4h6M9 8h6m-9 8h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2z M16 2v4M8 2v4' },
-      { label: 'Reports', path: '/reports', d: 'M4 19h16M7 16V8m5 8V5m5 11v-6' },
+      { label: 'Expense Requests', path: '/expense-requests', icon: 'wallet' },
+      { label: 'Daily Expenses', path: '/petty-cash', icon: 'cart' },
+      { label: 'Employees', path: '/employees', icon: 'briefcase' },
+      { label: 'Monthly Invoices', path: '/invoices', icon: 'file' },
+      { label: 'Traders Monthly Contribution Fee', path: '/trader-monthly-contribution-fees', icon: 'bank' },
+      { label: 'My Invoices', path: '/my-invoices', icon: 'file' },
+      { label: 'Reports', path: '/reports', icon: 'chart' },
     ],
   },
   {
     label: 'Staff',
     items: [
-      { label: 'Weekly reports', path: '/weekly-reports', d: 'M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 012 2v12a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2z M9 14h6M9 18h4' },
-      { label: 'Travel clearance', path: '/travel-clearance', d: 'M3 7h18M5 7V5a2 2 0 012-2h10a2 2 0 012 2v2M7 11h10M9 15h6M10 19h4M12 3v4' },
-      { label: 'Leave clearance', path: '/leave-clearance', d: 'M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 012 2v12a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2z M9 14h6M9 18h4' },
+      { label: 'Weekly reports', path: '/weekly-reports', icon: 'list' },
+      { label: 'Travel clearance', path: '/travel-clearance', icon: 'plane' },
+      { label: 'Leave clearance', path: '/leave-clearance', icon: 'calendar' },
     ],
   },
   {
     label: 'Field work',
     items: [
-      { label: 'Field visits', path: '/field-visits', d: 'M12 2a7 7 0 00-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 00-7-7z M12 11a2 2 0 100-4 2 2 0 000 4' },
-      { label: 'Environmental inspections', path: '/environmental-inspections', d: 'M3 6h18v12H3z M7 10h4 M7 14h8 M15 10h2' },
-      { label: 'Mining incidents', path: '/mining-incidents', d: 'M12 9v4m0 4h.01M5.07 19h13.86a2 2 0 001.74-3L13.74 5a2 2 0 00-3.48 0L3.33 16a2 2 0 001.74 3z' },
-      { label: 'Recovery cases', path: '/recovery-cases', d: 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4' },
+      { label: 'Field visits', path: '/field-visits', icon: 'pin' },
+      { label: 'Environmental inspections', path: '/environmental-inspections', icon: 'leaf' },
+      { label: 'Mining incidents', path: '/mining-incidents', icon: 'shield' },
+      { label: 'Recovery cases', path: '/recovery-cases', icon: 'refresh' },
     ],
   },
   {
     label: 'System',
     items: [
-      { label: 'Users', path: '/users', d: 'M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2 M12 11a4 4 0 100-8 4 4 0 000 8' },
+      { label: 'Users', path: '/users', icon: 'key' },
     ],
   },
 ];
-
-function navGroupContainsPath(group, pathname) {
-  return group.items.some((item) => {
-    if (!item.path) return false;
-    if (item.path === '/dashboard' && pathname === '/home') return true;
-    return pathname === item.path;
-  });
-}
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const KPI_PATH_LABELS = {
@@ -186,7 +184,6 @@ const KPI_PATH_LABELS = {
   '/minerals': 'minerals catalog',
   '/expense-requests': 'expense requests',
 };
-const DONUT_COLORS = ['#1f8f77', '#4fb88d', '#d9b13f', '#7f8fe0', '#6ba8e8'];
 const PERIOD_OPTIONS = Array.from({ length: 12 }, (_, idx) => {
   const d = new Date();
   d.setMonth(d.getMonth() - idx);
@@ -244,176 +241,12 @@ function formatSupplierQty(n) {
   return v.toLocaleString('en-RW', { maximumFractionDigits: 2 });
 }
 
-const CHART_Y_TICKS = [0, 0.25, 0.5, 0.75, 1];
-
-function niceChartMax(value) {
-  if (value <= 0) return 1000;
-  const padded = value * 1.12;
-  const mag = 10 ** Math.floor(Math.log10(padded));
-  const norm = padded / mag;
-  let niceNorm = 10;
-  if (norm <= 1) niceNorm = 1;
-  else if (norm <= 2) niceNorm = 2;
-  else if (norm <= 2.5) niceNorm = 2.5;
-  else if (norm <= 5) niceNorm = 5;
-  return niceNorm * mag;
-}
-
-function formatChartAxisRwf(value) {
-  const n = Number(value) || 0;
-  return formatRwf(n, { maximumFractionDigits: 0, minimumFractionDigits: 0 });
-}
-
-/** @param {(value: number) => string} formatLabel */
-function chartLeftPad(formatLabel, maxValue) {
-  const labels = CHART_Y_TICKS.map((t) => formatLabel(maxValue * t));
-  const longestLen = Math.max(...labels.map((label) => label.length), 3);
-  return Math.max(76, Math.min(112, Math.ceil(longestLen * 5.6) + 20));
-}
-
-function chartViewBox(W, H, leftPad = 8) {
-  return `${-leftPad} 0 ${W + leftPad} ${H}`;
-}
-
-function monthYearLabel(monthIndex, year) {
-  const d = new Date(year, monthIndex, 1);
-  return d.toLocaleString(undefined, { month: 'short', year: 'numeric' });
+function formatKg(n) {
+  return `${formatSupplierQty(n)} kg`;
 }
 
 function yearTotalMetricLabel(year) {
   return `Total in ${year}`;
-}
-
-/** @param {{ monthlyTotals: number[]; year: number; highlightMonthIndex?: number }} props */
-function SupplierDeliveryLineChart({ monthlyTotals, year, highlightMonthIndex = 0 }) {
-  const [hoverIndex, setHoverIndex] = useState(null);
-  const W = 640;
-  const H = 240;
-  const right = 20;
-  const top = 20;
-  const bottom = 42;
-  const focusMonth = highlightMonthIndex >= 0 && highlightMonthIndex <= 11 ? highlightMonthIndex : 0;
-  const data = monthlyTotals.length === 12 ? monthlyTotals : Array(12).fill(0);
-  const rawMax = Math.max(...data, 0);
-  const maxValue = niceChartMax(rawMax);
-  const left = chartLeftPad(formatSupplierQty, maxValue);
-  const plotWidth = W - left - right;
-  const plotHeight = H - top - bottom;
-  const stepX = plotWidth / (data.length - 1);
-  const ticks = CHART_Y_TICKS;
-  const points = data.map((v, i) => ({
-    x: left + i * stepX,
-    y: top + plotHeight - (v / maxValue) * plotHeight,
-    value: v,
-    month: MONTHS[i],
-    idx: i,
-  }));
-  const linePath = points
-    .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(2)} ${p.y.toFixed(2)}`)
-    .join(' ');
-  const areaPath = [
-    `M ${points[0].x.toFixed(2)} ${(top + plotHeight).toFixed(2)}`,
-    ...points.map((p) => `L ${p.x.toFixed(2)} ${p.y.toFixed(2)}`),
-    `L ${points[points.length - 1].x.toFixed(2)} ${(top + plotHeight).toFixed(2)}`,
-    'Z',
-  ].join(' ');
-  const peakPoint = points.reduce((best, p) => (p.value > best.value ? p : best), points[0]);
-  const activePoint = hoverIndex != null ? points[hoverIndex] : null;
-  const clearHover = () => setHoverIndex(null);
-
-  return (
-    <div className="dash-line-chart-stage" onMouseLeave={clearHover}>
-      <svg viewBox={chartViewBox(W, H)} className="sales-chart-svg" role="img" aria-label={`Mining company deliveries by month for ${year}`}>
-        <defs>
-          <linearGradient id="deliveryAreaFill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#22a17f" stopOpacity="0.22" />
-            <stop offset="100%" stopColor="#22a17f" stopOpacity="0.02" />
-          </linearGradient>
-        </defs>
-
-        {ticks.map((t) => {
-          const y = top + (1 - t) * plotHeight;
-          const value = maxValue * t;
-          return (
-            <g key={`tick-${t}`}>
-              <line x1={left} y1={y} x2={W - right} y2={y} stroke="#f0eeea" strokeWidth="1" />
-              <text x={left - 10} y={y + 3} textAnchor="end" className="sales-chart-y-label">
-                {formatSupplierQty(value)}
-              </text>
-            </g>
-          );
-        })}
-
-        {activePoint ? (
-          <line
-            x1={activePoint.x}
-            y1={top}
-            x2={activePoint.x}
-            y2={top + plotHeight}
-            className="dash-line-chart-hover-line"
-          />
-        ) : null}
-
-        <path d={areaPath} className="sales-chart-area" fill="url(#deliveryAreaFill)" />
-        <path d={linePath} className="sales-chart-line" />
-
-        {points.map((p) => {
-          const isHover = p.idx === hoverIndex;
-          const isFocus = p.idx === focusMonth;
-          const isPeak = p.idx === peakPoint.idx && peakPoint.value > 0;
-          return (
-            <g key={`pt-${p.month}`}>
-              <circle
-                cx={p.x}
-                cy={p.y}
-                r={isHover ? 6 : (isFocus ? 4.3 : 3.1)}
-                className={`sales-chart-point${isFocus ? ' is-current' : ''}${isPeak ? ' is-peak' : ''}${isHover ? ' is-hover' : ''}`}
-              />
-              <text
-                x={p.x}
-                y={H - 12}
-                textAnchor="middle"
-                className={`sales-chart-x-label${isHover || isFocus ? ' is-focus' : ''}`}
-              >
-                {p.month}
-              </text>
-            </g>
-          );
-        })}
-
-        {points.map((p) => (
-          <circle
-            key={`hit-${p.month}`}
-            cx={p.x}
-            cy={p.y}
-            r={18}
-            fill="transparent"
-            className="dash-line-chart-hit"
-            onMouseEnter={() => setHoverIndex(p.idx)}
-            onFocus={() => setHoverIndex(p.idx)}
-            onBlur={clearHover}
-            tabIndex={0}
-            role="button"
-            aria-label={`${monthYearLabel(p.idx, year)}: ${formatSupplierQty(p.value)} kg`}
-          />
-        ))}
-      </svg>
-
-      {activePoint ? (
-        <div
-          className="dash-line-chart-tooltip is-visible"
-          style={{
-            left: `${((activePoint.x / W) * 100).toFixed(2)}%`,
-            top: `${((activePoint.y / H) * 100).toFixed(2)}%`,
-          }}
-          role="status"
-        >
-          <strong>{monthYearLabel(activePoint.idx, year)}</strong>
-          <span>{formatSupplierQty(activePoint.value)} kg</span>
-        </div>
-      ) : null}
-    </div>
-  );
 }
 
 function sumMonthlyExpenses(expenses, year) {
@@ -486,316 +319,23 @@ function formatExpenseFeedback(expense) {
   return 'Under review';
 }
 
-/** @param {{ monthlyTotals: number[]; year: number }} props */
-function SalesMonthlyChart({ monthlyTotals, year }) {
-  const [hoverIndex, setHoverIndex] = useState(null);
-  const W = 640;
-  const H = 240;
-  const right = 20;
-  const top = 20;
-  const bottom = 42;
-  const currentMonth = new Date().getMonth();
-  const data = monthlyTotals.length === 12 ? monthlyTotals : Array(12).fill(0);
-  const rawMax = Math.max(...data, 0);
-  const maxValue = niceChartMax(rawMax);
-  const left = chartLeftPad(formatChartAxisRwf, maxValue);
-  const plotWidth = W - left - right;
-  const plotHeight = H - top - bottom;
-  const stepX = plotWidth / (data.length - 1);
-  const ticks = CHART_Y_TICKS;
-  const points = data.map((v, i) => ({
-    x: left + i * stepX,
-    y: top + plotHeight - (v / maxValue) * plotHeight,
-    value: v,
-    month: MONTHS[i],
-    idx: i,
-  }));
-  const linePath = points
-    .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(2)} ${p.y.toFixed(2)}`)
-    .join(' ');
-  const areaPath = [
-    `M ${points[0].x.toFixed(2)} ${(top + plotHeight).toFixed(2)}`,
-    ...points.map((p) => `L ${p.x.toFixed(2)} ${p.y.toFixed(2)}`),
-    `L ${points[points.length - 1].x.toFixed(2)} ${(top + plotHeight).toFixed(2)}`,
-    'Z',
-  ].join(' ');
-  const peakPoint = points.reduce((best, p) => (p.value > best.value ? p : best), points[0]);
-  const activePoint = hoverIndex != null ? points[hoverIndex] : null;
-  const clearHover = () => setHoverIndex(null);
-
-  return (
-    <div className="dash-line-chart-stage" onMouseLeave={clearHover}>
-      <svg viewBox={chartViewBox(W, H)} className="sales-chart-svg" role="img" aria-label={`RMA contributions by month for ${year}`}>
-        <defs>
-          <linearGradient id="salesAreaFill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#22a17f" stopOpacity="0.22" />
-            <stop offset="100%" stopColor="#22a17f" stopOpacity="0.02" />
-          </linearGradient>
-        </defs>
-
-        {ticks.map((t) => {
-          const y = top + (1 - t) * plotHeight;
-          const value = maxValue * t;
-          return (
-            <g key={`tick-${t}`}>
-              <line x1={left} y1={y} x2={W - right} y2={y} stroke="#f0eeea" strokeWidth="1" />
-              <text x={left - 10} y={y + 3} textAnchor="end" className="sales-chart-y-label">
-                {formatChartAxisRwf(value)}
-              </text>
-            </g>
-          );
-        })}
-
-        {activePoint ? (
-          <line
-            x1={activePoint.x}
-            y1={top}
-            x2={activePoint.x}
-            y2={top + plotHeight}
-            className="dash-line-chart-hover-line"
-          />
-        ) : null}
-
-        <path d={areaPath} className="sales-chart-area" />
-        <path d={linePath} className="sales-chart-line" />
-
-        {points.map((p) => {
-          const isHover = p.idx === hoverIndex;
-          const isCurrent = p.idx === currentMonth;
-          const isPeak = p.idx === peakPoint.idx && peakPoint.value > 0;
-          return (
-            <g key={`pt-${p.month}`}>
-              <circle
-                cx={p.x}
-                cy={p.y}
-                r={isHover ? 6 : (isCurrent ? 4.3 : 3.1)}
-                className={`sales-chart-point${isCurrent ? ' is-current' : ''}${isPeak ? ' is-peak' : ''}${isHover ? ' is-hover' : ''}`}
-              />
-              <text
-                x={p.x}
-                y={H - 12}
-                textAnchor="middle"
-                className={`sales-chart-x-label${isHover || isCurrent ? ' is-focus' : ''}`}
-              >
-                {p.month}
-              </text>
-            </g>
-          );
-        })}
-
-        {points.map((p) => (
-          <circle
-            key={`hit-${p.month}`}
-            cx={p.x}
-            cy={p.y}
-            r={18}
-            fill="transparent"
-            className="dash-line-chart-hit"
-            onMouseEnter={() => setHoverIndex(p.idx)}
-            onFocus={() => setHoverIndex(p.idx)}
-            onBlur={clearHover}
-            tabIndex={0}
-            role="button"
-            aria-label={`${monthYearLabel(p.idx, year)}: ${formatChartAxisRwf(p.value)}`}
-          />
-        ))}
-      </svg>
-
-      {activePoint ? (
-        <div
-          className="dash-line-chart-tooltip is-visible"
-          style={{
-            left: `${((activePoint.x / W) * 100).toFixed(2)}%`,
-            top: `${((activePoint.y / H) * 100).toFixed(2)}%`,
-          }}
-          role="status"
-        >
-          <strong>{monthYearLabel(activePoint.idx, year)}</strong>
-          <span>{formatChartAxisRwf(activePoint.value)}</span>
-        </div>
-      ) : null}
-    </div>
-  );
+/** FIELD_OPERATIONS → Field operations */
+function expenseCategoryLabel(category) {
+  const text = String(category || 'General').replace(/_/g, ' ').toLowerCase();
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** @param {{ monthlyTotals: number[]; year: number }} props */
-function ExpenseMonthlyChart({ monthlyTotals, year }) {
-  const W = 640;
-  const H = 240;
-  const right = 20;
-  const top = 20;
-  const bottom = 42;
-  const currentMonth = new Date().getMonth();
-  const data = monthlyTotals.length === 12 ? monthlyTotals : Array(12).fill(0);
-  const rawMax = Math.max(...data, 0);
-  const maxValue = niceChartMax(rawMax);
-  const left = chartLeftPad(formatChartAxisRwf, maxValue);
-  const plotWidth = W - left - right;
-  const plotHeight = H - top - bottom;
-  const stepX = plotWidth / data.length;
-  const barWidth = Math.max(14, stepX - 10);
-  const ticks = CHART_Y_TICKS;
-
-  return (
-    <svg viewBox={chartViewBox(W, H)} className="expenses-chart-svg" role="img" aria-label={`Monthly expenses for ${year}`}>
-      {ticks.map((t) => {
-        const y = top + (1 - t) * plotHeight;
-        const value = maxValue * t;
-        return (
-          <g key={`tick-${t}`}>
-            <line x1={left} y1={y} x2={W - right} y2={y} stroke="#f0eeea" strokeWidth="1" />
-            <text x={left - 10} y={y + 3} textAnchor="end" className="expenses-chart-y-label">
-              {formatChartAxisRwf(value)}
-            </text>
-          </g>
-        );
-      })}
-
-      {data.map((v, i) => {
-        const h = (v / maxValue) * plotHeight;
-        const x = left + i * stepX + (stepX - barWidth) / 2;
-        const y = top + plotHeight - h;
-        return (
-          <g key={`bar-${MONTHS[i]}`}>
-            <rect
-              x={x}
-              y={y}
-              width={barWidth}
-              height={Math.max(2, h)}
-              rx={4}
-              className={`expenses-chart-bar${i === currentMonth ? ' is-current' : ''}`}
-            />
-            <text x={x + barWidth / 2} y={H - 12} textAnchor="middle" className="expenses-chart-x-label">
-              {MONTHS[i]}
-            </text>
-          </g>
-        );
-      })}
-    </svg>
-  );
+function expenseStatusTone(status) {
+  const key = String(status || '').toUpperCase();
+  if (key === 'APPROVED') return 'success';
+  if (key === 'REJECTED') return 'danger';
+  return key.startsWith('PENDING_') ? 'warning' : 'neutral';
 }
 
-/** @param {{ rows: { name: string; count: number }[]; emptyMessage?: string; valueLabel?: string }} props */
-function CompanyMetricBarChart({ rows, emptyMessage, valueLabel = 'count' }) {
-  if (!rows.length) {
-    return (
-      <p className="mine-incident-chart-empty">
-        {emptyMessage || 'No data to chart yet.'}
-      </p>
-    );
-  }
-  const max = Math.max(...rows.map((r) => r.count), 1);
-  return (
-    <div className="mine-incident-bar-chart" role="img" aria-label="Companies ranked by metric">
-      {rows.map((row) => (
-        <div key={row.name} className="mine-incident-bar-row">
-          <span className="mine-incident-bar-label" title={row.name}>{row.name}</span>
-          <div className="mine-incident-bar-track">
-            <div className="mine-incident-bar-fill recovery-case-bar-fill" style={{ width: `${(row.count / max) * 100}%` }} />
-          </div>
-          <span className="mine-incident-bar-count">{valueLabel === 'rwf' ? formatCompactRwf(row.count) : row.count}</span>
-        </div>
-      ))}
-    </div>
-  );
-}
+const SEVERITY_TONES = { MINOR: 'neutral', MODERATE: 'warning', MAJOR: 'danger', FATAL: 'danger' };
 
-/** @param {{ rows: { name: string; count: number }[]; emptyMessage?: string }} props */
-function EnvironmentalSiteChart({ rows, emptyMessage }) {
-  if (!rows.length) {
-    return (
-      <p className="mine-incident-chart-empty">
-        {emptyMessage || 'No inspection data to chart yet. Counts appear once environmentalists record site visits.'}
-      </p>
-    );
-  }
-  const max = Math.max(...rows.map((r) => r.count), 1);
-  return (
-    <div className="mine-incident-bar-chart" role="img" aria-label="Mining sites ranked by environmental inspections">
-      {rows.map((row) => (
-        <div key={row.name} className="mine-incident-bar-row">
-          <span className="mine-incident-bar-label" title={row.name}>{row.name}</span>
-          <div className="mine-incident-bar-track">
-            <div className="mine-incident-bar-fill env-inspection-bar-fill" style={{ width: `${(row.count / max) * 100}%` }} />
-          </div>
-          <span className="mine-incident-bar-count">{row.count}</span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-/** @param {{ monthlyTotals: number[]; year: number }} props */
-function InspectionMonthlyChart({ monthlyTotals, year }) {
-  const W = 640;
-  const H = 220;
-  const right = 20;
-  const top = 20;
-  const bottom = 42;
-  const currentMonth = new Date().getMonth();
-  const data = monthlyTotals.length === 12 ? monthlyTotals : Array(12).fill(0);
-  const rawMax = Math.max(...data, 0);
-  const maxValue = Math.max(rawMax, 1);
-  const left = 36;
-  const plotWidth = W - left - right;
-  const plotHeight = H - top - bottom;
-  const stepX = plotWidth / data.length;
-  const barWidth = Math.max(14, stepX - 10);
-
-  return (
-    <svg viewBox={chartViewBox(W, H)} className="env-inspection-monthly-chart" role="img" aria-label={`Environmental inspections by month for ${year}`}>
-      {data.map((v, i) => {
-        const h = (v / maxValue) * plotHeight;
-        const x = left + i * stepX + (stepX - barWidth) / 2;
-        const y = top + plotHeight - h;
-        return (
-          <g key={`env-bar-${MONTHS[i]}`}>
-            <rect
-              x={x}
-              y={y}
-              width={barWidth}
-              height={Math.max(2, h)}
-              rx={4}
-              className={`env-inspection-monthly-bar${i === currentMonth ? ' is-current' : ''}`}
-            />
-            <text x={x + barWidth / 2} y={H - 12} textAnchor="middle" className="env-inspection-monthly-x">
-              {MONTHS[i]}
-            </text>
-            {v > 0 ? (
-              <text x={x + barWidth / 2} y={y - 6} textAnchor="middle" className="env-inspection-monthly-value">
-                {v}
-              </text>
-            ) : null}
-          </g>
-        );
-      })}
-    </svg>
-  );
-}
-
-/** @param {{ rows: { name: string; count: number }[]; emptyMessage?: string }} props */
-function IncidentCompanyChart({ rows, emptyMessage }) {
-  if (!rows.length) {
-    return (
-      <p className="mine-incident-chart-empty">
-        {emptyMessage || 'No incident data to chart yet. Report incidents to see company rankings.'}
-      </p>
-    );
-  }
-  const max = Math.max(...rows.map((r) => r.count), 1);
-  return (
-    <div className="mine-incident-bar-chart" role="img" aria-label="Mining companies ranked by reported incidents">
-      {rows.map((row) => (
-        <div key={row.name} className="mine-incident-bar-row">
-          <span className="mine-incident-bar-label" title={row.name}>{row.name}</span>
-          <div className="mine-incident-bar-track">
-            <div className="mine-incident-bar-fill" style={{ width: `${(row.count / max) * 100}%` }} />
-          </div>
-          <span className="mine-incident-bar-count">{row.count}</span>
-        </div>
-      ))}
-    </div>
-  );
+function SeverityBadge({ severity }) {
+  return <Badge tone={SEVERITY_TONES[String(severity || '').toUpperCase()] || 'neutral'} dot>{severityLabel(severity)}</Badge>;
 }
 
 /* ── main component ── */
@@ -806,26 +346,8 @@ export default function RmaDashboard() {
   const [error,      setError]      = useState('');
   const [loading,    setLoading]    = useState(true);
   const [sideOpen,   setSideOpen]   = useState(false);
-  const [expandedNavGroups, setExpandedNavGroups] = useState(() => new Set());
   const [selectedPeriod, setSelectedPeriod] = useState(() => PERIOD_OPTIONS[0]?.value || '');
 
-  function isNavGroupOpen(label, groupHasActive) {
-    if (expandedNavGroups.has(`-${label}`)) return false;
-    if (expandedNavGroups.has(label)) return true;
-    return groupHasActive;
-  }
-
-  function toggleNavGroup(label, groupHasActive) {
-    const isOpen = isNavGroupOpen(label, groupHasActive);
-    setExpandedNavGroups((prev) => {
-      const next = new Set(prev);
-      next.delete(label);
-      next.delete(`-${label}`);
-      if (isOpen) next.add(`-${label}`);
-      else next.add(label);
-      return next;
-    });
-  }
   const [dashboardSupplierId, setDashboardSupplierId] = useState('all');
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [overview, setOverview] = useState(
@@ -846,6 +368,10 @@ export default function RmaDashboard() {
   }, [user?.role]);
   const canAccessMembers = canViewMembersFor(userRole);
   const canCreateMembers = canCreateMembersFor(userRole);
+  const isMiningCompanyUser = userRole === 'MCOMPANY';
+  /** Mine Engineers and Recovery Officers: Members page only (add + edit, no delete). */
+  const isMemberEditorStaff = isMemberEditorStaffUser(user);
+  const canAccessMembersPage = canAccessMembers || isMemberEditorStaff;
   const canAccessUsers = canManageUsersFor(userRole);
   const canViewMineralTransactions = canViewMineralTransactionsFor(userRole, user);
   const canManageMineralTransactions = canManageMineralTransactionsFor(userRole, user);
@@ -855,6 +381,7 @@ export default function RmaDashboard() {
   const canAccessEmployees = canManageEmployeesFor(userRole);
   const isAdminUser = isAdminRole(userRole);
   const canAccessInvoices = canManageInvoicesFor(userRole);
+  const canAccessTraderMonthlyContributionFees = canManageTraderMonthlyContributionFeesFor(userRole);
   const canViewReportInvoices = canViewReportInvoicesFor(userRole);
   const canLoadReportCatalog = canLoadReportCatalogFor(userRole);
   const canViewOwnInvoices = canViewOwnInvoicesFor(userRole);
@@ -885,15 +412,10 @@ export default function RmaDashboard() {
   const canReviewStaffReports = canReviewStaffReportsFor(userRole);
 
   function handleLogout() { clearStoredToken(); navigate('/login', { replace: true }); }
+  const closeSidebar = useCallback(() => setSideOpen(false), []);
   function openLogoutModal() {
     setSideOpen(false);
     setShowLogoutModal(true);
-  }
-
-  function isItemActive(item) {
-    if (!item.path) return false;
-    if (item.path === '/dashboard' && location.pathname === '/home') return true;
-    return location.pathname === item.path;
   }
 
   const accountLabel = useMemo(() => {
@@ -906,7 +428,9 @@ export default function RmaDashboard() {
   const initials = accountLabel.split(' ').map((n) => n[0]).slice(0, 2).join('').toUpperCase();
   const isUsersRoute = location.pathname === '/users';
   const isMembersRoute = location.pathname === '/members';
+  const isMiningCompanyRoute = MINING_COMPANY_PATHS.has(location.pathname);
   const isInvoicesRoute = location.pathname === '/invoices';
+  const isTraderMonthlyContributionFeesRoute = location.pathname === '/trader-monthly-contribution-fees';
   const isMyInvoicesRoute = location.pathname === '/my-invoices';
   const isMineralsRoute = location.pathname === '/minerals';
   const isMineralTransactionsRoute = location.pathname === '/mineral-transactions';
@@ -950,7 +474,6 @@ export default function RmaDashboard() {
     || isRecoveryOfficerDashboard
     || isEnvironmentalCoordinatorDashboard;
   const showMiningIncidentChart = viewsStaffAreaMiningIncidents || canViewMiningIncidentReports;
-  const isMiningIncidentChartReviewer = showMiningIncidentChart && !viewsStaffAreaMiningIncidents;
   const showEnvironmentalInspectionChart = isEnvironmentalCoordinatorDashboard && canAccessEnvironmentalInspections;
   const showRecoveryCaseChart = (isRecoveryOfficerDashboard && canAccessRecoveryCases) || canViewRecoveryCaseReports;
   const isTraderDashboard = userRole === 'MTRADER' && !mayManageAdminCatalog;
@@ -968,8 +491,10 @@ export default function RmaDashboard() {
         ...group,
         items: group.items.filter((item) => {
           if (!item.path) return true;
+          if (MINING_COMPANY_PATHS.has(item.path)) return isMiningCompanyUser;
           if (isAdminUser && !TRADER_INVOICE_PATHS.has(item.path)) return true;
           if (USER_ADMIN_PATHS.has(item.path)) return canAccessUsers;
+          if (item.path === '/members') return canAccessMembersPage;
           if (OPERATIONS_CATALOG_PATHS.has(item.path)) return canAccessMembers;
           if (MINERAL_TRANSACTION_PATHS.has(item.path)) return canViewMineralTransactions;
           if (FINANCE_OR_ADMIN_ONLY_PATHS.has(item.path)) {
@@ -987,15 +512,28 @@ export default function RmaDashboard() {
           if (TRAVEL_CLEARANCE_PATHS.has(item.path)) return canAccessTravelClearance || canReviewTravelClearances;
           if (LEAVE_CLEARANCE_PATHS.has(item.path)) return canAccessLeaveClearance || canReviewLeaveClearances;
           if (INVOICE_PATHS.has(item.path)) return canAccessInvoices;
+          if (TRADER_MONTHLY_CONTRIBUTION_FEE_PATHS.has(item.path)) return canAccessTraderMonthlyContributionFees;
           if (TRADER_INVOICE_PATHS.has(item.path)) return canViewOwnInvoices;
           if (item.path === '/vouchers') return canAccessVouchersPage;
           return true;
         }),
       };
     }).filter((group) => group.items.length > 0);
-  }, [isAdminUser, canAccessUsers, canAccessMembers, canViewMineralTransactions, canAccessExpenses, canAccessPettyCash, canAccessEmployees, canViewReports, canAccessInvoices, canViewOwnInvoices, canAccessVouchersPage, canAccessFieldVisits, canAccessEnvironmentalInspections, canAccessMiningIncidents, canAccessRecoveryCases, canAccessWeeklyReports, canViewAllWeeklyReports, canAccessTravelClearance, canReviewTravelClearances, canAccessLeaveClearance, canReviewLeaveClearances]);
+  }, [isAdminUser, isMiningCompanyUser, canAccessUsers, canAccessMembers, canAccessMembersPage, canViewMineralTransactions, canAccessExpenses, canAccessPettyCash, canAccessEmployees, canViewReports, canAccessInvoices, canAccessTraderMonthlyContributionFees, canViewOwnInvoices, canAccessVouchersPage, canAccessFieldVisits, canAccessEnvironmentalInspections, canAccessMiningIncidents, canAccessRecoveryCases, canAccessWeeklyReports, canViewAllWeeklyReports, canAccessTravelClearance, canReviewTravelClearances, canAccessLeaveClearance, canReviewLeaveClearances]);
 
   const pageHeading = useMemo(() => {
+    if (isMiningCompanyUser) {
+      if (location.pathname === '/my-production') {
+        return { title: 'Mining production', subtitle: 'Record the minerals your mine produces.' };
+      }
+      if (location.pathname === '/my-contributions') {
+        return { title: 'My Imisanzu', subtitle: 'RMA contributions recorded when you supplied minerals to traders.' };
+      }
+      if (location.pathname === '/my-supply') {
+        return { title: 'Supply tracking', subtitle: 'Where your minerals have been supplied, by mineral trader.' };
+      }
+      return { title: 'My company', subtitle: 'Your production, Imisanzu and supply at a glance.' };
+    }
     if (isUsersRoute) {
       return {
         title: 'User management',
@@ -1054,6 +592,12 @@ export default function RmaDashboard() {
       return {
         title: 'Monthly Invoices',
         subtitle: 'Generate and manage monthly mineral trading invoices for each trader.',
+      };
+    }
+    if (isTraderMonthlyContributionFeesRoute) {
+      return {
+        title: 'Traders Monthly Contribution Fee',
+        subtitle: 'Record the fixed 100,000 RWF monthly contribution for every active mineral trader.',
       };
     }
     if (isMyInvoicesRoute) {
@@ -1138,12 +682,13 @@ export default function RmaDashboard() {
                       ? ''
                       : 'Overview of members, RMA contributions and expenses.',
     };
-  }, [isUsersRoute, isMembersRoute, isMineralsRoute, isMineralTransactionsRoute, isVouchersRoute, isExpensesRoute, isPettyCashRoute, isEmployeesRoute, isInvoicesRoute, isMyInvoicesRoute, isReportsRoute, isFieldVisitsRoute, isEnvironmentalInspectionsRoute, isMiningIncidentsRoute, isRecoveryCasesRoute, isWeeklyReportsRoute, isTravelClearanceRoute, isLeaveClearanceRoute, userRole, isChairmanDashboard, isStaffFunctionDashboard, isMineEngineerDashboard, isGeologistDashboard, isEnvironmentalistDashboard, isEnvironmentalCoordinatorDashboard, isRecoveryOfficerDashboard, isStaffDashboard, isOperationDashboard, canRecordContributions, isEnvironmentalCoordinatorStaff, canViewAllWeeklyReports, canReviewTravelClearances, canReviewLeaveClearances]);
+  }, [isMiningCompanyUser, location.pathname, isUsersRoute, isMembersRoute, isMineralsRoute, isMineralTransactionsRoute, isVouchersRoute, isExpensesRoute, isPettyCashRoute, isEmployeesRoute, isInvoicesRoute, isTraderMonthlyContributionFeesRoute, isMyInvoicesRoute, isReportsRoute, isFieldVisitsRoute, isEnvironmentalInspectionsRoute, isMiningIncidentsRoute, isRecoveryCasesRoute, isWeeklyReportsRoute, isTravelClearanceRoute, isLeaveClearanceRoute, userRole, isChairmanDashboard, isStaffFunctionDashboard, isMineEngineerDashboard, isGeologistDashboard, isEnvironmentalistDashboard, isEnvironmentalCoordinatorDashboard, isRecoveryOfficerDashboard, isStaffDashboard, isOperationDashboard, canRecordContributions, isEnvironmentalCoordinatorStaff, canViewAllWeeklyReports, canReviewTravelClearances, canReviewLeaveClearances]);
 
   const isDashboardHome = useMemo(
     () =>
       !isUsersRoute &&
       !isMembersRoute &&
+      !isMiningCompanyRoute &&
       !isMineralsRoute &&
       !isVouchersRoute &&
       !isMineralTransactionsRoute &&
@@ -1151,6 +696,7 @@ export default function RmaDashboard() {
       !isPettyCashRoute &&
       !isEmployeesRoute &&
       !isInvoicesRoute &&
+      !isTraderMonthlyContributionFeesRoute &&
       !isMyInvoicesRoute &&
       !isReportsRoute &&
       !isFieldVisitsRoute &&
@@ -1163,6 +709,7 @@ export default function RmaDashboard() {
     [
       isUsersRoute,
       isMembersRoute,
+      isMiningCompanyRoute,
       isMineralsRoute,
       isVouchersRoute,
       isMineralTransactionsRoute,
@@ -1170,6 +717,7 @@ export default function RmaDashboard() {
       isPettyCashRoute,
       isEmployeesRoute,
       isInvoicesRoute,
+      isTraderMonthlyContributionFeesRoute,
       isMyInvoicesRoute,
       isReportsRoute,
       isFieldVisitsRoute,
@@ -1221,10 +769,18 @@ export default function RmaDashboard() {
 
   useEffect(() => {
     if (loading || isAdminUser) return;
-    if (isAdminCatalogRoute && !canAccessMembers) {
+    const allowed = isMembersRoute ? canAccessMembersPage : canAccessMembers;
+    if (isAdminCatalogRoute && !allowed) {
       navigate('/dashboard', { replace: true });
     }
-  }, [loading, isAdminUser, isAdminCatalogRoute, canAccessMembers, navigate]);
+  }, [loading, isAdminUser, isAdminCatalogRoute, isMembersRoute, canAccessMembers, canAccessMembersPage, navigate]);
+
+  useEffect(() => {
+    if (loading) return;
+    if (isMiningCompanyRoute && !isMiningCompanyUser) {
+      navigate('/dashboard', { replace: true });
+    }
+  }, [loading, isMiningCompanyRoute, isMiningCompanyUser, navigate]);
 
   useEffect(() => {
     if (loading || isAdminUser) return;
@@ -1281,6 +837,13 @@ export default function RmaDashboard() {
       navigate('/dashboard', { replace: true });
     }
   }, [loading, isAdminUser, isInvoicesRoute, canAccessInvoices, navigate]);
+
+  useEffect(() => {
+    if (loading || isAdminUser) return;
+    if (isTraderMonthlyContributionFeesRoute && !canAccessTraderMonthlyContributionFees) {
+      navigate('/dashboard', { replace: true });
+    }
+  }, [loading, isAdminUser, isTraderMonthlyContributionFeesRoute, canAccessTraderMonthlyContributionFees, navigate]);
 
   useEffect(() => {
     if (loading || isAdminUser) return;
@@ -1415,6 +978,8 @@ export default function RmaDashboard() {
     if (!isTraderDashboard || !user?.email) return null;
     return findMineralTraderMemberByEmail(overview.members, user.email);
   }, [isTraderDashboard, user?.email, overview.members]);
+
+  const ownLicenseAlerts = useMemo(() => getOwnLicenseAlerts(traderMember), [traderMember]);
 
   const scopedTransactions = useMemo(() => {
     const tx = Array.isArray(overview.transactions) ? overview.transactions : [];
@@ -1640,11 +1205,7 @@ export default function RmaDashboard() {
         label: 'Registered members',
         value: members.length.toLocaleString(),
         sub: `${active.toLocaleString()} active`,
-        delta: null,
-        up: true,
-        color: TC.primary,
-        bg: TC.primarySoft,
-        icon: 'M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2 M9 11a4 4 0 100-8 4 4 0 000 8',
+        icon: 'users',
         path: '/members',
       });
     }
@@ -1654,11 +1215,7 @@ export default function RmaDashboard() {
         label: 'Mineral types',
         value: minerals.length.toLocaleString(),
         sub: 'In catalog',
-        delta: null,
-        up: true,
-        color: TC.primary,
-        bg: TC.primarySoft,
-        icon: 'M12 2l8 4.5v9L12 22l-8-4.5v-9L12 2z M12 8v8 M8 10l8 4',
+        icon: 'gem',
         path: '/minerals',
       });
     }
@@ -1670,14 +1227,11 @@ export default function RmaDashboard() {
       if (pendingExp > 0) {
         out.push({
           key: 'pending-exp',
+          tone: 'warning',
           label: 'Expenses awaiting review',
           value: pendingExp.toLocaleString(),
           sub: `${pendFin} finance · ${pendEx} ${ES_LABEL}${pendChair ? ` · ${pendChair} Chairman` : ''}`,
-          delta: null,
-          up: false,
-          color: '#c05621',
-          bg: '#fef4ec',
-          icon: 'M12 9v4 M12 17h.01 M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z',
+          icon: 'clock',
           path: '/expense-requests',
         });
       }
@@ -1689,11 +1243,7 @@ export default function RmaDashboard() {
         label: 'Recorded contributions (all time)',
         value: formatCompactRwf(vol),
         sub: `${transactions.length.toLocaleString()} contribution record(s)`,
-        delta: null,
-        up: true,
-        color: TC.primaryHover,
-        bg: TC.primarySoft,
-        icon: 'M12 2a10 10 0 100 20A10 10 0 0012 2z M12 6v6l4 2',
+        icon: 'receipt',
       });
     }
 
@@ -1709,44 +1259,29 @@ export default function RmaDashboard() {
           label: 'My contributions this month',
           value: formatCompactRwf(salesThisMonth),
           sub: `Your purchases in ${MONTHS[currentMonthIndex]}`,
-          delta: null,
-          up: true,
-          color: TC.primaryHover,
-          bg: TC.primarySoft,
-          icon: 'M12 2a10 10 0 100 20A10 10 0 0012 2z M12 6v6l4 2',
+          icon: 'cart',
         },
         {
           key: 'tr2',
           label: 'My contributions (total)',
           value: formatCompactRwf(salesTotal),
           sub: `${traderTx.length.toLocaleString()} purchase record(s)`,
-          delta: null,
-          up: true,
-          color: TC.primary,
-          bg: TC.primarySoft,
-          icon: 'M5 12h14M12 5l7 7-7 7 M12 19l-7-7 7-7',
+          icon: 'receipt',
         },
         {
           key: 'tr3',
+          tone: outstanding > 0 ? 'warning' : 'primary',
           label: 'Outstanding invoices',
           value: formatCompactRwf(outstanding),
           sub: unpaidCount > 0 ? `${unpaidCount} invoice(s) awaiting payment` : 'All invoices settled',
-          delta: null,
-          up: false,
-          color: '#c05621',
-          bg: '#fef4ec',
-          icon: 'M9 12h6m-6 4h6M9 8h6m-9 8h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2z',
+          icon: 'alert',
         },
         {
           key: 'tr4',
           label: 'Invoices issued',
           value: traderInvoices.length.toLocaleString(),
           sub: traderMember?.companyName || 'Your company',
-          delta: null,
-          up: true,
-          color: TC.primary,
-          bg: TC.primarySoft,
-          icon: 'M9 12h6m-6 4h6M9 8h6m-9 8h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2z M16 2v4M8 2v4',
+          icon: 'file',
         }
       );
     }
@@ -1765,16 +1300,13 @@ export default function RmaDashboard() {
       out.push(
         {
           key: 'ch-pending',
+          tone: pendingChair.length > 0 ? 'warning' : 'primary',
           label: 'Awaiting your approval',
           value: pendingChair.length.toLocaleString(),
           sub: pendingChair.length > 0
             ? `${formatCompactRwf(pendingChairTotal)} · ${chairmanApprovalThresholdLabel()}+`
             : `No requests at ${chairmanApprovalThresholdLabel()}+ pending`,
-          delta: null,
-          up: false,
-          color: '#4338ca',
-          bg: '#eef2ff',
-          icon: 'M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z',
+          icon: 'check',
           path: '/expense-requests',
         },
         {
@@ -1782,55 +1314,35 @@ export default function RmaDashboard() {
           label: 'Registered members',
           value: members.length.toLocaleString(),
           sub: `${activeMembers.toLocaleString()} active`,
-          delta: null,
-          up: true,
-          color: TC.primary,
-          bg: TC.primarySoft,
-          icon: 'M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2 M9 11a4 4 0 100-8 4 4 0 000 8',
+          icon: 'users',
         },
         {
           key: 'ch-contrib-month',
           label: 'Contributions this month',
           value: formatCompactRwf(salesThisMonth),
           sub: `RMA collections in ${MONTHS[currentMonthIndex]}`,
-          delta: null,
-          up: true,
-          color: TC.primaryHover,
-          bg: TC.primarySoft,
-          icon: 'M12 2a10 10 0 100 20A10 10 0 0012 2z M12 6v6l4 2',
+          icon: 'calendar',
         },
         {
           key: 'ch-contrib-total',
           label: 'Total contributions',
           value: formatCompactRwf(salesTotal),
           sub: `${transactionsList.length.toLocaleString()} recorded`,
-          delta: null,
-          up: true,
-          color: TC.primary,
-          bg: TC.primarySoft,
-          icon: 'M5 12h14M12 5l7 7-7 7 M12 19l-7-7 7-7',
+          icon: 'receipt',
         },
         {
           key: 'ch-exp-month',
           label: `Expenses in ${MONTHS[currentMonthIndex]}`,
           value: formatCompactRwf(expensesThisMonth),
           sub: 'Organization spend this month',
-          delta: null,
-          up: true,
-          color: '#0f766e',
-          bg: '#ecfdf5',
-          icon: 'M3 10h18 M7 15h1m4 0h1 M3 6h18a1 1 0 011 1v10a1 1 0 01-1 1H3a1 1 0 01-1-1V7a1 1 0 011-1z',
+          icon: 'wallet',
         },
         {
           key: 'ch-approved-hv',
           label: 'High-value approved',
           value: approvedHighValue.toLocaleString(),
           sub: `Requests at ${chairmanApprovalThresholdLabel()}+ cleared`,
-          delta: null,
-          up: true,
-          color: '#3730a3',
-          bg: '#eef2ff',
-          icon: 'M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z',
+          icon: 'tick',
           path: '/reports',
         }
       );
@@ -1848,44 +1360,29 @@ export default function RmaDashboard() {
           label: `Expenses in ${MONTHS[currentMonthIndex]} ${chartYear}`,
           value: formatCompactRwf(expensesThisMonth),
           sub: 'Total for current month',
-          delta: null,
-          up: true,
-          color: TC.primary,
-          bg: TC.primarySoft,
-          icon: 'M3 10h18 M7 15h1m4 0h1 M3 6h18a1 1 0 011 1v10a1 1 0 01-1 1H3a1 1 0 01-1-1V7a1 1 0 011-1z',
+          icon: 'wallet',
         },
         {
           key: 'ex2',
           label: 'Contributions this month',
           value: formatCompactRwf(salesThisMonth),
           sub: `Total RMA contributions in ${MONTHS[currentMonthIndex]}`,
-          delta: null,
-          up: true,
-          color: TC.primaryHover,
-          bg: TC.primarySoft,
-          icon: 'M12 2a10 10 0 100 20A10 10 0 0012 2z M12 6v6l4 2',
+          icon: 'calendar',
         },
         {
           key: 'ex3',
           label: 'Contributions done in total',
           value: formatCompactRwf(salesTotal),
           sub: `${transactionsList.length.toLocaleString()} recorded contribution(s)`,
-          delta: null,
-          up: true,
-          color: TC.primary,
-          bg: TC.primarySoft,
-          icon: 'M5 12h14M12 5l7 7-7 7 M12 19l-7-7 7-7',
+          icon: 'receipt',
         },
         {
           key: 'ex4',
+          tone: pendFin + pendEx + pendChair > 0 ? 'warning' : 'primary',
           label: 'Expenses pending review',
           value: (pendFin + pendEx + pendChair).toLocaleString(),
           sub: `${pendFin} finance · ${pendEx} ${ES_LABEL}${pendChair ? ` · ${pendChair} Chairman` : ''}`,
-          delta: null,
-          up: false,
-          color: '#c05621',
-          bg: '#fef4ec',
-          icon: 'M12 9v4 M12 17h.01 M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z',
+          icon: 'clock',
           path: '/expense-requests',
         }
       );
@@ -1897,11 +1394,7 @@ export default function RmaDashboard() {
         label: 'Dashboard',
         value: '—',
         sub: 'Use the menu for your available tools.',
-        delta: null,
-        up: true,
-        color: '#64748b',
-        bg: '#f1f5f9',
-        icon: 'M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z M9 22V12h6v10',
+        icon: 'grid',
       });
     }
 
@@ -1936,26 +1429,15 @@ export default function RmaDashboard() {
       return {
         total: 0,
         items: [],
-        gradient: 'conic-gradient(#e2e8f0 0 100%)',
       };
     }
 
-    let current = 0;
-    const gradientStops = items.map((item, idx) => {
-      const pct = (item.value / total) * 100;
-      const start = current;
-      current += pct;
-      return `${DONUT_COLORS[idx % DONUT_COLORS.length]} ${start}% ${current}%`;
-    });
-
     return {
       total,
-      items: items.map((item, idx) => ({
+      items: items.map((item) => ({
         ...item,
-        color: DONUT_COLORS[idx % DONUT_COLORS.length],
         pct: Math.round((item.value / total) * 1000) / 10,
       })),
-      gradient: `conic-gradient(${gradientStops.join(', ')})`,
     };
   }, [dashboardTransactions, activityClock]);
 
@@ -1970,16 +1452,6 @@ export default function RmaDashboard() {
       })
       .slice(0, isTraderDashboard ? 5 : 3);
   }, [dashboardTransactions, isTraderDashboard]);
-
-  const traderInvoiceStats = useMemo(() => {
-    if (!isTraderDashboard) return null;
-    const invoices = Array.isArray(overview.invoices) ? overview.invoices : [];
-    return {
-      outstanding: invoices.reduce((sum, inv) => sum + (Number(inv.balanceDue) || 0), 0),
-      issued: invoices.length,
-      unpaid: invoices.filter((inv) => inv.status !== 'PAID').length,
-    };
-  }, [isTraderDashboard, overview.invoices]);
 
   const chairmanStats = useMemo(() => {
     if (!isChairmanDashboard) return null;
@@ -2055,28 +1527,6 @@ export default function RmaDashboard() {
       })
       .slice(0, isChairmanDashboard ? 5 : 3);
   }, [scopedExpenses, isChairmanDashboard]);
-
-  const welcomeStats = useMemo(() => {
-    const expenses = scopedExpenses;
-    const members = overview.members;
-
-    const pendingExp =
-      canAccessExpenses && Array.isArray(expenses)
-        ? expenses.filter((e) => e.status === 'PENDING_FINANCE' || e.status === 'PENDING_EXSEC' || e.status === 'PENDING_CHAIRMAN').length
-        : null;
-    const activeMembers =
-      mayManageAdminCatalog && Array.isArray(members)
-        ? members.filter((m) => String(m.status || '').toUpperCase() === 'ACTIVE').length
-        : null;
-
-    return {
-      pendingExp,
-      activeMembers,
-      salesThisMonth: monthlySales[currentMonthIndex] || 0,
-      expensesThisMonth: monthlyExpenses[currentMonthIndex] || 0,
-      salesYearTotal,
-    };
-  }, [overview, scopedExpenses, mayManageAdminCatalog, canAccessExpenses, monthlySales, monthlyExpenses, currentMonthIndex, salesYearTotal]);
 
   const ownFieldVisits = useMemo(() => {
     if (!isGeologistDashboard || !canAccessFieldVisits) return [];
@@ -2455,96 +1905,279 @@ export default function RmaDashboard() {
     return { month: MONTHS[maxIdx], value: maxVal };
   }, [monthlySales]);
 
+  /* ── dashboard home: what each role sees ── */
+  const go = (path, activeTab) => () => navigate(path, activeTab ? { state: { activeTab } } : undefined);
+  /** Drops the entries this user can't open. */
+  const allowedLinks = (entries) => entries
+    .filter(([allowed]) => allowed)
+    .map(([, label, icon, path, activeTab]) => ({ label, icon, onClick: go(path, activeTab) }));
+
+  const homeDescription = isGeologistDashboard
+    ? 'Record geology field visits and monitor all operational accidents reported in your operating area.'
+    : isEnvironmentalistDashboard
+    ? 'Record environmental site inspections with sector, cell, and village location details.'
+    : isEnvironmentalCoordinatorDashboard
+    ? 'Oversee environmental compliance across your operating area — track inspection coverage, site activity, and environmentalist performance.'
+    : isMineEngineerDashboard
+    ? 'Report operational accidents at mining companies and track incident trends by site.'
+    : isRecoveryOfficerDashboard
+    ? 'Log contribution recovery cases, monitor outstanding balances, and support finance with nationwide contribution oversight.'
+    : isStaffDashboard
+    ? 'Submit weekly activity reports and track your expense requests.'
+    : isTraderDashboard
+    ? 'Your mineral purchases, contribution history, and invoice payments.'
+    : isChairmanDashboard
+    ? `Executive overview of RMA performance, field operations, and final sign-off on expenses of ${chairmanApprovalThresholdLabel()} and above.`
+    : isFinanceDashboard
+    ? 'Monthly finance overview for expenses and RMA contributions.'
+    : isOperationDashboard
+    ? 'Operational overview for members, RMA contributions, and vouchers.'
+    : isAdminUser
+    ? 'Full portal access — members, finance, field operations, staff reports, and all reporting registers.'
+    : 'Summary of members, RMA contributions, vouchers, and expenses.';
+
+  const homeActions = allowedLinks(
+    isGeologistDashboard
+      ? [[canAccessFieldVisits, 'Record visit', 'plus', '/field-visits']]
+      : isEnvironmentalistDashboard
+      ? [[canAccessEnvironmentalInspections, 'Record inspection', 'plus', '/environmental-inspections']]
+      : isMineEngineerDashboard
+      ? [[canAccessMiningIncidents, 'Report incident', 'plus', '/mining-incidents']]
+      : isRecoveryOfficerDashboard
+      ? [
+        [canAccessRecoveryCases, 'Log recovery case', 'plus', '/recovery-cases'],
+        [canRecordContributions, 'Record contribution', 'plus', '/mineral-transactions'],
+      ]
+      : isChairmanDashboard
+      ? [[true, 'Review approvals', 'check', '/expense-requests']]
+      : isStaffDashboard || isTraderDashboard
+      ? []
+      : [
+        [canCreateMembers, 'Add member', 'userPlus', '/members'],
+        [canRecordContributions, 'Record contribution', 'plus', '/mineral-transactions'],
+        [canAccessExpenses, 'Submit expense', 'wallet', '/expense-requests'],
+      ]
+  );
+
+  const homeLinks = allowedLinks(
+    isGeologistDashboard
+      ? [
+        [canAccessWeeklyReports, 'Weekly reports', 'list', '/weekly-reports'],
+        [true, 'Field visits', 'pin', '/field-visits'],
+        [canViewAreaMiningIncidents, 'Area incidents', 'shield', '/reports', 'area-mining-incidents'],
+        [canAccessExpenses, 'Expense requests', 'wallet', '/expense-requests'],
+        [canViewReports, 'Reports', 'chart', '/reports'],
+      ]
+      : isEnvironmentalCoordinatorDashboard
+      ? [
+        [canAccessWeeklyReports, 'Weekly reports', 'list', '/weekly-reports'],
+        [true, 'Environmental inspections', 'leaf', '/environmental-inspections'],
+        [canViewReports, 'Inspection reports', 'chart', '/reports', 'environmental-inspections'],
+        [canAccessExpenses, 'Expense requests', 'wallet', '/expense-requests'],
+      ]
+      : isEnvironmentalistDashboard
+      ? [
+        [canAccessWeeklyReports, 'Weekly reports', 'list', '/weekly-reports'],
+        [true, 'Environmental inspections', 'leaf', '/environmental-inspections'],
+        [canAccessExpenses, 'Expense requests', 'wallet', '/expense-requests'],
+        [canViewReports, 'Reports', 'chart', '/reports'],
+      ]
+      : isMineEngineerDashboard
+      ? [
+        [canAccessWeeklyReports, 'Weekly reports', 'list', '/weekly-reports'],
+        [true, 'Mining incidents', 'shield', '/mining-incidents'],
+        [canAccessExpenses, 'Expense requests', 'wallet', '/expense-requests'],
+        [canViewReports, 'Reports', 'chart', '/reports'],
+      ]
+      : isRecoveryOfficerDashboard
+      ? [
+        [canAccessWeeklyReports, 'Weekly reports', 'list', '/weekly-reports'],
+        [true, 'Recovery cases', 'refresh', '/recovery-cases'],
+        [true, 'RMA Contribution', 'receipt', '/mineral-transactions'],
+        [canAccessExpenses, 'Expense requests', 'wallet', '/expense-requests'],
+        [canViewReports, 'Reports', 'chart', '/reports'],
+      ]
+      : isStaffDashboard
+      ? (canAccessWeeklyReports ? [
+        [true, 'Weekly reports', 'list', '/weekly-reports'],
+        [canAccessTravelClearance, 'Travel clearance', 'plane', '/travel-clearance'],
+        [canAccessLeaveClearance, 'Leave clearance', 'calendar', '/leave-clearance'],
+        [canAccessExpenses, 'Expense requests', 'wallet', '/expense-requests'],
+      ] : [])
+      : isTraderDashboard
+      ? [
+        [true, 'My Invoices', 'file', '/my-invoices'],
+        [true, 'RMA Contribution', 'receipt', '/mineral-transactions'],
+        [true, 'Reports', 'chart', '/reports'],
+      ]
+      : isChairmanDashboard
+      ? [
+        [canViewAllWeeklyReports, 'Staff weekly reports', 'list', '/weekly-reports'],
+        [canReviewTravelClearances, 'Travel clearance', 'plane', '/travel-clearance'],
+        [canReviewLeaveClearances, 'Leave clearance', 'calendar', '/leave-clearance'],
+        [true, 'Expense reports', 'wallet', '/reports', 'expenses'],
+        [true, 'UMUSANZU', 'truck', '/reports', 'supply'],
+        [true, 'Contributions', 'receipt', '/mineral-transactions'],
+        [true, 'All reports', 'chart', '/reports'],
+      ]
+      : (canAccessMembers || canAccessExpenses) ? [
+        [canAccessUsers, 'Users', 'key', '/users'],
+        [canAccessMembers, 'Members', 'users', '/members'],
+        [canAccessMembers, 'Minerals', 'gem', '/minerals'],
+        [canAccessMembers || canViewMineralTransactions, 'RMA Contribution', 'receipt', '/mineral-transactions'],
+        [canAccessExpenses, 'Expense requests', 'wallet', '/expense-requests'],
+        [canViewReports, 'Reports', 'chart', '/reports'],
+        [canAccessPettyCash, 'Daily expenses', 'cart', '/petty-cash'],
+        [canAccessEmployees, 'Employees', 'briefcase', '/employees'],
+        [isAdminUser, 'Weekly reports', 'list', '/weekly-reports'],
+        [isAdminUser, 'Travel clearance', 'plane', '/travel-clearance'],
+        [isAdminUser, 'Leave clearance', 'calendar', '/leave-clearance'],
+        [isAdminUser, 'Field visits', 'pin', '/field-visits'],
+        [isAdminUser, 'Environmental inspections', 'leaf', '/environmental-inspections'],
+        [isAdminUser, 'Mining incidents', 'shield', '/mining-incidents'],
+        [isAdminUser, 'Recovery cases', 'refresh', '/recovery-cases'],
+        [isAdminUser, 'Field visit reports', 'chart', '/reports', 'field-visits'],
+        [isAdminUser, 'Inspection reports', 'chart', '/reports', 'environmental-inspections'],
+        [isAdminUser, 'Incident reports', 'chart', '/reports', 'mining-incidents'],
+        [isAdminUser, 'Recovery reports', 'chart', '/reports', 'recovery-cases'],
+      ] : []
+  );
+
+  const monthMetric = (peak, format) => (peak.value > 0 ? `${peak.month} · ${format(peak.value)}` : '—');
+  const twoColumns = 'grid gap-5 min-[1240px]:grid-cols-2';
+
+  const contributionsCard = (description, chartHeight) => (
+    <Card title="RMA contributions by month" description={description}>
+      <MetricStrip
+        items={[
+          { label: 'Current month', value: formatCompactRwf(salesThisMonth) },
+          { label: yearTotalMetricLabel(chartYear), value: formatCompactRwf(salesYearTotal) },
+          { label: 'Peak month', value: monthMetric(chartPeak, formatCompactRwf) },
+          { label: 'Monthly average', value: formatCompactRwf(avgMonthlySales) },
+          { label: 'Contributions this year', value: salesTxThisYear.toLocaleString() },
+        ]}
+      />
+      <MonthlyChart
+        totals={monthlySales}
+        year={chartYear}
+        format={formatCompactRwf}
+        highlight={currentMonthIndex}
+        loading={overviewLoading}
+        height={chartHeight}
+        label={`RMA contributions in Rwf by month for ${chartYear}`}
+        emptyMessage={isTraderDashboard ? 'No purchase data yet.' : 'No contribution data yet.'}
+      />
+      {topSalesMonths.length > 0 ? (
+        <ChipRow label="Top months" items={topSalesMonths.map((m) => ({ label: m.month, value: formatCompactRwf(m.value) }))} />
+      ) : null}
+    </Card>
+  );
+
+  const contributionColumns = (companyLabel, companyOf) => [
+    { label: companyLabel, cell: (row) => <Cell main={companyOf(row) || '—'} sub={String(row.transactionDate || '').slice(0, 10)} /> },
+    { label: 'Mineral', width: '28%', cell: (row) => row.mineralName || row.mineralType || row.mineral || '—' },
+    { label: 'Amount', width: '32%', align: 'right', cell: (row) => <strong className="text-ink-heading">{formatCompactRwf(Number(row.totalAmount) || 0)}</strong> },
+  ];
+
+  const pendingExpensesCard = (className) => (
+    <Card
+      className={className}
+      title="Expenses awaiting review"
+      action={canAccessExpenses ? <CardLink onClick={go('/expense-requests')}>View all</CardLink> : null}
+      flush
+    >
+      <DataTable
+        loading={overviewLoading}
+        rows={pendingExpenseRows}
+        emptyText="No expenses awaiting review."
+        columns={[
+          { label: 'Reference', cell: (row) => <Cell main={row.reference || `EXP-${row.id}`} sub={expenseCategoryLabel(row.category)} /> },
+          { label: 'Amount', width: '42%', align: 'right', cell: (row) => <strong className="text-ink-heading">{formatRwf(Number(row.amount) || 0)}</strong> },
+        ]}
+      />
+    </Card>
+  );
+
+  const casualtiesCell = (row) => (
+    <Cell
+      main={`${row.personsInjured ?? 0} injured${Number(row.fatalities) > 0 ? ` · ${row.fatalities} deceased` : ''}`}
+      sub={[
+        row.injuredPersonNames ? `Injured: ${formatPersonNamesList(row.injuredPersonNames)}` : '',
+        row.deceasedPersonNames ? `Deceased: ${formatPersonNamesList(row.deceasedPersonNames)}` : '',
+      ].filter(Boolean).join(' · ')}
+    />
+  );
+  const incidentColumns = [
+    { label: 'Mining company', width: '24%', cell: (row) => <Cell main={row.memberName || '—'} sub={row.incidentDate || '—'} /> },
+    { label: 'Incident', width: '20%', cell: (row) => <Cell main={incidentTypeLabel(row.incidentType)} /> },
+    { label: 'Severity', width: '11%', cell: (row) => <SeverityBadge severity={row.severity} /> },
+    { label: 'Location', cell: (row) => formatMiningIncidentLocation(row) },
+    { label: 'Casualties', width: '18%', cell: casualtiesCell },
+  ];
+
+  const incidentStatTiles = [
+    { key: 'month', icon: 'calendar', label: 'Incidents this month', value: staffAreaIncidentStats.thisMonth.toLocaleString(), hint: 'In your operating area' },
+    { key: 'sites', icon: 'pin', label: 'Mining sites affected', value: staffAreaIncidentStats.sites.toLocaleString(), hint: 'Companies with reported incidents' },
+    { key: 'open', icon: 'search', label: 'Open investigations', value: staffAreaIncidentStats.open.toLocaleString(), hint: 'Awaiting closure', tone: staffAreaIncidentStats.open > 0 ? 'warning' : 'primary' },
+    { key: 'casualties', icon: 'shield', label: 'Casualties recorded', value: `${staffAreaIncidentStats.injured.toLocaleString()} injured · ${staffAreaIncidentStats.fatalities.toLocaleString()} deceased`, hint: 'Across all area incidents' },
+  ];
+
+  /** Charts and latest incidents, shared by the geologist and mine engineer dashboards. */
+  const areaIncidentCharts = (companyEmptyMessage, action) => (
+    <>
+      <div className={twoColumns}>
+        <Card title="Companies with most incidents" description="Reported accidents in your operating area" action={action}>
+          <RankedBars
+            rows={staffAreaIncidentCompanyChart}
+            loading={overviewLoading}
+            label="Mining companies ranked by reported incidents"
+            emptyMessage={companyEmptyMessage}
+          />
+        </Card>
+        <Card title="Incidents by month" description={`Monthly incident volume for ${chartYear}`}>
+          <MonthlyChart type="bar" integer totals={staffAreaIncidentMonthlyTotals} year={chartYear} highlight={currentMonthIndex} loading={overviewLoading} label={`Incidents by month for ${chartYear}`} />
+        </Card>
+      </div>
+      <div className={twoColumns}>
+        <Card title="Incidents by severity" description="Breakdown of minor, moderate, major, and fatal incidents">
+          <RankedBars
+            rows={staffAreaIncidentSeverityChart}
+            loading={overviewLoading}
+            label="Incidents by severity"
+            emptyMessage="Severity breakdown appears once incidents are recorded."
+          />
+        </Card>
+        <Card title="Recent area incidents" description="Latest accidents across your assigned province and district" flush>
+          <DataTable
+            loading={overviewLoading}
+            rows={recentAreaMiningIncidents.slice(0, 5)}
+            emptyText="No incidents in your area yet."
+            columns={[
+              { label: 'Company', cell: (row) => <Cell main={row.memberName || '—'} sub={row.incidentDate || '—'} /> },
+              { label: 'Severity', width: '26%', cell: (row) => <SeverityBadge severity={row.severity} /> },
+              { label: 'Location', width: '36%', cell: (row) => formatMiningIncidentLocation(row) },
+            ]}
+          />
+        </Card>
+      </div>
+    </>
+  );
+
   if (loading) return <div className="rma-splash"><span className="splash-ring" />Loading…</div>;
 
   return (
     <div className="rma-root">
 
-      {/* ── OVERLAY (mobile) ── */}
-      {sideOpen && <div className="side-overlay" onClick={() => setSideOpen(false)} />}
-
-      {/* ════════════════════════════════════
-          SIDEBAR
-      ════════════════════════════════════ */}
-      <aside className={`rma-side${sideOpen ? ' side-open' : ''}`}>
-
-        {/* brand */}
-        <div className="side-brand">
-          <img
-            src={AUTH_LOGO_LIGHT_SRC}
-            alt="RMA logo"
-            className="side-logo"
-            width={AUTH_LOGO_WIDTH}
-            height={AUTH_LOGO_HEIGHT}
-            decoding="async"
-          />
-          <div className="brand-text">
-            <strong>RMA Portal</strong>
-            <span>Rwanda Mining Assoc.</span>
-          </div>
-          <button type="button" className="side-close" onClick={() => setSideOpen(false)} aria-label="Close menu">
-            <Ic d="M6 18L18 6M6 6l12 12" size={16} />
-          </button>
-        </div>
-
-        {/* navigation groups */}
-        <nav className="side-nav">
-          {navGroups.map((grp) => {
-            const groupHasActive = navGroupContainsPath(grp, location.pathname);
-            const isGroupOpen = isNavGroupOpen(grp.label, groupHasActive);
-            return (
-              <div
-                key={grp.label}
-                className={`nav-group${isGroupOpen ? ' nav-group--open' : ''}${groupHasActive ? ' nav-group--active' : ''}`}
-              >
-                <button
-                  type="button"
-                  className="nav-group-toggle"
-                  aria-expanded={isGroupOpen}
-                  onClick={() => toggleNavGroup(grp.label, groupHasActive)}
-                >
-                  <span className="nav-group-label">{grp.label}</span>
-                  <span className="nav-group-chevron" aria-hidden="true">
-                    <Ic d="M6 9l6 6 6-6" size={14} />
-                  </span>
-                </button>
-                <div className="nav-group-items" aria-hidden={!isGroupOpen}>
-                  <div className="nav-group-items-inner">
-                    {grp.items.map((item) => (
-                      <button
-                        type="button"
-                        key={item.label}
-                        className={`nav-item${isItemActive(item) ? ' nav-active' : ''}`}
-                        onClick={() => {
-                          setSideOpen(false);
-                          if (item.path) navigate(item.path);
-                        }}
-                      >
-                        <span className="nav-icon">
-                          <Ic d={item.d} size={15} />
-                        </span>
-                        {item.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </nav>
-
-        {/* profile */}
-        <div className="side-profile">
-          <div className="profile-avatar">{initials}</div>
-          <div className="profile-info">
-            <strong>{accountLabel}</strong>
-            <span>{user?.email || 'admin@rma.rw'}</span>
-          </div>
-          <button type="button" className="logout-btn" onClick={openLogoutModal} title="Sign out">
-            <Ic d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" size={14} />
-          </button>
-        </div>
-      </aside>
+      <Sidebar
+        groups={navGroups}
+        pathname={location.pathname}
+        open={sideOpen}
+        onClose={closeSidebar}
+        name={accountLabel}
+        email={user?.email}
+        initials={initials}
+        onSignOut={openLogoutModal}
+      />
 
       {/* ════════════════════════════════════
           MAIN CONTENT
@@ -2555,7 +2188,7 @@ export default function RmaDashboard() {
         <header className={`rma-topbar${isDashboardHome ? ' rma-topbar--home' : ''}`}>
           <div className="topbar-left">
             <button type="button" className="hamburger" onClick={() => setSideOpen(true)} aria-label="Open menu">
-              <Ic d="M4 6h16M4 12h16M4 18h16" size={20} />
+              <Icon name="menu" className="h-5 w-5" />
             </button>
             <div className={`topbar-heading${isDashboardHome ? ' topbar-heading--home' : ''}`}>
               <h1 className="topbar-title">{pageHeading.title}</h1>
@@ -2587,24 +2220,6 @@ export default function RmaDashboard() {
                 </button>
               </div>
             ) : null}
-            {isDashboardHome ? (
-              <div className="topbar-actions">
-                <label className="topbar-period">
-                  <span className="sr-only">Period</span>
-                  <select
-                    value={selectedPeriod}
-                    onChange={(e) => setSelectedPeriod(e.target.value)}
-                    aria-label="Select period"
-                  >
-                    {PERIOD_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-            ) : null}
             <span className="role-badge">{formatRoleLabel(userRole) || 'Guest'}</span>
             <NotificationsBell
               role={userRole}
@@ -2621,14 +2236,30 @@ export default function RmaDashboard() {
 
         {error && <p className="rma-err" role="alert">{error}</p>}
 
+        {isDashboardHome && ownLicenseAlerts.length > 0 ? (
+          <div className="tw px-3 pt-3 font-sans sm:px-5 sm:pt-5">
+            <div className="mx-auto flex max-w-[1320px] flex-col gap-3">
+              {ownLicenseAlerts.map((alert) => (
+                <Alert key={alert.kind} tone={alert.status === 'EXPIRED' ? 'danger' : 'warning'}>
+                  <strong className="block">
+                    {alert.status === 'EXPIRED' ? `${alert.label} expired` : `${alert.label} expiring soon`}
+                  </strong>
+                  {alert.message} Please renew it and share the new licence with RMA so your member record stays up to date.
+                </Alert>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
         {isUsersRoute && (canAccessUsers || isAdminUser) ? (
           <UsersPage embedded />
-        ) : isMembersRoute && (canAccessMembers || isAdminUser) ? (
+        ) : isMembersRoute && (canAccessMembersPage || isAdminUser) ? (
           <MembersPage
             embedded
             userRole={userRole}
-            canCreateMembers={canCreateMembers}
-            canMutateMember={(member) => canMutateMemberFor(userRole, member)}
+            canCreateMembers={canCreateMembers || isMemberEditorStaff}
+            canMutateMember={(member) => canMutateMemberFor(userRole, member) || isMemberEditorStaff}
+            canDeleteMember={(member) => canMutateMemberFor(userRole, member)}
           />
         ) : isMineralsRoute && (canAccessMembers || isAdminUser) ? (
           <MineralsPage embedded readOnly={!canCreateMembers && !isAdminUser} />
@@ -2648,6 +2279,8 @@ export default function RmaDashboard() {
           <EmployeesPage embedded />
         ) : isInvoicesRoute && (canAccessInvoices || isAdminUser) ? (
           <InvoicePage embedded />
+        ) : isTraderMonthlyContributionFeesRoute && (canAccessTraderMonthlyContributionFees || isAdminUser) ? (
+          <TraderMonthlyContributionFeesPage embedded />
         ) : isMyInvoicesRoute && canViewOwnInvoices ? (
           <TraderInvoicesPage embedded />
         ) : isReportsRoute && (canViewReports || isAdminUser) ? (
@@ -2720,773 +2353,220 @@ export default function RmaDashboard() {
             isReviewer={canReviewLeaveClearances}
             canSubmit={canSubmitLeaveClearance}
           />
-        ) : (
-          <div className="dash-content">
-            {/* ── WELCOME BANNER ── */}
-            <section className={`dash-intro${isEnvironmentalCoordinatorDashboard ? ' dash-intro--env-coord' : ''}${isChairmanDashboard ? ' dash-intro--chairman' : ''}${isMineEngineerDashboard ? ' dash-intro--mine-engineer' : ''}`}>
-              <div className="dash-intro-text">
-                <h2>
-                  {greetingForHour()}, {accountLabel.split(' ')[0] || accountLabel}
-                </h2>
-                <p>
-                  {isGeologistDashboard
-                    ? 'Record geology field visits and monitor all operational accidents reported in your operating area.'
-                    : isEnvironmentalistDashboard
-                    ? 'Record environmental site inspections with sector, cell, and village location details.'
-                    : isEnvironmentalCoordinatorDashboard
-                    ? 'Oversee environmental compliance across your operating area — track inspection coverage, site activity, and environmentalist performance.'
-                    : isMineEngineerDashboard
-                    ? 'Report operational accidents at mining companies and track incident trends by site.'
-                    : isRecoveryOfficerDashboard
-                    ? 'Log contribution recovery cases, monitor outstanding balances, and support finance with nationwide contribution oversight.'
-                    : isStaffDashboard
-                    ? 'Submit weekly activity reports and track your expense requests.'
-                    : isTraderDashboard
-                    ? 'Your mineral purchases, contribution history, and invoice payments.'
-                    : isChairmanDashboard
-                    ? `Executive overview of RMA performance, field operations, and final sign-off on expenses of ${chairmanApprovalThresholdLabel()} and above.`
-                    : isFinanceDashboard
-                    ? 'Monthly finance overview for expenses and RMA contributions.'
-                    : isOperationDashboard
-                    ? 'Operational overview for members, RMA contributions, and vouchers.'
-                    : isAdminUser
-                    ? 'Full portal access — members, finance, field operations, staff reports, and all reporting registers.'
-                    : 'Summary of members, RMA contributions, vouchers, and expenses.'}
-                </p>
-              </div>
-              {!isStaffDashboard || isStaffFunctionDashboard ? (
-                <div className={`dash-intro-metrics${isEnvironmentalCoordinatorDashboard ? ' dash-intro-metrics--env-coord' : ''}${isChairmanDashboard ? ' dash-intro-metrics--chairman' : ''}${isMineEngineerDashboard ? ' dash-intro-metrics--mine-engineer' : ''}`}>
-                  {isEnvironmentalCoordinatorDashboard ? (
-                    <>
-                      <div className="dash-metric">
-                        <span className="dash-metric-label">Inspections this month</span>
-                        <strong>{envCoordinatorStats.thisMonth.toLocaleString()}</strong>
-                      </div>
-                      <div className="dash-metric">
-                        <span className="dash-metric-label">Mining sites covered</span>
-                        <strong>{envCoordinatorStats.sites.toLocaleString()}</strong>
-                      </div>
-                      <div className="dash-metric">
-                        <span className="dash-metric-label">Environmentalists active</span>
-                        <strong>{envCoordinatorStats.officers.toLocaleString()}</strong>
-                      </div>
-                      <div className="dash-metric">
-                        <span className="dash-metric-label">Total inspections</span>
-                        <strong>{envCoordinatorStats.total.toLocaleString()}</strong>
-                      </div>
-                    </>
-                  ) : isMineEngineerDashboard ? (
-                    <>
-                      <div className="dash-metric">
-                        <span className="dash-metric-label">Incidents this month</span>
-                        <strong>{staffAreaIncidentStats.thisMonth.toLocaleString()}</strong>
-                      </div>
-                      <div className="dash-metric">
-                        <span className="dash-metric-label">My reports</span>
-                        <strong>{staffAreaIncidentStats.myReports.toLocaleString()}</strong>
-                      </div>
-                      <div className="dash-metric">
-                        <span className="dash-metric-label">Open investigations</span>
-                        <strong>{staffAreaIncidentStats.open.toLocaleString()}</strong>
-                      </div>
-                      <div className="dash-metric">
-                        <span className="dash-metric-label">Persons injured</span>
-                        <strong>{staffAreaIncidentStats.injured.toLocaleString()}</strong>
-                      </div>
-                    </>
-                  ) : isGeologistDashboard ? (
-                    <>
-                      <div className="dash-metric">
-                        <span className="dash-metric-label">Visits this month</span>
-                        <strong>{geologistStats.thisMonth.toLocaleString()}</strong>
-                      </div>
-                      <div className="dash-metric">
-                        <span className="dash-metric-label">Area incidents</span>
-                        <strong>{staffAreaIncidentStats.total.toLocaleString()}</strong>
-                      </div>
-                      <div className="dash-metric">
-                        <span className="dash-metric-label">Open investigations</span>
-                        <strong>{staffAreaIncidentStats.open.toLocaleString()}</strong>
-                      </div>
-                      <div className="dash-metric">
-                        <span className="dash-metric-label">Persons injured</span>
-                        <strong>{staffAreaIncidentStats.injured.toLocaleString()}</strong>
-                      </div>
-                    </>
-                  ) : isEnvironmentalistDashboard ? (
-                    <>
-                      <div className="dash-metric">
-                        <span className="dash-metric-label">Inspections this month</span>
-                        <strong>{environmentalistStats.thisMonth.toLocaleString()}</strong>
-                      </div>
-                      <div className="dash-metric">
-                        <span className="dash-metric-label">Sites covered</span>
-                        <strong>{environmentalistStats.sites.toLocaleString()}</strong>
-                      </div>
-                      <div className="dash-metric">
-                        <span className="dash-metric-label">Total inspections</span>
-                        <strong>{environmentalistStats.total.toLocaleString()}</strong>
-                      </div>
-                      <div className="dash-metric">
-                        <span className="dash-metric-label">Expense requests</span>
-                        <strong>{staffExpenseStats?.total?.toLocaleString() ?? '—'}</strong>
-                      </div>
-                    </>
-                  ) : isChairmanDashboard && chairmanStats ? (
-                    <>
-                      <div className="dash-metric dash-metric--chairman-priority">
-                        <span className="dash-metric-label">Awaiting your approval</span>
-                        <strong>{chairmanStats.pendingChairCount.toLocaleString()}</strong>
-                      </div>
-                      <div className="dash-metric">
-                        <span className="dash-metric-label">Pending amount</span>
-                        <strong>{formatCompactRwf(chairmanStats.pendingChairTotal)}</strong>
-                      </div>
-                      <div className="dash-metric">
-                        <span className="dash-metric-label">Contributions this month</span>
-                        <strong>{formatCompactRwf(welcomeStats.salesThisMonth)}</strong>
-                      </div>
-                      <div className="dash-metric">
-                        <span className="dash-metric-label">Active members</span>
-                        <strong>{chairmanStats.activeMembers.toLocaleString()}</strong>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                  <div className="dash-metric">
-                    <span className="dash-metric-label">
-                      {isTraderDashboard ? 'My purchases this month' : 'Contributions this month'}
-                    </span>
-                    <strong>{formatCompactRwf(welcomeStats.salesThisMonth)}</strong>
+        ) : isMiningCompanyUser && (isMiningCompanyRoute || isDashboardHome) ? (
+          <MiningCompanyPortalPage
+            key={location.pathname}
+            embedded
+            user={user}
+            view={
+              location.pathname === '/my-production'
+                ? 'production'
+                : location.pathname === '/my-contributions'
+                  ? 'contributions'
+                  : location.pathname === '/my-supply'
+                    ? 'supply'
+                    : 'overview'
+            }
+          />
+        ) : isMiningCompanyRoute ? null : (
+          <div className="tw w-full p-3 font-sans text-ink sm:p-5">
+            <div className="mx-auto flex max-w-[1320px] flex-col gap-5">
+              <header className="flex flex-col gap-4">
+                <div className="flex flex-wrap items-end justify-between gap-4">
+                  <div className="min-w-0 max-w-2xl flex-1 basis-80">
+                    <p className="m-0 text-sm font-medium text-ink-muted">
+                      {new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+                    </p>
+                    <h2 className="m-0 mt-1 text-2xl font-bold text-ink-heading">
+                      {greetingForHour()}, {accountLabel.split(' ')[0] || accountLabel}
+                    </h2>
+                    <p className="m-0 mt-1 text-sm leading-relaxed text-ink-muted">{homeDescription}</p>
                   </div>
-                  {isTraderDashboard ? (
-                    <>
-                      <div className="dash-metric">
-                        <span className="dash-metric-label">Outstanding invoices</span>
-                        <strong>{formatCompactRwf(traderInvoiceStats?.outstanding || 0)}</strong>
-                      </div>
-                      <div className="dash-metric">
-                        <span className="dash-metric-label">Invoices issued</span>
-                        <strong>{traderInvoiceStats?.issued ?? '—'}</strong>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <div className="dash-metric">
-                        <span className="dash-metric-label">{isFinanceDashboard ? 'Expenses this month' : 'Expenses in review'}</span>
-                        <strong>
-                          {isFinanceDashboard
-                            ? formatCompactRwf(welcomeStats.expensesThisMonth)
-                            : (welcomeStats.pendingExp != null ? welcomeStats.pendingExp : '—')}
-                        </strong>
-                      </div>
-                      <div className="dash-metric">
-                        <span className="dash-metric-label">{isFinanceDashboard ? yearTotalMetricLabel(chartYear) : 'Active members'}</span>
-                        <strong>
-                          {isFinanceDashboard
-                            ? formatCompactRwf(welcomeStats.salesYearTotal)
-                            : (welcomeStats.activeMembers != null ? welcomeStats.activeMembers : '—')}
-                        </strong>
-                      </div>
-                    </>
-                  )}
-                    </>
-                  )}
-                </div>
-              ) : null}
-            </section>
-
-            {isGeologistDashboard ? (
-              <nav className="dash-shortcuts" aria-label="Quick navigation">
-                {canAccessWeeklyReports ? (
-                  <button type="button" className="dash-shortcut" onClick={() => navigate('/weekly-reports')}>Weekly reports</button>
-                ) : null}
-                <button type="button" className="dash-shortcut" onClick={() => navigate('/field-visits')}>Field visits</button>
-                {canViewAreaMiningIncidents ? (
-                  <button
-                    type="button"
-                    className="dash-shortcut"
-                    onClick={() => navigate('/reports', { state: { activeTab: 'area-mining-incidents' } })}
-                  >
-                    Area incidents
-                  </button>
-                ) : null}
-                {canAccessExpenses ? (
-                  <button type="button" className="dash-shortcut" onClick={() => navigate('/expense-requests')}>Expense requests</button>
-                ) : null}
-                {canViewReports ? (
-                  <button type="button" className="dash-shortcut" onClick={() => navigate('/reports')}>Reports</button>
-                ) : null}
-              </nav>
-            ) : null}
-            {isEnvironmentalCoordinatorDashboard ? (
-              <nav className="dash-shortcuts" aria-label="Quick navigation">
-                {canAccessWeeklyReports ? (
-                  <button type="button" className="dash-shortcut" onClick={() => navigate('/weekly-reports')}>Weekly reports</button>
-                ) : null}
-                <button type="button" className="dash-shortcut" onClick={() => navigate('/environmental-inspections')}>Environmental inspections</button>
-                {canViewReports ? (
-                  <button type="button" className="dash-shortcut" onClick={() => navigate('/reports', { state: { activeTab: 'environmental-inspections' } })}>Inspection reports</button>
-                ) : null}
-                {canAccessExpenses ? (
-                  <button type="button" className="dash-shortcut" onClick={() => navigate('/expense-requests')}>Expense requests</button>
-                ) : null}
-              </nav>
-            ) : null}
-            {isEnvironmentalistDashboard ? (
-              <nav className="dash-shortcuts" aria-label="Quick navigation">
-                {canAccessWeeklyReports ? (
-                  <button type="button" className="dash-shortcut" onClick={() => navigate('/weekly-reports')}>Weekly reports</button>
-                ) : null}
-                <button type="button" className="dash-shortcut" onClick={() => navigate('/environmental-inspections')}>Environmental inspections</button>
-                {canAccessExpenses ? (
-                  <button type="button" className="dash-shortcut" onClick={() => navigate('/expense-requests')}>Expense requests</button>
-                ) : null}
-                {canViewReports ? (
-                  <button type="button" className="dash-shortcut" onClick={() => navigate('/reports')}>Reports</button>
-                ) : null}
-              </nav>
-            ) : null}
-            {isMineEngineerDashboard ? (
-              <nav className="dash-shortcuts" aria-label="Quick navigation">
-                {canAccessWeeklyReports ? (
-                  <button type="button" className="dash-shortcut" onClick={() => navigate('/weekly-reports')}>Weekly reports</button>
-                ) : null}
-                <button type="button" className="dash-shortcut" onClick={() => navigate('/mining-incidents')}>Mining incidents</button>
-                {canAccessExpenses ? (
-                  <button type="button" className="dash-shortcut" onClick={() => navigate('/expense-requests')}>Expense requests</button>
-                ) : null}
-                {canViewReports ? (
-                  <button type="button" className="dash-shortcut" onClick={() => navigate('/reports')}>Reports</button>
-                ) : null}
-              </nav>
-            ) : null}
-            {isRecoveryOfficerDashboard ? (
-              <nav className="dash-shortcuts" aria-label="Quick navigation">
-                {canAccessWeeklyReports ? (
-                  <button type="button" className="dash-shortcut" onClick={() => navigate('/weekly-reports')}>Weekly reports</button>
-                ) : null}
-                <button type="button" className="dash-shortcut" onClick={() => navigate('/recovery-cases')}>Recovery cases</button>
-                <button type="button" className="dash-shortcut" onClick={() => navigate('/mineral-transactions')}>RMA Contribution</button>
-                {canAccessExpenses ? (
-                  <button type="button" className="dash-shortcut" onClick={() => navigate('/expense-requests')}>Expense requests</button>
-                ) : null}
-                {canViewReports ? (
-                  <button type="button" className="dash-shortcut" onClick={() => navigate('/reports')}>Reports</button>
-                ) : null}
-              </nav>
-            ) : null}
-            {isStaffDashboard && !isStaffFunctionDashboard && canAccessWeeklyReports ? (
-              <nav className="dash-shortcuts" aria-label="Quick navigation">
-                <button type="button" className="dash-shortcut" onClick={() => navigate('/weekly-reports')}>Weekly reports</button>
-                {canAccessTravelClearance ? (
-                  <button type="button" className="dash-shortcut" onClick={() => navigate('/travel-clearance')}>Travel clearance</button>
-                ) : null}
-                {canAccessLeaveClearance ? (
-                  <button type="button" className="dash-shortcut" onClick={() => navigate('/leave-clearance')}>Leave clearance</button>
-                ) : null}
-                {canAccessExpenses ? (
-                  <button type="button" className="dash-shortcut" onClick={() => navigate('/expense-requests')}>Expense requests</button>
-                ) : null}
-              </nav>
-            ) : null}
-            {isTraderDashboard ? (
-              <nav className="dash-shortcuts" aria-label="Quick navigation">
-                <button type="button" className="dash-shortcut" onClick={() => navigate('/my-invoices')}>My Invoices</button>
-                <button type="button" className="dash-shortcut" onClick={() => navigate('/mineral-transactions')}>RMA Contribution</button>
-                <button type="button" className="dash-shortcut" onClick={() => navigate('/reports')}>Reports</button>
-              </nav>
-            ) : null}
-            {isChairmanDashboard ? (
-              <nav className="dash-shortcuts" aria-label="Quick navigation">
-                <button type="button" className="dash-shortcut dash-shortcut--chairman" onClick={() => navigate('/expense-requests')}>
-                  Review approvals
-                </button>
-                {canViewAllWeeklyReports ? (
-                  <button type="button" className="dash-shortcut" onClick={() => navigate('/weekly-reports')}>Staff weekly reports</button>
-                ) : null}
-                {canReviewTravelClearances ? (
-                  <button type="button" className="dash-shortcut" onClick={() => navigate('/travel-clearance')}>Travel clearance</button>
-                ) : null}
-                {canReviewLeaveClearances ? (
-                  <button type="button" className="dash-shortcut" onClick={() => navigate('/leave-clearance')}>Leave clearance</button>
-                ) : null}
-                <button type="button" className="dash-shortcut" onClick={() => navigate('/reports', { state: { activeTab: 'expenses' } })}>Expense reports</button>
-                <button type="button" className="dash-shortcut" onClick={() => navigate('/reports', { state: { activeTab: 'supply' } })}>UMUSANZU</button>
-                <button type="button" className="dash-shortcut" onClick={() => navigate('/mineral-transactions')}>Contributions</button>
-                <button type="button" className="dash-shortcut" onClick={() => navigate('/reports')}>All reports</button>
-              </nav>
-            ) : null}
-            {!isStaffDashboard && !isTraderDashboard && !isChairmanDashboard && (canAccessMembers || canAccessExpenses) ? (
-              <nav className="dash-shortcuts" aria-label="Quick navigation">
-                {canAccessUsers ? (
-                  <button type="button" className="dash-shortcut" onClick={() => navigate('/users')}>Users</button>
-                ) : null}
-                {canAccessMembers ? (
-                  <>
-                    <button type="button" className="dash-shortcut" onClick={() => navigate('/members')}>Members</button>
-                    <button type="button" className="dash-shortcut" onClick={() => navigate('/minerals')}>Minerals</button>
-                    <button type="button" className="dash-shortcut" onClick={() => navigate('/mineral-transactions')}>RMA Contribution</button>
-                  </>
-                ) : null}
-                {canAccessExpenses ? (
-                  <button type="button" className="dash-shortcut" onClick={() => navigate('/expense-requests')}>Expense Requests</button>
-                ) : null}
-                {canViewMineralTransactions && !canAccessMembers ? (
-                  <button type="button" className="dash-shortcut" onClick={() => navigate('/mineral-transactions')}>RMA Contribution</button>
-                ) : null}
-                {canViewReports ? (
-                  <button type="button" className="dash-shortcut" onClick={() => navigate('/reports')}>Reports</button>
-                ) : null}
-                {canAccessPettyCash ? (
-                  <button type="button" className="dash-shortcut" onClick={() => navigate('/petty-cash')}>Daily Expenses</button>
-                ) : null}
-                {canAccessEmployees ? (
-                  <button type="button" className="dash-shortcut" onClick={() => navigate('/employees')}>Employees</button>
-                ) : null}
-                {isAdminUser ? (
-                  <>
-                    <button type="button" className="dash-shortcut" onClick={() => navigate('/weekly-reports')}>Weekly reports</button>
-                    <button type="button" className="dash-shortcut" onClick={() => navigate('/travel-clearance')}>Travel clearance</button>
-                    <button type="button" className="dash-shortcut" onClick={() => navigate('/leave-clearance')}>Leave clearance</button>
-                    <button type="button" className="dash-shortcut" onClick={() => navigate('/field-visits')}>Field visits</button>
-                    <button type="button" className="dash-shortcut" onClick={() => navigate('/environmental-inspections')}>Environmental inspections</button>
-                    <button type="button" className="dash-shortcut" onClick={() => navigate('/mining-incidents')}>Mining incidents</button>
-                    <button type="button" className="dash-shortcut" onClick={() => navigate('/recovery-cases')}>Recovery cases</button>
-                    <button type="button" className="dash-shortcut" onClick={() => navigate('/reports', { state: { activeTab: 'field-visits' } })}>Field visit reports</button>
-                    <button type="button" className="dash-shortcut" onClick={() => navigate('/reports', { state: { activeTab: 'environmental-inspections' } })}>Inspection reports</button>
-                    <button type="button" className="dash-shortcut" onClick={() => navigate('/reports', { state: { activeTab: 'mining-incidents' } })}>Incident reports</button>
-                    <button type="button" className="dash-shortcut" onClick={() => navigate('/reports', { state: { activeTab: 'recovery-cases' } })}>Recovery reports</button>
-                  </>
-                ) : null}
-              </nav>
-            ) : null}
-
-            {showMiningIncidentChart && !viewsStaffAreaMiningIncidents && !isChairmanDashboard && !isOperationDashboard ? (
-              <section className="chart-card mine-incident-chart-card">
-                <div className="card-head">
-                  <div>
-                    <h3>{isMiningIncidentChartReviewer ? 'Mining companies with most incidents' : 'Companies with most incidents'}</h3>
-                    <span>
-                      {isMiningIncidentChartReviewer
-                        ? 'Incident counts by mining company across all reported operational accidents'
-                        : 'Incident counts by mining company in your operating area'}
-                    </span>
-                  </div>
-                  {isMineEngineerDashboard ? (
-                    <button type="button" className="btn-primary" onClick={() => navigate('/mining-incidents')}>
-                      Report incident
-                    </button>
-                  ) : canAccessMiningIncidents ? (
-                    <button type="button" className="btn-primary" onClick={() => navigate('/mining-incidents')}>
-                      Open incidents
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn-primary"
-                      onClick={() => navigate('/reports', { state: { activeTab: 'mining-incidents' } })}
-                    >
-                      View reports
-                    </button>
-                  )}
-                </div>
-                <IncidentCompanyChart
-                  rows={incidentCompanyChart}
-                  emptyMessage={
-                    isMiningIncidentChartReviewer
-                      ? 'No incident data to chart yet. Counts will appear once mine engineers record operational accidents.'
-                      : undefined
-                  }
-                />
-              </section>
-            ) : null}
-
-            {showRecoveryCaseChart && !isRecoveryOfficerDashboard && !isOperationDashboard ? (
-              <section className="chart-card mine-incident-chart-card">
-                <div className="card-head">
-                  <div>
-                    <h3>Traders with highest outstanding recovery</h3>
-                    <span>Total outstanding balance by mineral trader across open recovery cases</span>
-                  </div>
-                  {canAccessRecoveryCases ? (
-                    <button type="button" className="btn-primary" onClick={() => navigate('/recovery-cases')}>
-                      Open recovery cases
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn-primary"
-                      onClick={() => navigate('/reports', { state: { activeTab: 'recovery-cases' } })}
-                    >
-                      View reports
-                    </button>
-                  )}
-                </div>
-                <CompanyMetricBarChart
-                  rows={recoveryCompanyChart}
-                  valueLabel="rwf"
-                  emptyMessage="No outstanding recovery balances to chart yet."
-                />
-              </section>
-            ) : null}
-
-            {!isStaffDashboard ? (
-              <>
-                {isChairmanDashboard ? (
-                  <section className="chairman-approval-panel" aria-labelledby="chairman-approval-heading">
-                    <div className="chairman-approval-head">
-                      <div>
-                        <h3 id="chairman-approval-heading">High-value expense approvals</h3>
-                        <p>
-                          Final sign-off required on requests of {chairmanApprovalThresholdLabel()} and above after Finance and {ES_LABEL} review.
-                        </p>
-                      </div>
-                      <div className="chairman-approval-head-actions">
-                        <span className="chairman-threshold-badge">{chairmanApprovalThresholdLabel()}+</span>
-                        <button type="button" className="btn-primary" onClick={() => navigate('/expense-requests')}>
-                          Open expense requests
+                  {homeActions.length > 0 ? (
+                    <div className="flex flex-wrap gap-2">
+                      {homeActions.map((action, i) => (
+                        <button key={action.label} type="button" className={btn(i === 0 ? 'primary' : 'secondary')} onClick={action.onClick}>
+                          <Icon name={action.icon} />
+                          {action.label}
                         </button>
-                      </div>
+                      ))}
                     </div>
-                    {chairmanStats && chairmanStats.pipelineExsec > 0 ? (
-                      <p className="chairman-pipeline-note">
-                        {chairmanStats.pipelineExsec} high-value request{chairmanStats.pipelineExsec === 1 ? '' : 's'} currently with {ES_LABEL} — will reach you after executive secretary approval.
-                      </p>
-                    ) : null}
-                    <div className="tbl-wrap">
-                      <table className="chairman-approval-table">
-                        <thead>
-                          <tr>
-                            <th>Reference</th>
-                            <th>Submitted by</th>
-                            <th>Category</th>
-                            <th>{ES_LABEL} approver</th>
-                            <th>Amount</th>
-                            <th>Date</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {chairmanPendingRows.length === 0 ? (
-                            <tr>
-                              <td colSpan={6} className="compact-empty-cell">
-                                No expense requests awaiting your approval. High-value items appear here after {ES_LABEL} sign-off.
-                              </td>
-                            </tr>
-                          ) : (
-                            chairmanPendingRows.map((row) => (
-                              <tr key={`chair-pending-${row.id}`}>
-                                <td>
-                                  <button
-                                    type="button"
-                                    className="chairman-ref-link"
-                                    onClick={() => navigate('/expense-requests')}
-                                  >
-                                    {row.reference || `EXP-${row.id}`}
-                                  </button>
-                                </td>
-                                <td>{row.staffName || '—'}</td>
-                                <td>{String(row.category || 'General').replace(/_/g, ' ')}</td>
-                                <td>{row.exsecApproverName || '—'}</td>
-                                <td className="chairman-amount-cell">{formatRwf(Number(row.amount) || 0)}</td>
-                                <td>{String(row.expenseDate || '').slice(0, 10) || '—'}</td>
-                              </tr>
-                            ))
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
-                  </section>
-                ) : null}
-
-                {isChairmanDashboard && chairmanStats ? (
-                  <section className="chairman-system-row" aria-label="Operational overview">
-                    <article className="chairman-system-card">
-                      <span className="chairman-system-label">Field visits this month</span>
-                      <strong>{chairmanStats.fieldVisitsMonth.toLocaleString()}</strong>
-                      <span className="chairman-system-hint">Geology site activity</span>
-                    </article>
-                    <article className="chairman-system-card">
-                      <span className="chairman-system-label">Environmental inspections</span>
-                      <strong>{chairmanStats.inspectionsMonth.toLocaleString()}</strong>
-                      <span className="chairman-system-hint">This month</span>
-                    </article>
-                    <article className="chairman-system-card">
-                      <span className="chairman-system-label">Open mining incidents</span>
-                      <strong>{chairmanStats.openIncidents.toLocaleString()}</strong>
-                      <span className="chairman-system-hint">Under investigation</span>
-                    </article>
-                    <article className="chairman-system-card chairman-system-card--accent">
-                      <span className="chairman-system-label">Recovery cases open</span>
-                      <strong>{chairmanStats.openRecovery.toLocaleString()}</strong>
-                      <span className="chairman-system-hint">
-                        {chairmanStats.recoveryOutstanding > 0
-                          ? `${formatCompactRwf(chairmanStats.recoveryOutstanding)} outstanding`
-                          : 'Contribution follow-ups'}
-                      </span>
-                    </article>
-                  </section>
-                ) : null}
-
-                {/* ── KPI CARDS ── */}
-                <section className="kpi-grid" aria-busy={overviewLoading}>
-                  {overviewLoading
-                    ? [0, 1, 2, 3].map((i) => (
-                        <article key={`kpi-skel-${i}`} className="kpi-card kpi-card--skeleton" aria-hidden>
-                          <div className="kpi-card-inner">
-                            <div className="kpi-skel-icon" />
-                            <div className="kpi-skel-body">
-                              <span className="kpi-skel-line kpi-skel-line--sm" />
-                              <span className="kpi-skel-line kpi-skel-line--lg" />
-                              <span className="kpi-skel-line kpi-skel-line--md" />
-                            </div>
-                          </div>
-                        </article>
-                      ))
-                    : kpiCards.map((s) => {
-                        const className = `kpi-card${(s.key === 'ex4' || s.key === 'pending-exp' || s.key === 'ch-pending') ? ' kpi-card--attention' : ''}${s.path ? ' kpi-card--action' : ''}`;
-                        const content = (
-                          <>
-                            <div className="kpi-icon" style={{ color: s.color }}>
-                              <Ic d={s.icon} size={18} />
-                            </div>
-                            <div className="kpi-body">
-                              <span className="kpi-label">{s.label}</span>
-                              <strong className="kpi-value">{s.value}</strong>
-                              <p className="kpi-sub">{s.sub}</p>
-                            </div>
-                            {s.delta ? (
-                              <div className={`kpi-delta ${s.up ? 'up' : 'down'}`}>
-                                <Ic d={s.up ? 'M5 15l7-7 7 7' : 'M19 9l-7 7-7-7'} size={10} />
-                                {s.delta}
-                              </div>
-                            ) : null}
-                          </>
-                        );
-
-                        if (s.path) {
-                          return (
-                            <button
-                              key={s.key}
-                              type="button"
-                              className={className}
-                              onClick={() => navigate(s.path)}
-                              aria-label={`${s.label}: ${s.value}. Open ${KPI_PATH_LABELS[s.path] || 'page'}.`}
-                            >
-                              {content}
-                            </button>
-                          );
-                        }
-
-                        return (
-                          <article key={s.key} className={className}>
-                            {content}
-                          </article>
-                        );
-                      })}
-                </section>
-
-                {/* ── MIDDLE ROW ── */}
-                <section className="mid-row">
-
-          {/* mineral contributions chart (from API) */}
-          <article className="chart-card sales-chart-card">
-            <div className="card-head">
-              <div>
-                <h3>RMA contributions by month</h3>
-                <span>
-                  {isTraderDashboard
-                    ? `Your purchases · Year ${chartYear}`
-                    : mayManageAdminCatalog
-                    ? `Year ${chartYear} · from recorded contributions`
-                    : 'Totals appear when you can access transaction data'}
-                </span>
-              </div>
-              <span className="card-head-meta">Rwf</span>
-            </div>
-            <div className="sales-chart-metrics">
-              <div className="sales-metric-item">
-                <p>Current month</p>
-                <strong>{formatCompactRwf(salesThisMonth)}</strong>
-              </div>
-              <div className="sales-metric-item">
-                <p>{yearTotalMetricLabel(chartYear)}</p>
-                <strong>{formatCompactRwf(salesYearTotal)}</strong>
-              </div>
-              <div className="sales-metric-item">
-                <p>Peak month</p>
-                <strong className={chartPeak.value > 0 ? 'cm-highlight' : 'cm-muted'}>
-                  {chartPeak.value > 0 ? `${chartPeak.month} · ${formatCompactRwf(chartPeak.value)}` : '—'}
-                </strong>
-              </div>
-              <div className="sales-metric-item">
-                <p>Monthly average</p>
-                <strong>{formatCompactRwf(avgMonthlySales)}</strong>
-              </div>
-              <div className="sales-metric-item">
-                <p>Contributions this year</p>
-                <strong>{salesTxThisYear.toLocaleString()}</strong>
-              </div>
-            </div>
-            <SalesMonthlyChart monthlyTotals={monthlySales} year={chartYear} />
-            <div className="sales-top-months">
-              <span className="sales-top-months-label">Top months</span>
-              {topSalesMonths.length === 0 ? (
-                <span className="sales-top-month-chip">
-                  {isTraderDashboard ? 'No purchase data yet' : 'No contribution data yet'}
-                </span>
-              ) : (
-                topSalesMonths.map((m) => (
-                  <span key={m.month} className="sales-top-month-chip">
-                    {m.month}: {formatCompactRwf(m.value)}
-                  </span>
-                ))
-              )}
-            </div>
-          </article>
-
-          {/* right analytics column */}
-          <div className={`right-col${isTraderDashboard ? ' right-col--trader' : ''}`}>
-
-            {isFinanceDashboard || isChairmanDashboard ? (
-              <article className="compliance-card expenses-chart-card">
-                <div className="card-head">
-                  <div>
-                    <h3>Expenses by month</h3>
-                    <span>{`Year ${chartYear} · from recorded expenses`}</span>
-                  </div>
-                  <span className="card-head-meta">Rwf</span>
+                  ) : null}
                 </div>
-                <div className="expenses-chart-metrics">
-                  <div className="expenses-metric-item">
-                    <p>Current month</p>
-                    <strong>{formatCompactRwf(expensesThisMonth)}</strong>
-                  </div>
-                  <div className="expenses-metric-item">
-                    <p>{yearTotalMetricLabel(chartYear)}</p>
-                    <strong>{formatCompactRwf(expensesYearTotal)}</strong>
-                  </div>
-                  <div className="expenses-metric-item">
-                    <p>Peak month</p>
-                    <strong>{expensePeak.value > 0 ? `${expensePeak.month} · ${formatCompactRwf(expensePeak.value)}` : '—'}</strong>
-                  </div>
-                  <div className="expenses-metric-item">
-                    <p>Monthly average</p>
-                    <strong>{formatCompactRwf(avgMonthlyExpense)}</strong>
-                  </div>
-                </div>
-                <ExpenseMonthlyChart monthlyTotals={monthlyExpenses} year={chartYear} />
-                <div className="expenses-top-months">
-                  <span className="expenses-top-months-label">Top months</span>
-                  {topExpenseMonths.length === 0 ? (
-                    <span className="expenses-top-month-chip">No expense data yet</span>
-                  ) : (
-                    topExpenseMonths.map((m) => (
-                      <span key={m.month} className="expenses-top-month-chip">
-                        {m.month}: {formatCompactRwf(m.value)}
-                      </span>
-                    ))
-                  )}
-                </div>
-              </article>
-            ) : (
-              <article className="compliance-card mineral-type-card">
-                <div className="card-head">
-                  <div>
-                    <h3>Contributions by mineral type</h3>
-                    <span>{isTraderDashboard ? 'Your purchases this month' : 'This month'}</span>
-                  </div>
-                </div>
-                <div className="mineral-type-content">
-                  <div
-                    className="mineral-type-donut"
-                    style={{ background: mineralTypeBreakdown.gradient }}
-                    aria-hidden="true"
-                  >
-                    <div className="mineral-type-donut-hole">
-                      <strong>{formatCompactRwf(mineralTypeBreakdown.total)}</strong>
-                    </div>
-                  </div>
-                  <ul className="mineral-type-legend">
-                    {mineralTypeBreakdown.items.length === 0 ? (
-                      <li className="mineral-type-empty">
-                        {isTraderDashboard ? 'No purchases recorded for you this month.' : 'No monthly contribution data yet.'}
-                      </li>
-                    ) : (
-                      mineralTypeBreakdown.items.map((item) => (
-                        <li key={item.label}>
-                          <span className="mineral-type-dot" style={{ backgroundColor: item.color }} />
-                          <div>
-                            <strong>{item.label}</strong>
-                            <span>
-                              {formatCompactRwf(item.value)} ({item.pct}%)
-                            </span>
-                          </div>
-                        </li>
-                      ))
-                    )}
-                  </ul>
-                </div>
-              </article>
-            )}
+                <LinkPills items={homeLinks} />
+              </header>
 
-            {isTraderDashboard ? (
-              <article className="table-card compact-table-card trader-recent-contributions">
-                <div className="card-head">
-                  <div>
-                    <h3>Recent contributions</h3>
-                    <span>Your latest mineral purchases</span>
-                  </div>
-                </div>
-                <div className="tbl-wrap">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Date</th>
-                        <th>Mining company</th>
-                        <th>Mineral</th>
-                        <th>Amount</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {recentContributionRows.length === 0 ? (
-                        <tr>
-                          <td colSpan={4} className="compact-empty-cell">No purchase records yet.</td>
-                        </tr>
-                      ) : (
-                        recentContributionRows.map((row) => (
-                          <tr key={`recent-tx-${row.id}`}>
-                            <td>{String(row.transactionDate || '').slice(0, 10) || '—'}</td>
-                            <td>{row.sellerName || '—'}</td>
-                            <td>{row.mineralName || row.mineralType || row.mineral || '—'}</td>
-                            <td>{formatCompactRwf(Number(row.totalAmount) || 0)}</td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </article>
-            ) : null}
-          </div>
-                </section>
+              {!isStaffDashboard ? (
+                <>
+                  <StatRow
+                    label="Key figures"
+                    loading={overviewLoading}
+                    items={kpiCards.map((s) => ({
+                      key: s.key,
+                      icon: s.icon,
+                      label: s.label,
+                      value: s.value,
+                      hint: s.sub,
+                      tone: s.tone,
+                      onClick: s.path ? () => navigate(s.path) : undefined,
+                      ariaLabel: s.path ? `${s.label}: ${s.value}. ${s.sub}. Open ${KPI_PATH_LABELS[s.path] || 'page'}.` : undefined,
+                    }))}
+                  />
 
-                {showSupplierSupplyChart ? (
-                  <section className="supplier-chart-row">
-                    <article className="chart-card sales-chart-card">
-                      <div className="card-head">
-                        <div>
-                          <h3>Mining company deliveries</h3>
+                  {isChairmanDashboard ? (
+                    <Card
+                      title="High-value expense approvals"
+                      count={overviewLoading ? null : chairmanStats?.pendingChairCount}
+                      description={`Final sign-off required on requests of ${chairmanApprovalThresholdLabel()} and above after Finance and ${ES_LABEL} review.`}
+                      action={<CardLink onClick={go('/expense-requests')}>Open expense requests</CardLink>}
+                      flush
+                    >
+                      {chairmanStats && chairmanStats.pipelineExsec > 0 ? (
+                        <p className="m-0 flex items-start gap-2 border-b border-border bg-primary-soft px-5 py-3 text-sm text-primary-hover">
+                          <Icon name="clock" className="mt-0.5 h-4 w-4 shrink-0" />
                           <span>
-                            {`Year ${supplierChartYear} · from recorded deliveries`}
-                            {!isAllSuppliersView && selectedDashboardSupplier?.companyName
-                              ? ` · ${selectedDashboardSupplier.companyName}`
-                              : ''}
+                            {chairmanStats.pipelineExsec} high-value request{chairmanStats.pipelineExsec === 1 ? '' : 's'} currently with {ES_LABEL} — will reach you after executive secretary approval.
                           </span>
-                        </div>
-                        <div className="supplier-deliveries-head-tools">
+                        </p>
+                      ) : null}
+                      <DataTable
+                        wide
+                        loading={overviewLoading}
+                        rows={chairmanPendingRows}
+                        emptyText={`No expense requests awaiting your approval. High-value items appear here after ${ES_LABEL} sign-off.`}
+                        columns={[
+                          {
+                            label: 'Reference',
+                            width: '20%',
+                            cell: (row) => (
+                              <button
+                                type="button"
+                                className="cursor-pointer break-all border-0 bg-transparent p-0 text-left font-sans text-sm font-semibold text-primary hover:underline"
+                                onClick={go('/expense-requests')}
+                              >
+                                {row.reference || `EXP-${row.id}`}
+                              </button>
+                            ),
+                          },
+                          { label: 'Submitted by', cell: (row) => <Cell main={row.staffName || '—'} sub={String(row.expenseDate || '').slice(0, 10)} /> },
+                          { label: 'Category', width: '20%', cell: (row) => expenseCategoryLabel(row.category) },
+                          { label: `${ES_LABEL} approver`, width: '19%', cell: (row) => row.exsecApproverName || '—' },
+                          { label: 'Amount', width: '17%', align: 'right', cell: (row) => <strong className="text-ink-heading">{formatRwf(Number(row.amount) || 0)}</strong> },
+                        ]}
+                      />
+                    </Card>
+                  ) : null}
+
+                  {isChairmanDashboard && chairmanStats && !overviewLoading ? (
+                    <StatRow
+                      label="Operational overview"
+                      items={[
+                        { key: 'visits', icon: 'pin', label: 'Field visits this month', value: chairmanStats.fieldVisitsMonth.toLocaleString(), hint: 'Geology site activity' },
+                        { key: 'inspections', icon: 'leaf', label: 'Environmental inspections', value: chairmanStats.inspectionsMonth.toLocaleString(), hint: 'This month' },
+                        { key: 'incidents', icon: 'shield', label: 'Open mining incidents', value: chairmanStats.openIncidents.toLocaleString(), hint: 'Under investigation' },
+                        {
+                          key: 'recovery',
+                          icon: 'refresh',
+                          label: 'Recovery cases open',
+                          value: chairmanStats.openRecovery.toLocaleString(),
+                          hint: chairmanStats.recoveryOutstanding > 0
+                            ? `${formatCompactRwf(chairmanStats.recoveryOutstanding)} outstanding`
+                            : 'Contribution follow-ups',
+                        },
+                      ]}
+                    />
+                  ) : null}
+
+                  <div className="grid gap-5 min-[1240px]:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+                    {contributionsCard(
+                      isTraderDashboard
+                        ? `Your purchases · Year ${chartYear}`
+                        : canViewMineralTransactions
+                        ? `Year ${chartYear} · from recorded contributions`
+                        : 'Totals appear when you can access transaction data',
+                      isTraderDashboard ? 380 : isFinanceDashboard || isChairmanDashboard ? undefined : 320
+                    )}
+
+                    <div className="flex min-w-0 flex-col gap-5">
+                      {isFinanceDashboard || isChairmanDashboard ? (
+                        <Card className="flex-1" title="Expenses by month" description={`Year ${chartYear} · from recorded expenses`}>
+                          <MetricStrip
+                            items={[
+                              { label: 'Current month', value: formatCompactRwf(expensesThisMonth) },
+                              { label: yearTotalMetricLabel(chartYear), value: formatCompactRwf(expensesYearTotal) },
+                              { label: 'Peak month', value: monthMetric(expensePeak, formatCompactRwf) },
+                              { label: 'Monthly average', value: formatCompactRwf(avgMonthlyExpense) },
+                            ]}
+                          />
+                          <MonthlyChart
+                            type="bar"
+                            totals={monthlyExpenses}
+                            year={chartYear}
+                            format={formatCompactRwf}
+                            highlight={currentMonthIndex}
+                            loading={overviewLoading}
+                            label={`Expenses in Rwf by month for ${chartYear}`}
+                            emptyMessage="No expense data yet."
+                          />
+                          {topExpenseMonths.length > 0 ? (
+                            <ChipRow label="Top months" items={topExpenseMonths.map((m) => ({ label: m.month, value: formatCompactRwf(m.value) }))} />
+                          ) : null}
+                        </Card>
+                      ) : (
+                        <Card
+                          title="Contributions by mineral type"
+                          description={isTraderDashboard ? 'Your purchases this month' : 'This month'}
+                        >
+                          {mineralTypeBreakdown.items.length > 0 && !overviewLoading ? (
+                            <p className="m-0 mb-4 text-2xl font-bold text-ink-heading">{formatCompactRwf(mineralTypeBreakdown.total)}</p>
+                          ) : null}
+                          <RankedBars
+                            rows={mineralTypeBreakdown.items.map((item) => ({
+                              name: item.label,
+                              count: item.value,
+                              display: `${formatCompactRwf(item.value)} · ${item.pct}%`,
+                            }))}
+                            loading={overviewLoading}
+                            label="Contributions this month by mineral type"
+                            emptyMessage={isTraderDashboard ? 'No purchases recorded for you this month.' : 'No monthly contribution data yet.'}
+                          />
+                        </Card>
+                      )}
+
+                      {isTraderDashboard ? (
+                        <Card className="flex-1" title="Recent contributions" description="Your latest mineral purchases" flush>
+                          <DataTable
+                            loading={overviewLoading}
+                            rows={recentContributionRows}
+                            emptyText="No purchase records yet."
+                            columns={[
+                              {
+                                label: 'Mining company',
+                                cell: (row) => (
+                                  <Cell
+                                    main={row.sellerName || '—'}
+                                    sub={`${row.mineralName || row.mineralType || row.mineral || '—'} · ${String(row.transactionDate || '').slice(0, 10) || '—'}`}
+                                  />
+                                ),
+                              },
+                              { label: 'Amount', width: '42%', align: 'right', cell: (row) => <strong className="text-ink-heading">{formatCompactRwf(Number(row.totalAmount) || 0)}</strong> },
+                            ]}
+                          />
+                        </Card>
+                      ) : null}
+                      {/* Finance has this list lower down; the chairman has the approvals card above. */}
+                      {!isTraderDashboard && !isFinanceDashboard && !isChairmanDashboard ? pendingExpensesCard('flex-1') : null}
+                    </div>
+                  </div>
+
+                  {showSupplierSupplyChart ? (
+                    <Card
+                      title="Mining company deliveries"
+                      description={`Year ${supplierChartYear} · from recorded deliveries${!isAllSuppliersView && selectedDashboardSupplier?.companyName ? ` · ${selectedDashboardSupplier.companyName}` : ''}`}
+                      action={(
+                        <>
                           <select
-                            className="supplier-deliveries-select"
+                            className={cx(inputBase, 'h-9 !w-auto max-w-[220px] cursor-pointer px-3')}
                             value={dashboardSupplierId}
                             onChange={(e) => setDashboardSupplierId(e.target.value)}
                             aria-label="Filter by mining company"
@@ -3498,10 +2578,20 @@ export default function RmaDashboard() {
                               </option>
                             ))}
                           </select>
+                          <select
+                            className={cx(inputBase, 'h-9 !w-auto cursor-pointer px-3')}
+                            value={selectedPeriod}
+                            onChange={(e) => setSelectedPeriod(e.target.value)}
+                            aria-label="Select period"
+                          >
+                            {PERIOD_OPTIONS.map((opt) => (
+                              <option key={opt.value} value={opt.value}>{opt.label}</option>
+                            ))}
+                          </select>
                           {canViewReports && !isAllSuppliersView && dashboardSupplierId ? (
                             <button
                               type="button"
-                              className="supplier-deliveries-cert-btn"
+                              className={btn('soft', 'sm', '!h-9')}
                               onClick={() => navigate('/reports', {
                                 state: {
                                   activeTab: 'supply',
@@ -3514,1137 +2604,406 @@ export default function RmaDashboard() {
                               UMUSANZU
                             </button>
                           ) : null}
-                          <span className="card-head-meta">KG</span>
-                        </div>
-                      </div>
-                      <div className="sales-chart-metrics">
-                        <div className="sales-metric-item">
-                          <p>{selectedPeriodMeta.label}</p>
-                          <strong>{formatSupplierQty(supplierPeriodQty)} kg</strong>
-                        </div>
-                        <div className="sales-metric-item">
-                          <p>{yearTotalMetricLabel(supplierChartYear)}</p>
-                          <strong>{formatSupplierQty(supplierYearQty)} kg</strong>
-                        </div>
-                        <div className="sales-metric-item">
-                          <p>Peak month</p>
-                          <strong className={supplierPeak.value > 0 ? 'cm-highlight' : 'cm-muted'}>
-                            {supplierPeak.value > 0
-                              ? `${supplierPeak.month} · ${formatSupplierQty(supplierPeak.value)} kg`
-                              : '—'}
-                          </strong>
-                        </div>
-                        <div className="sales-metric-item">
-                          <p>Monthly average</p>
-                          <strong>{formatSupplierQty(avgMonthlySupplierQty)} kg</strong>
-                        </div>
-                        <div className="sales-metric-item">
-                          <p>Deliveries this year</p>
-                          <strong>{supplierDeliveriesYear.toLocaleString()}</strong>
-                        </div>
-                      </div>
-                      <SupplierDeliveryLineChart
-                        monthlyTotals={supplierMonthlyQty}
-                        year={supplierChartYear}
-                        highlightMonthIndex={supplierPeriodIndex}
-                      />
-                      <div className="sales-top-months">
-                        <span className="sales-top-months-label">
-                          {isAllSuppliersView ? 'Top months' : 'Filtered company'}
-                        </span>
-                        {!isAllSuppliersView ? (
-                          <button
-                            type="button"
-                            className="sales-top-month-chip sales-top-month-chip--action"
-                            onClick={() => setDashboardSupplierId('all')}
-                          >
-                            {selectedDashboardSupplier?.companyName || 'Selected'}: Clear filter
-                          </button>
-                        ) : topSupplierMonths.length === 0 ? (
-                          <span className="sales-top-month-chip">No delivery data yet</span>
-                        ) : (
-                          topSupplierMonths.map((m) => (
-                            <span key={m.month} className="sales-top-month-chip">
-                              {m.month}: {formatSupplierQty(m.value)} kg
-                            </span>
-                          ))
-                        )}
-                      </div>
-                      {isAllSuppliersView && topSuppliersDisplay.length > 0 ? (
-                        <div className="sales-top-months supplier-top-companies">
-                          <span className="sales-top-months-label">Top mining companies</span>
-                          {topSuppliersDisplay.map((s) => (
-                            <button
-                              key={String(s.id)}
-                              type="button"
-                              className="sales-top-month-chip sales-top-month-chip--action"
-                              onClick={() => setDashboardSupplierId(String(s.id))}
-                            >
-                              {s.name}: {formatSupplierQty(s.qty)} kg
-                            </button>
-                          ))}
-                          {moreSuppliersCount > 0 ? (
-                            <span className="sales-top-month-chip">
-                              {moreSuppliersCount} more {moreSuppliersCount === 1 ? 'company' : 'companies'}
-                            </span>
-                          ) : null}
-                        </div>
-                      ) : null}
-                    </article>
-                  </section>
-                ) : null}
-
-                <section className={`bottom-row${isTraderDashboard ? ' bottom-row--trader' : ''}`}>
-                  {!isTraderDashboard ? (
-                    <article className="table-card compact-table-card">
-                      <div className="card-head">
-                        <div>
-                          <h3>Recent contributions</h3>
-                        </div>
-                      </div>
-                      <div className="tbl-wrap">
-                        <table>
-                          <thead>
-                            <tr>
-                              <th>Date</th>
-                              <th>Member</th>
-                              <th>Mineral</th>
-                              <th>Amount</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {recentContributionRows.length === 0 ? (
-                              <tr>
-                                <td colSpan={4} className="compact-empty-cell">No contribution records yet.</td>
-                              </tr>
-                            ) : (
-                              recentContributionRows.map((row) => (
-                                <tr key={`recent-tx-${row.id}`}>
-                                  <td>{String(row.transactionDate || '').slice(0, 10) || '—'}</td>
-                                  <td>{row.sellerName || row.buyerName || '—'}</td>
-                                  <td>{row.mineralName || row.mineralType || row.mineral || '—'}</td>
-                                  <td>{formatCompactRwf(Number(row.totalAmount) || 0)}</td>
-                                </tr>
-                              ))
-                            )}
-                          </tbody>
-                        </table>
-                      </div>
-                    </article>
-                  ) : null}
-
-                  {!isTraderDashboard ? (
-                    <article className="table-card compact-table-card">
-                      <div className="card-head">
-                        <div>
-                          <h3>{isChairmanDashboard ? 'Awaiting your approval' : 'Expenses awaiting review'}</h3>
-                          {isChairmanDashboard ? (
-                            <span>High-value requests ({chairmanApprovalThresholdLabel()}+) pending final sign-off</span>
-                          ) : null}
-                        </div>
-                        {isChairmanDashboard ? (
-                          <button type="button" className="btn-primary" onClick={() => navigate('/expense-requests')}>
-                            Review all
-                          </button>
-                        ) : null}
-                      </div>
-                      <div className="tbl-wrap">
-                        <table>
-                          <thead>
-                            <tr>
-                              <th>Reference</th>
-                              {isChairmanDashboard ? <th>Submitted by</th> : null}
-                              <th>Category</th>
-                              {isChairmanDashboard ? <th>{ES_LABEL}</th> : null}
-                              <th>Amount</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {pendingExpenseRows.length === 0 ? (
-                              <tr>
-                                <td colSpan={isChairmanDashboard ? 5 : 3} className="compact-empty-cell">
-                                  {isChairmanDashboard
-                                    ? `No high-value expenses awaiting your approval.`
-                                    : 'No expenses awaiting review.'}
-                                </td>
-                              </tr>
-                            ) : (
-                              pendingExpenseRows.map((row) => (
-                                <tr key={`pending-exp-${row.id}`}>
-                                  <td>{row.reference || `EXP-${row.id}`}</td>
-                                  {isChairmanDashboard ? <td>{row.staffName || '—'}</td> : null}
-                                  <td>{String(row.category || 'General').replace(/_/g, ' ')}</td>
-                                  {isChairmanDashboard ? <td>{row.exsecApproverName || '—'}</td> : null}
-                                  <td>{formatRwf(Number(row.amount) || 0)}</td>
-                                </tr>
-                              ))
-                            )}
-                          </tbody>
-                        </table>
-                      </div>
-                    </article>
-                  ) : null}
-
-                  <article className="quick-actions-card">
-                    <div className="card-head">
-                      <div>
-                        <h3>Quick actions</h3>
-                      </div>
-                    </div>
-                    <div className="quick-actions-grid">
-                      {canCreateMembers ? (
-                        <button type="button" className="quick-action-btn" onClick={() => navigate('/members')}>
-                          <span className="quick-action-icon"><Ic d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2 M9 11a4 4 0 100-8 4 4 0 000 8" size={14} /></span>
-                          Add Member
-                        </button>
-                      ) : null}
-                      {canViewOwnInvoices ? (
-                        <button type="button" className="quick-action-btn" onClick={() => navigate('/my-invoices')}>
-                          <span className="quick-action-icon"><Ic d="M9 12h6m-6 4h6M9 8h6m-9 8h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2z" size={14} /></span>
-                          My Invoices
-                        </button>
-                      ) : null}
-                      {canRecordContributions ? (
-                        <button type="button" className="quick-action-btn" onClick={() => navigate('/mineral-transactions')}>
-                          <span className="quick-action-icon"><Ic d="M5 12h14M12 5l7 7-7 7 M12 19l-7-7 7-7" size={14} /></span>
-                          Record Contribution
-                        </button>
-                      ) : canViewMineralTransactions ? (
-                        <button type="button" className="quick-action-btn" onClick={() => navigate('/mineral-transactions')}>
-                          <span className="quick-action-icon"><Ic d="M5 12h14M12 5l7 7-7 7 M12 19l-7-7 7-7" size={14} /></span>
-                          View Contributions
-                        </button>
-                      ) : null}
-                      {canAccessExpenses ? (
-                        <button type="button" className="quick-action-btn" onClick={() => navigate('/expense-requests')}>
-                          <span className="quick-action-icon"><Ic d="M3 10h18 M7 15h1m4 0h1 M3 6h18a1 1 0 011 1v10a1 1 0 01-1 1H3a1 1 0 01-1-1V7a1 1 0 011-1z" size={14} /></span>
-                          {isChairmanDashboard ? 'Review Approvals' : 'Submit Expense'}
-                        </button>
-                      ) : null}
-                      {isChairmanDashboard && canViewReports ? (
-                        <button type="button" className="quick-action-btn" onClick={() => navigate('/reports')}>
-                          <span className="quick-action-icon"><Ic d="M4 19h16M7 16V8m5 8V5m5 11v-6" size={14} /></span>
-                          System Reports
-                        </button>
-                      ) : null}
-                    </div>
-                  </article>
-                </section>
-              </>
-            ) : null}
-
-            {isGeologistDashboard && canAccessFieldVisits ? (
-              <>
-                <section className="env-coord-kpi-row staff-function-kpi-row" aria-label="Field visit summary">
-                  <article className="env-coord-kpi-card env-coord-kpi-card--accent">
-                    <span className="env-coord-kpi-label">Visits this month</span>
-                    <strong className="env-coord-kpi-value">{geologistStats.thisMonth.toLocaleString()}</strong>
-                    <span className="env-coord-kpi-hint">Recorded by you</span>
-                  </article>
-                  <article className="env-coord-kpi-card">
-                    <span className="env-coord-kpi-label">Mining sites visited</span>
-                    <strong className="env-coord-kpi-value">{geologistStats.sites.toLocaleString()}</strong>
-                    <span className="env-coord-kpi-hint">Distinct companies</span>
-                  </article>
-                  <article className="env-coord-kpi-card">
-                    <span className="env-coord-kpi-label">PDF reports</span>
-                    <strong className="env-coord-kpi-value">{geologistStats.withPdf.toLocaleString()}</strong>
-                    <span className="env-coord-kpi-hint">Visits with attached report</span>
-                  </article>
-                  <article className="env-coord-kpi-card">
-                    <span className="env-coord-kpi-label">Total field visits</span>
-                    <strong className="env-coord-kpi-value">{geologistStats.total.toLocaleString()}</strong>
-                    <span className="env-coord-kpi-hint">All time</span>
-                  </article>
-                </section>
-
-                <section className="env-coord-charts-row">
-                  <article className="chart-card env-coord-chart-card">
-                    <div className="card-head">
-                      <div>
-                        <h3>Mining sites visited most</h3>
-                        <span>Companies ranked by your geology field visits</span>
-                      </div>
-                      <button type="button" className="btn-primary" onClick={() => navigate('/field-visits')}>
-                        Record visit
-                      </button>
-                    </div>
-                    <EnvironmentalSiteChart
-                      rows={geologistSiteChart}
-                      emptyMessage="Site rankings appear once you record field visits."
-                    />
-                  </article>
-                  <article className="chart-card env-coord-chart-card">
-                    <div className="card-head">
-                      <div>
-                        <h3>Field visits by month</h3>
-                        <span>Your monthly visit volume for {chartYear}</span>
-                      </div>
-                    </div>
-                    <InspectionMonthlyChart monthlyTotals={geologistMonthlyTotals} year={chartYear} />
-                  </article>
-                </section>
-
-                <section className="table-card staff-requests-card">
-                  <div className="card-head">
-                    <div>
-                      <h3>My field visits</h3>
-                      <span>Recent geology site visits — open Field visits for the full register</span>
-                    </div>
-                    <button type="button" className="btn-primary" onClick={() => navigate('/field-visits')}>
-                      Open field visits
-                    </button>
-                  </div>
-                  <div className="tbl-wrap">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Date</th>
-                          <th>Mining site</th>
-                          <th>Coordinates</th>
-                          <th>Report</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {ownFieldVisits.length === 0 ? (
-                          <tr>
-                            <td colSpan={4} className="staff-requests-empty">
-                              No field visits recorded yet.
-                            </td>
-                          </tr>
-                        ) : (
-                          ownFieldVisits.map((row) => (
-                            <tr key={`staff-visit-${row.id}`}>
-                              <td>{row.visitDate || '—'}</td>
-                              <td>{row.memberName || '—'}</td>
-                              <td>{formatGps(row.gpsLat, row.gpsLng)}</td>
-                              <td>{row.hasPdf ? row.pdfFileName || 'PDF attached' : '—'}</td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </section>
-              </>
-            ) : null}
-
-            {isGeologistDashboard && canViewAreaMiningIncidents ? (
-              <>
-                <section className="env-coord-kpi-row staff-function-kpi-row" aria-label="Mining incident summary">
-                  <article className="env-coord-kpi-card env-coord-kpi-card--accent">
-                    <span className="env-coord-kpi-label">Incidents this month</span>
-                    <strong className="env-coord-kpi-value">{staffAreaIncidentStats.thisMonth.toLocaleString()}</strong>
-                    <span className="env-coord-kpi-hint">In your operating area</span>
-                  </article>
-                  <article className="env-coord-kpi-card">
-                    <span className="env-coord-kpi-label">Mining sites affected</span>
-                    <strong className="env-coord-kpi-value">{staffAreaIncidentStats.sites.toLocaleString()}</strong>
-                    <span className="env-coord-kpi-hint">Companies with reported incidents</span>
-                  </article>
-                  <article className="env-coord-kpi-card">
-                    <span className="env-coord-kpi-label">Open investigations</span>
-                    <strong className="env-coord-kpi-value">{staffAreaIncidentStats.open.toLocaleString()}</strong>
-                    <span className="env-coord-kpi-hint">Awaiting closure</span>
-                  </article>
-                  <article className="env-coord-kpi-card mine-engineer-kpi-card">
-                    <span className="env-coord-kpi-label">Casualties recorded</span>
-                    <strong className="env-coord-kpi-value">
-                      {staffAreaIncidentStats.injured.toLocaleString()} injured · {staffAreaIncidentStats.fatalities.toLocaleString()} deceased
-                    </strong>
-                    <span className="env-coord-kpi-hint">Across all area incidents</span>
-                  </article>
-                </section>
-
-                <section className="env-coord-charts-row">
-                  <article className="chart-card env-coord-chart-card">
-                    <div className="card-head">
-                      <div>
-                        <h3>Companies with most incidents</h3>
-                        <span>Mining companies ranked by operational accidents in your operating area</span>
-                      </div>
-                      <button
-                        type="button"
-                        className="btn-primary"
-                        onClick={() => navigate('/reports', { state: { activeTab: 'area-mining-incidents' } })}
-                      >
-                        Open incident reports
-                      </button>
-                    </div>
-                    <IncidentCompanyChart
-                      rows={staffAreaIncidentCompanyChart}
-                      emptyMessage="No company rankings yet — counts appear once mine engineers record incidents in your district."
-                    />
-                  </article>
-                  <article className="chart-card env-coord-chart-card">
-                    <div className="card-head">
-                      <div>
-                        <h3>Incidents by month</h3>
-                        <span>Monthly incident volume for {chartYear}</span>
-                      </div>
-                    </div>
-                    <InspectionMonthlyChart monthlyTotals={staffAreaIncidentMonthlyTotals} year={chartYear} />
-                  </article>
-                </section>
-
-                <section className="env-coord-charts-row">
-                  <article className="chart-card env-coord-chart-card">
-                    <div className="card-head">
-                      <div>
-                        <h3>Incidents by severity</h3>
-                        <span>Breakdown of minor, moderate, major, and fatal incidents</span>
-                      </div>
-                    </div>
-                    <CompanyMetricBarChart
-                      rows={staffAreaIncidentSeverityChart}
-                      emptyMessage="Severity breakdown appears once incidents are recorded."
-                    />
-                  </article>
-                  <article className="table-card staff-requests-card env-coord-table-card">
-                    <div className="card-head">
-                      <div>
-                        <h3>Recent area incidents</h3>
-                        <span>Latest operational accidents across your assigned province and district</span>
-                      </div>
-                    </div>
-                    <div className="tbl-wrap">
-                      <table>
-                        <thead>
-                          <tr>
-                            <th>Date</th>
-                            <th>Company</th>
-                            <th>Severity</th>
-                            <th>Location</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {recentAreaMiningIncidents.length === 0 ? (
-                            <tr>
-                              <td colSpan={4} className="staff-requests-empty">No incidents in your area yet.</td>
-                            </tr>
-                          ) : (
-                            recentAreaMiningIncidents.map((row) => (
-                              <tr key={`geo-area-incident-${row.id}`}>
-                                <td>{row.incidentDate || '—'}</td>
-                                <td>{row.memberName || '—'}</td>
-                                <td>{severityLabel(row.severity)}</td>
-                                <td>{formatMiningIncidentLocation(row)}</td>
-                              </tr>
-                            ))
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
-                  </article>
-                </section>
-
-                <section className="table-card staff-requests-card">
-                  <div className="card-head">
-                    <div>
-                      <h3>All mining incidents in your area</h3>
-                      <span>Full register of operational accidents — read-only view for geology field planning</span>
-                    </div>
-                    <button
-                      type="button"
-                      className="btn-primary"
-                      onClick={() => navigate('/reports', { state: { activeTab: 'area-mining-incidents' } })}
+                        </>
+                      )}
                     >
-                      Export incident reports
-                    </button>
-                  </div>
-                  <div className="tbl-wrap">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Date</th>
-                          <th>Mining company</th>
-                          <th>Type</th>
-                          <th>Severity</th>
-                          <th>District</th>
-                          <th>Location</th>
-                          <th>Casualties</th>
-                          <th>Status</th>
-                          <th>Reported by</th>
-                          <th>Ops suspended</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {allAreaMiningIncidents.length === 0 ? (
-                          <tr>
-                            <td colSpan={10} className="staff-requests-empty">
-                              No mining incidents recorded in your operating area yet.
-                            </td>
-                          </tr>
-                        ) : (
-                          allAreaMiningIncidents.map((row) => (
-                            <tr key={`geo-incident-${row.id}`}>
-                              <td>{row.incidentDate || '—'}</td>
-                              <td>{row.memberName || '—'}</td>
-                              <td>{incidentTypeLabel(row.incidentType)}</td>
-                              <td>{severityLabel(row.severity)}</td>
-                              <td>{row.district || '—'}</td>
-                              <td>{formatMiningIncidentLocation(row)}</td>
-                              <td>
-                                {row.personsInjured ?? 0} injured
-                                {Number(row.fatalities) > 0 ? ` · ${row.fatalities} deceased` : ''}
-                                {row.injuredPersonNames ? (
-                                  <span className="staff-incident-names" title="Injured persons">
-                                    {` (${formatPersonNamesList(row.injuredPersonNames)})`}
-                                  </span>
-                                ) : null}
-                                {row.deceasedPersonNames ? (
-                                  <span className="staff-incident-deceased" title="Deceased persons">
-                                    {` (${formatPersonNamesList(row.deceasedPersonNames)})`}
-                                  </span>
-                                ) : null}
-                              </td>
-                              <td>{investigationStatusLabel(row.investigationStatus)}</td>
-                              <td>{row.staffName || '—'}</td>
-                              <td>{row.operationsSuspended ? 'Yes' : 'No'}</td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </section>
-              </>
-            ) : null}
+                      <MetricStrip
+                        items={[
+                          { label: selectedPeriodMeta.label, value: formatKg(supplierPeriodQty) },
+                          { label: yearTotalMetricLabel(supplierChartYear), value: formatKg(supplierYearQty) },
+                          { label: 'Peak month', value: monthMetric(supplierPeak, formatKg) },
+                          { label: 'Monthly average', value: formatKg(avgMonthlySupplierQty) },
+                          { label: 'Deliveries this year', value: supplierDeliveriesYear.toLocaleString() },
+                        ]}
+                      />
+                      <MonthlyChart
+                        totals={supplierMonthlyQty}
+                        year={supplierChartYear}
+                        format={formatKg}
+                        highlight={supplierPeriodIndex}
+                        loading={overviewLoading}
+                        label={`Mining company deliveries in kg by month for ${supplierChartYear}`}
+                        emptyMessage="No delivery data yet."
+                      />
+                      {!isAllSuppliersView ? (
+                        <ChipRow
+                          label="Filtered company"
+                          items={[{
+                            label: selectedDashboardSupplier?.companyName || 'Selected',
+                            value: 'Clear filter',
+                            onClick: () => setDashboardSupplierId('all'),
+                          }]}
+                        />
+                      ) : topSupplierMonths.length > 0 ? (
+                        <ChipRow label="Top months" items={topSupplierMonths.map((m) => ({ label: m.month, value: formatKg(m.value) }))} />
+                      ) : null}
+                      {isAllSuppliersView && topSuppliersDisplay.length > 0 ? (
+                        <ChipRow
+                          label={`Top mining companies in ${selectedPeriodMeta.label}`}
+                          items={topSuppliersDisplay.map((s) => ({
+                            key: String(s.id),
+                            label: s.name,
+                            value: formatKg(s.qty),
+                            onClick: () => setDashboardSupplierId(String(s.id)),
+                          }))}
+                          extra={moreSuppliersCount > 0
+                            ? `${moreSuppliersCount} more ${moreSuppliersCount === 1 ? 'company' : 'companies'}`
+                            : null}
+                        />
+                      ) : null}
+                    </Card>
+                  ) : null}
 
-            {isMineEngineerDashboard && canAccessMiningIncidents ? (
-              <>
-                <section className="env-coord-kpi-row staff-function-kpi-row" aria-label="Mining safety summary">
-                  <article className="env-coord-kpi-card env-coord-kpi-card--accent mine-engineer-kpi-card">
-                    <span className="env-coord-kpi-label">Incidents this month</span>
-                    <strong className="env-coord-kpi-value">{staffAreaIncidentStats.thisMonth.toLocaleString()}</strong>
-                    <span className="env-coord-kpi-hint">In your operating area</span>
-                  </article>
-                  <article className="env-coord-kpi-card">
-                    <span className="env-coord-kpi-label">Mining sites affected</span>
-                    <strong className="env-coord-kpi-value">{staffAreaIncidentStats.sites.toLocaleString()}</strong>
-                    <span className="env-coord-kpi-hint">Companies with reported incidents</span>
-                  </article>
-                  <article className="env-coord-kpi-card">
-                    <span className="env-coord-kpi-label">Open investigations</span>
-                    <strong className="env-coord-kpi-value">{staffAreaIncidentStats.open.toLocaleString()}</strong>
-                    <span className="env-coord-kpi-hint">Awaiting closure</span>
-                  </article>
-                  <article className="env-coord-kpi-card">
-                    <span className="env-coord-kpi-label">Casualties recorded</span>
-                    <strong className="env-coord-kpi-value">
-                      {staffAreaIncidentStats.injured.toLocaleString()} injured · {staffAreaIncidentStats.fatalities.toLocaleString()} deceased
-                    </strong>
-                    <span className="env-coord-kpi-hint">Across all area incidents</span>
-                  </article>
-                </section>
-
-                <section className="env-coord-charts-row">
-                  <article className="chart-card env-coord-chart-card">
-                    <div className="card-head">
-                      <div>
-                        <h3>Companies with most incidents</h3>
-                        <span>Mining companies ranked by reported accidents in your operating area</span>
-                      </div>
-                      <button type="button" className="btn-primary" onClick={() => navigate('/mining-incidents')}>
-                        Report incident
-                      </button>
-                    </div>
-                    <IncidentCompanyChart
-                      rows={incidentCompanyChart}
-                      emptyMessage="No company rankings yet — the chart fills in once incidents are recorded in your district."
-                    />
-                  </article>
-                  <article className="chart-card env-coord-chart-card">
-                    <div className="card-head">
-                      <div>
-                        <h3>Incidents by month</h3>
-                        <span>Monthly incident volume for {chartYear}</span>
-                      </div>
-                    </div>
-                    <InspectionMonthlyChart monthlyTotals={staffAreaIncidentMonthlyTotals} year={chartYear} />
-                  </article>
-                </section>
-
-                <section className="env-coord-charts-row">
-                  <article className="chart-card env-coord-chart-card">
-                    <div className="card-head">
-                      <div>
-                        <h3>Incidents by severity</h3>
-                        <span>Breakdown of minor, moderate, major, and fatal incidents</span>
-                      </div>
-                    </div>
-                    <CompanyMetricBarChart
-                      rows={staffAreaIncidentSeverityChart}
-                      emptyMessage="Severity breakdown appears once incidents are recorded."
-                    />
-                  </article>
-                  <article className="table-card staff-requests-card env-coord-table-card">
-                    <div className="card-head">
-                      <div>
-                        <h3>Recent area incidents</h3>
-                        <span>Latest operational accidents across your assigned province and district</span>
-                      </div>
-                    </div>
-                    <div className="tbl-wrap">
-                      <table>
-                        <thead>
-                          <tr>
-                            <th>Date</th>
-                            <th>Company</th>
-                            <th>Severity</th>
-                            <th>Location</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {recentAreaMiningIncidents.length === 0 ? (
-                            <tr>
-                              <td colSpan={4} className="staff-requests-empty">No incidents in your area yet.</td>
-                            </tr>
-                          ) : (
-                            recentAreaMiningIncidents.map((row) => (
-                              <tr key={`area-incident-${row.id}`}>
-                                <td>{row.incidentDate || '—'}</td>
-                                <td>{row.memberName || '—'}</td>
-                                <td>{severityLabel(row.severity)}</td>
-                                <td>{formatMiningIncidentLocation(row)}</td>
-                              </tr>
-                            ))
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
-                  </article>
-                </section>
-
-                <section className="table-card staff-requests-card">
-                  <div className="card-head">
-                    <div>
-                      <h3>My incident reports</h3>
-                      <span>Incidents you have submitted — open Mining incidents to manage the full register</span>
-                    </div>
-                    <button type="button" className="btn-primary" onClick={() => navigate('/mining-incidents')}>
-                      Open incidents
-                    </button>
-                  </div>
-                  <div className="tbl-wrap">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Date</th>
-                          <th>Mining company</th>
-                          <th>Type</th>
-                          <th>Severity</th>
-                          <th>District</th>
-                          <th>Location</th>
-                          <th>Casualties</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {ownMiningIncidents.length === 0 ? (
-                          <tr>
-                            <td colSpan={7} className="staff-requests-empty">
-                              No mining incidents recorded yet.
-                            </td>
-                          </tr>
-                        ) : (
-                          ownMiningIncidents.map((row) => (
-                            <tr key={`staff-incident-${row.id}`}>
-                              <td>{row.incidentDate || '—'}</td>
-                              <td>{row.memberName || '—'}</td>
-                              <td>{incidentTypeLabel(row.incidentType)}</td>
-                              <td>{severityLabel(row.severity)}</td>
-                              <td>{row.district || '—'}</td>
-                              <td>{formatMiningIncidentLocation(row)}</td>
-                              <td>
-                                {row.personsInjured ?? 0} injured
-                                {Number(row.fatalities) > 0 ? ` · ${row.fatalities} deceased` : ''}
-                                {row.deceasedPersonNames ? (
-                                  <span className="staff-incident-deceased">
-                                    {` (${formatPersonNamesList(row.deceasedPersonNames)})`}
-                                  </span>
-                                ) : null}
-                              </td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </section>
-              </>
-            ) : null}
-
-            {isEnvironmentalistDashboard && canAccessEnvironmentalInspections ? (
-              <>
-                <section className="env-coord-kpi-row staff-function-kpi-row" aria-label="Environmental inspection summary">
-                  <article className="env-coord-kpi-card env-coord-kpi-card--accent">
-                    <span className="env-coord-kpi-label">Inspections this month</span>
-                    <strong className="env-coord-kpi-value">{environmentalistStats.thisMonth.toLocaleString()}</strong>
-                    <span className="env-coord-kpi-hint">Recorded by you</span>
-                  </article>
-                  <article className="env-coord-kpi-card">
-                    <span className="env-coord-kpi-label">Mining sites covered</span>
-                    <strong className="env-coord-kpi-value">{environmentalistStats.sites.toLocaleString()}</strong>
-                    <span className="env-coord-kpi-hint">Distinct companies inspected</span>
-                  </article>
-                  <article className="env-coord-kpi-card">
-                    <span className="env-coord-kpi-label">Total inspections</span>
-                    <strong className="env-coord-kpi-value">{environmentalistStats.total.toLocaleString()}</strong>
-                    <span className="env-coord-kpi-hint">All time</span>
-                  </article>
-                  <article className="env-coord-kpi-card">
-                    <span className="env-coord-kpi-label">Pending expenses</span>
-                    <strong className="env-coord-kpi-value">{staffExpenseStats?.pending?.toLocaleString() ?? '0'}</strong>
-                    <span className="env-coord-kpi-hint">Your requests in review</span>
-                  </article>
-                </section>
-
-                <section className="env-coord-charts-row">
-                  <article className="chart-card env-coord-chart-card">
-                    <div className="card-head">
-                      <div>
-                        <h3>Mining sites inspected most</h3>
-                        <span>Companies ranked by your environmental inspections</span>
-                      </div>
-                      <button type="button" className="btn-primary" onClick={() => navigate('/environmental-inspections')}>
-                        Record inspection
-                      </button>
-                    </div>
-                    <EnvironmentalSiteChart
-                      rows={environmentalistSiteChart}
-                      emptyMessage="Site rankings appear once you record environmental inspections."
-                    />
-                  </article>
-                  <article className="chart-card env-coord-chart-card">
-                    <div className="card-head">
-                      <div>
-                        <h3>Inspections by month</h3>
-                        <span>Your monthly inspection volume for {chartYear}</span>
-                      </div>
-                    </div>
-                    <InspectionMonthlyChart monthlyTotals={environmentalistMonthlyTotals} year={chartYear} />
-                  </article>
-                </section>
-
-                <section className="table-card staff-requests-card">
-                  <div className="card-head">
-                    <div>
-                      <h3>My environmental inspections</h3>
-                      <span>Recent site inspections — open Environmental inspections for the full register</span>
-                    </div>
-                    <button type="button" className="btn-primary" onClick={() => navigate('/environmental-inspections')}>
-                      Open inspections
-                    </button>
-                  </div>
-                  <div className="tbl-wrap">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Date</th>
-                          <th>Mining site</th>
-                          <th>Location</th>
-                          <th>Notes</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {ownEnvironmentalInspections.length === 0 ? (
-                          <tr>
-                            <td colSpan={4} className="staff-requests-empty">
-                              No environmental inspections recorded yet.
-                            </td>
-                          </tr>
-                        ) : (
-                          ownEnvironmentalInspections.map((row) => (
-                            <tr key={`staff-env-${row.id}`}>
-                              <td>{row.visitDate || '—'}</td>
-                              <td>{row.memberName || '—'}</td>
-                              <td>{formatLocationPath([row.district, row.sector, row.cell, row.village]) || '—'}</td>
-                              <td>{row.notes || '—'}</td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </section>
-              </>
-            ) : null}
-
-            {isRecoveryOfficerDashboard && canAccessRecoveryCases ? (
-              <section className="chart-card mine-incident-chart-card mine-incident-chart-card--staff">
-                <div className="card-head">
-                  <div>
-                    <h3>Traders with highest outstanding recovery</h3>
-                    <span>Outstanding balances by mineral trader from logged recovery cases</span>
-                  </div>
-                  <button type="button" className="btn-primary" onClick={() => navigate('/recovery-cases')}>
-                    Log recovery case
-                  </button>
-                </div>
-                <CompanyMetricBarChart
-                  rows={recoveryCompanyChart}
-                  valueLabel="rwf"
-                  emptyMessage="No outstanding recovery balances yet. Log recovery cases to track trader arrears."
-                />
-              </section>
-            ) : null}
-
-            {isRecoveryOfficerDashboard && canAccessRecoveryCases ? (
-              <section className="table-card staff-requests-card">
-                <div className="card-head">
-                  <div>
-                    <h3>My recovery cases</h3>
-                    <span>Recent contribution recovery follow-ups — open Recovery cases for the full register</span>
-                  </div>
-                  <button type="button" className="btn-primary" onClick={() => navigate('/recovery-cases')}>
-                    Open recovery cases
-                  </button>
-                </div>
-                <div className="tbl-wrap">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Reference</th>
-                        <th>Date</th>
-                        <th>Mineral trader</th>
-                        <th>Type</th>
-                        <th>Outstanding</th>
-                        <th>Status</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {ownRecoveryCases.length === 0 ? (
-                        <tr>
-                          <td colSpan={6} className="staff-requests-empty">
-                            No recovery cases recorded yet.
-                          </td>
-                        </tr>
-                      ) : (
-                        ownRecoveryCases.map((row) => (
-                          <tr key={`staff-recovery-${row.id}`}>
-                            <td>{row.referenceNumber || '—'}</td>
-                            <td>{row.recoveryDate || '—'}</td>
-                            <td>{row.memberName || '—'}</td>
-                            <td>{recoveryTypeLabel(row.recoveryType)}</td>
-                            <td>{formatCompactRwf(Number(row.outstandingBalance) || 0)}</td>
-                            <td>{recoveryStatusLabel(row.status)}</td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-            ) : null}
-
-            {isRecoveryOfficerDashboard && canViewMineralTransactions ? (
-              <section className="chart-card sales-chart-card recovery-officer-contrib-card">
-                <div className="card-head">
-                  <div>
-                    <h3>RMA contributions by month</h3>
-                    <span>{`Year ${chartYear} · all recorded contributions`}</span>
-                  </div>
-                  <span className="card-head-meta">Rwf</span>
-                </div>
-                <div className="sales-chart-metrics">
-                  <div className="sales-metric-item">
-                    <p>Current month</p>
-                    <strong>{formatCompactRwf(salesThisMonth)}</strong>
-                  </div>
-                  <div className="sales-metric-item">
-                    <p>{yearTotalMetricLabel(chartYear)}</p>
-                    <strong>{formatCompactRwf(salesYearTotal)}</strong>
-                  </div>
-                  <div className="sales-metric-item">
-                    <p>Peak month</p>
-                    <strong className={chartPeak.value > 0 ? 'cm-highlight' : 'cm-muted'}>
-                      {chartPeak.value > 0 ? `${chartPeak.month} · ${formatCompactRwf(chartPeak.value)}` : '—'}
-                    </strong>
-                  </div>
-                  <div className="sales-metric-item">
-                    <p>Monthly average</p>
-                    <strong>{formatCompactRwf(avgMonthlySales)}</strong>
-                  </div>
-                  <div className="sales-metric-item">
-                    <p>Contributions this year</p>
-                    <strong>{salesTxThisYear.toLocaleString()}</strong>
-                  </div>
-                </div>
-                <SalesMonthlyChart monthlyTotals={monthlySales} year={chartYear} />
-                <div className="sales-top-months">
-                  <span className="sales-top-months-label">Top months</span>
-                  {topSalesMonths.length === 0 ? (
-                    <span className="sales-top-month-chip">No contribution data yet</span>
-                  ) : (
-                    topSalesMonths.map((m) => (
-                      <span key={m.month} className="sales-top-month-chip">
-                        {m.month}: {formatCompactRwf(m.value)}
-                      </span>
-                    ))
-                  )}
-                </div>
-              </section>
-            ) : null}
-
-            {isRecoveryOfficerDashboard && canViewMineralTransactions ? (
-              <section className="table-card staff-requests-card">
-                <div className="card-head">
-                  <div>
-                    <h3>Recent contributions</h3>
-                    <span>Latest RMA contributions from mining companies nationwide</span>
-                  </div>
-                  <button type="button" className="btn-primary" onClick={() => navigate('/mineral-transactions')}>
-                    {canRecordContributions ? 'Record contribution' : 'Open contributions'}
-                  </button>
-                </div>
-                <div className="tbl-wrap">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Date</th>
-                        <th>Mining company</th>
-                        <th>Mineral</th>
-                        <th>Amount</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {recoveryRecentContributions.length === 0 ? (
-                        <tr>
-                          <td colSpan={4} className="staff-requests-empty">
-                            No contribution records yet.
-                          </td>
-                        </tr>
-                      ) : (
-                        recoveryRecentContributions.map((row) => (
-                          <tr key={`staff-recovery-tx-${row.id}`}>
-                            <td>{String(row.transactionDate || '').slice(0, 10) || '—'}</td>
-                            <td>{row.sellerName || '—'}</td>
-                            <td>{row.mineralName || row.mineralType || row.mineral || '—'}</td>
-                            <td>{formatCompactRwf(Number(row.totalAmount) || 0)}</td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-            ) : null}
-
-            {isEnvironmentalCoordinatorDashboard && canAccessEnvironmentalInspections ? (
-              <>
-                <section className="env-coord-kpi-row" aria-label="Environmental oversight summary">
-                  <article className="env-coord-kpi-card env-coord-kpi-card--accent">
-                    <span className="env-coord-kpi-label">Inspections this month</span>
-                    <strong className="env-coord-kpi-value">{envCoordinatorStats.thisMonth.toLocaleString()}</strong>
-                    <span className="env-coord-kpi-hint">Recorded in your operating area</span>
-                  </article>
-                  <article className="env-coord-kpi-card">
-                    <span className="env-coord-kpi-label">Mining sites covered</span>
-                    <strong className="env-coord-kpi-value">{envCoordinatorStats.sites.toLocaleString()}</strong>
-                    <span className="env-coord-kpi-hint">Distinct companies inspected</span>
-                  </article>
-                  <article className="env-coord-kpi-card">
-                    <span className="env-coord-kpi-label">Environmentalists</span>
-                    <strong className="env-coord-kpi-value">{envCoordinatorStats.officers.toLocaleString()}</strong>
-                    <span className="env-coord-kpi-hint">Active field officers</span>
-                  </article>
-                  <article className="env-coord-kpi-card">
-                    <span className="env-coord-kpi-label">Total inspections</span>
-                    <strong className="env-coord-kpi-value">{envCoordinatorStats.total.toLocaleString()}</strong>
-                    <span className="env-coord-kpi-hint">All time in your area</span>
-                  </article>
-                </section>
-
-                <section className="env-coord-charts-row">
-                  <article className="chart-card env-coord-chart-card">
-                    <div className="card-head">
-                      <div>
-                        <h3>Mining sites with most inspections</h3>
-                        <span>Companies ranked by environmental inspection visits in your operating area</span>
-                      </div>
-                      <button type="button" className="btn-primary" onClick={() => navigate('/environmental-inspections')}>
-                        View register
-                      </button>
-                    </div>
-                    <EnvironmentalSiteChart
-                      rows={envInspectionCompanyChart}
-                      emptyMessage="No inspection data yet. Rankings appear once environmentalists record site visits in your area."
-                    />
-                  </article>
-                  <article className="chart-card env-coord-chart-card">
-                    <div className="card-head">
-                      <div>
-                        <h3>Inspections by month</h3>
-                        <span>Monthly inspection volume for {chartYear}</span>
-                      </div>
-                      <button
-                        type="button"
-                        className="btn-secondary"
-                        onClick={() => navigate('/reports', { state: { activeTab: 'environmental-inspections' } })}
+                  {!isTraderDashboard ? (
+                    <div className={isFinanceDashboard ? twoColumns : 'grid gap-5'}>
+                      <Card
+                        title="Recent contributions"
+                        action={canViewMineralTransactions ? <CardLink onClick={go('/mineral-transactions')}>View all</CardLink> : null}
+                        flush
                       >
-                        Export reports
-                      </button>
+                        <DataTable
+                          loading={overviewLoading}
+                          rows={recentContributionRows}
+                          emptyText="No contribution records yet."
+                          columns={contributionColumns('Member', (row) => row.sellerName || row.buyerName)}
+                        />
+                      </Card>
+                      {isFinanceDashboard ? pendingExpensesCard() : null}
                     </div>
-                    <InspectionMonthlyChart monthlyTotals={envInspectionMonthlyTotals} year={chartYear} />
-                  </article>
-                </section>
+                  ) : null}
+                </>
+              ) : null}
 
-                <section className="env-coord-tables-row">
-                  <article className="table-card staff-requests-card env-coord-table-card">
-                    <div className="card-head">
-                      <div>
-                        <h3>Environmentalist activity</h3>
-                        <span>Field officers ranked by inspections logged in your area</span>
-                      </div>
-                    </div>
-                    <div className="tbl-wrap">
-                      <table>
-                        <thead>
-                          <tr>
-                            <th>Environmentalist</th>
-                            <th>Inspections</th>
-                            <th>Last visit</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {envOfficerActivity.length === 0 ? (
-                            <tr>
-                              <td colSpan={3} className="staff-requests-empty">
-                                No environmentalist activity recorded yet.
-                              </td>
-                            </tr>
-                          ) : (
-                            envOfficerActivity.map((row) => (
-                              <tr key={`env-officer-${row.name}`}>
-                                <td>{row.name}</td>
-                                <td>{row.count}</td>
-                                <td>{row.lastDate || '—'}</td>
-                              </tr>
-                            ))
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
-                  </article>
+              {(showMiningIncidentChart && !viewsStaffAreaMiningIncidents && !isChairmanDashboard && !isOperationDashboard)
+                || (showRecoveryCaseChart && !isRecoveryOfficerDashboard && !isOperationDashboard) ? (
+                <div className={isChairmanDashboard ? 'grid gap-5' : 'grid gap-5 min-[1240px]:grid-cols-[repeat(auto-fit,minmax(420px,1fr))]'}>
+                  {showMiningIncidentChart && !viewsStaffAreaMiningIncidents && !isChairmanDashboard ? (
+                    <Card
+                      title="Mining companies with most incidents"
+                      description="Incident counts across all reported operational accidents"
+                      action={canAccessMiningIncidents
+                        ? <CardLink onClick={go('/mining-incidents')}>Open incidents</CardLink>
+                        : <CardLink onClick={go('/reports', 'mining-incidents')}>View reports</CardLink>}
+                    >
+                      <RankedBars
+                        rows={incidentCompanyChart}
+                        loading={overviewLoading}
+                        label="Mining companies ranked by reported incidents"
+                        emptyMessage="No incident data to chart yet. Counts will appear once mine engineers record operational accidents."
+                      />
+                    </Card>
+                  ) : null}
+                  {showRecoveryCaseChart && !isRecoveryOfficerDashboard ? (
+                    <Card
+                      title="Traders with highest outstanding recovery"
+                      description="Outstanding balance by mineral trader from recovery cases"
+                      action={canAccessRecoveryCases
+                        ? <CardLink onClick={go('/recovery-cases')}>Open recovery cases</CardLink>
+                        : <CardLink onClick={go('/reports', 'recovery-cases')}>View reports</CardLink>}
+                    >
+                      <RankedBars
+                        rows={recoveryCompanyChart}
+                        format={formatCompactRwf}
+                        loading={overviewLoading}
+                        label="Mineral traders ranked by outstanding balance"
+                        emptyMessage="No outstanding recovery balances to chart yet."
+                      />
+                    </Card>
+                  ) : null}
+                </div>
+              ) : null}
 
-                  <article className="table-card staff-requests-card env-coord-table-card">
-                    <div className="card-head">
-                      <div>
-                        <h3>Recent area inspections</h3>
-                        <span>Latest environmental site visits across your operating area</span>
-                      </div>
-                      <button type="button" className="btn-primary" onClick={() => navigate('/environmental-inspections')}>
-                        Open inspections
-                      </button>
-                    </div>
-                    <div className="tbl-wrap">
-                      <table>
-                        <thead>
-                          <tr>
-                            <th>Date</th>
-                            <th>Mining site</th>
-                            <th>Environmentalist</th>
-                            <th>Location</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {recentAreaInspections.length === 0 ? (
-                            <tr>
-                              <td colSpan={4} className="staff-requests-empty">
-                                No environmental inspections recorded in your area yet.
-                              </td>
-                            </tr>
-                          ) : (
-                            recentAreaInspections.map((row) => (
-                              <tr key={`env-area-${row.id}`}>
-                                <td>{row.visitDate || '—'}</td>
-                                <td>{row.memberName || '—'}</td>
-                                <td>{row.staffName || '—'}</td>
-                                <td>{formatLocationPath([row.sector, row.cell, row.village]) || '—'}</td>
-                              </tr>
-                            ))
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
-                  </article>
-                </section>
-              </>
-            ) : null}
-
-            {viewsOwnExpensesOnly && canAccessExpenses ? (
-              <section className="table-card staff-requests-card">
-                <div className="card-head">
-                  <div>
-                    <h3>My expense requests</h3>
-                    <span>Only your submitted requests and reviewer feedback</span>
+              {isGeologistDashboard && canAccessFieldVisits ? (
+                <>
+                  <StatRow
+                    label="Field visit summary"
+                    loading={overviewLoading}
+                    items={[
+                      { key: 'month', icon: 'calendar', label: 'Visits this month', value: geologistStats.thisMonth.toLocaleString(), hint: 'Recorded by you' },
+                      { key: 'sites', icon: 'pin', label: 'Mining sites visited', value: geologistStats.sites.toLocaleString(), hint: 'Distinct companies' },
+                      { key: 'pdf', icon: 'file', label: 'PDF reports', value: geologistStats.withPdf.toLocaleString(), hint: 'Visits with attached report' },
+                      { key: 'total', icon: 'list', label: 'Total field visits', value: geologistStats.total.toLocaleString(), hint: 'All time' },
+                    ]}
+                  />
+                  <div className={twoColumns}>
+                    <Card title="Mining sites visited most" description="Companies ranked by your geology field visits">
+                      <RankedBars rows={geologistSiteChart} loading={overviewLoading} label="Mining sites ranked by field visits" emptyMessage="Site rankings appear once you record field visits." />
+                    </Card>
+                    <Card title="Field visits by month" description={`Your monthly visit volume for ${chartYear}`}>
+                      <MonthlyChart type="bar" integer totals={geologistMonthlyTotals} year={chartYear} highlight={currentMonthIndex} loading={overviewLoading} label={`Field visits by month for ${chartYear}`} />
+                    </Card>
                   </div>
-                  <button type="button" className="btn-primary" onClick={() => navigate('/expense-requests')}>
-                    Open expense requests
-                  </button>
-                </div>
-                <div className="tbl-wrap">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Date</th>
-                        <th>Category</th>
-                        <th>Amount</th>
-                        <th>Status</th>
-                        <th>Feedback</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {ownExpenseRequests.length === 0 ? (
-                        <tr>
-                          <td colSpan={5} className="staff-requests-empty">
-                            No expense requests submitted yet.
-                          </td>
-                        </tr>
-                      ) : (
-                        ownExpenseRequests.map((row) => (
-                          <tr key={`staff-expense-${row.id}`}>
-                            <td>{row.expenseDate || String(row.createdAt || '').slice(0, 10) || '—'}</td>
-                            <td>{String(row.category || '—').replace(/_/g, ' ')}</td>
-                            <td>{formatCompactRwf(Number(row.amount) || 0)}</td>
-                            <td>
-                              <span className={`staff-requests-status staff-requests-status--${String(row.status || '').toLowerCase()}`}>
-                                {formatExpenseStatus(row.status)}
-                              </span>
-                            </td>
-                            <td className="staff-requests-feedback">{formatExpenseFeedback(row)}</td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-            ) : null}
+                  <Card title="My field visits" description="Recent geology site visits" action={<CardLink onClick={go('/field-visits')}>Open field visits</CardLink>} flush>
+                    <DataTable
+                      loading={overviewLoading}
+                      rows={ownFieldVisits}
+                      emptyText="No field visits recorded yet."
+                      columns={[
+                        { label: 'Mining site', cell: (row) => <Cell main={row.memberName || '—'} sub={row.visitDate || '—'} /> },
+                        { label: 'Coordinates', width: '32%', cell: (row) => formatGps(row.gpsLat, row.gpsLng) },
+                        { label: 'Report', width: '32%', cell: (row) => (row.hasPdf ? row.pdfFileName || 'PDF attached' : '—') },
+                      ]}
+                    />
+                  </Card>
+                </>
+              ) : null}
 
+              {isGeologistDashboard && canViewAreaMiningIncidents ? (
+                <>
+                  <StatRow label="Mining incident summary" loading={overviewLoading} items={incidentStatTiles} />
+                  {areaIncidentCharts(
+                    'No company rankings yet — counts appear once mine engineers record incidents in your district.',
+                    <CardLink onClick={go('/reports', 'area-mining-incidents')}>Open incident reports</CardLink>
+                  )}
+                  <Card
+                    title="All mining incidents in your area"
+                    count={overviewLoading ? null : staffAreaIncidentStats.total.toLocaleString()}
+                    description="Full register of operational accidents — read-only view for geology field planning"
+                    action={<CardLink onClick={go('/reports', 'area-mining-incidents')}>Export incident reports</CardLink>}
+                    flush
+                  >
+                    <DataTable
+                      wide
+                      maxHeight
+                      loading={overviewLoading}
+                      rows={allAreaMiningIncidents}
+                      emptyText="No mining incidents recorded in your operating area yet."
+                      columns={[
+                        { label: 'Mining company', width: '19%', cell: (row) => <Cell main={row.memberName || '—'} sub={row.incidentDate || '—'} /> },
+                        { label: 'Incident', width: '17%', cell: (row) => <Cell main={incidentTypeLabel(row.incidentType)} sub={`Reported by ${row.staffName || '—'}`} /> },
+                        { label: 'Severity', width: '11%', cell: (row) => <SeverityBadge severity={row.severity} /> },
+                        { label: 'Location', cell: (row) => formatMiningIncidentLocation(row) },
+                        { label: 'Casualties', width: '16%', cell: casualtiesCell },
+                        {
+                          label: 'Investigation',
+                          width: '18%',
+                          cell: (row) => <Cell main={investigationStatusLabel(row.investigationStatus)} sub={`Operations suspended: ${row.operationsSuspended ? 'Yes' : 'No'}`} />,
+                        },
+                      ]}
+                    />
+                  </Card>
+                </>
+              ) : null}
+
+              {isMineEngineerDashboard && canAccessMiningIncidents ? (
+                <>
+                  <StatRow label="Mining safety summary" loading={overviewLoading} items={incidentStatTiles} />
+                  {areaIncidentCharts('No company rankings yet — the chart fills in once incidents are recorded in your district.')}
+                  <Card
+                    title="My incident reports"
+                    count={overviewLoading ? null : staffAreaIncidentStats.myReports.toLocaleString()}
+                    description="Latest incidents you have submitted"
+                    action={<CardLink onClick={go('/mining-incidents')}>Open incidents</CardLink>}
+                    flush
+                  >
+                    <DataTable wide loading={overviewLoading} rows={ownMiningIncidents} emptyText="No mining incidents recorded yet." columns={incidentColumns} />
+                  </Card>
+                </>
+              ) : null}
+
+              {isEnvironmentalistDashboard && canAccessEnvironmentalInspections ? (
+                <>
+                  <StatRow
+                    label="Environmental inspection summary"
+                    loading={overviewLoading}
+                    items={[
+                      { key: 'month', icon: 'calendar', label: 'Inspections this month', value: environmentalistStats.thisMonth.toLocaleString(), hint: 'Recorded by you' },
+                      { key: 'sites', icon: 'pin', label: 'Mining sites covered', value: environmentalistStats.sites.toLocaleString(), hint: 'Distinct companies inspected' },
+                      { key: 'total', icon: 'leaf', label: 'Total inspections', value: environmentalistStats.total.toLocaleString(), hint: 'All time' },
+                      { key: 'pending', icon: 'clock', label: 'Pending expenses', value: staffExpenseStats?.pending?.toLocaleString() ?? '0', hint: 'Your requests in review' },
+                    ]}
+                  />
+                  <div className={twoColumns}>
+                    <Card title="Mining sites inspected most" description="Companies ranked by your environmental inspections">
+                      <RankedBars rows={environmentalistSiteChart} loading={overviewLoading} label="Mining sites ranked by inspections" emptyMessage="Site rankings appear once you record environmental inspections." />
+                    </Card>
+                    <Card title="Inspections by month" description={`Your monthly inspection volume for ${chartYear}`}>
+                      <MonthlyChart type="bar" integer totals={environmentalistMonthlyTotals} year={chartYear} highlight={currentMonthIndex} loading={overviewLoading} label={`Inspections by month for ${chartYear}`} />
+                    </Card>
+                  </div>
+                  <Card title="My environmental inspections" description="Recent site inspections" action={<CardLink onClick={go('/environmental-inspections')}>Open inspections</CardLink>} flush>
+                    <DataTable
+                      loading={overviewLoading}
+                      rows={ownEnvironmentalInspections}
+                      emptyText="No environmental inspections recorded yet."
+                      columns={[
+                        { label: 'Mining site', cell: (row) => <Cell main={row.memberName || '—'} sub={row.visitDate || '—'} /> },
+                        { label: 'Location', width: '34%', cell: (row) => formatLocationPath([row.district, row.sector, row.cell, row.village]) || '—' },
+                        { label: 'Notes', width: '36%', cell: (row) => (row.notes ? <span className="line-clamp-3">{row.notes}</span> : '—') },
+                      ]}
+                    />
+                  </Card>
+                </>
+              ) : null}
+
+              {isRecoveryOfficerDashboard ? (
+                <StatRow
+                  label="Recovery summary"
+                  loading={overviewLoading}
+                  items={[
+                    ...(canViewMineralTransactions ? [
+                      { key: 'month', icon: 'receipt', label: 'Contributions this month', value: formatCompactRwf(salesThisMonth), hint: `RMA contributions in ${MONTHS[currentMonthIndex]}` },
+                    ] : []),
+                    ...(staffExpenseStats ? [
+                      { key: 'pending', icon: 'clock', label: 'Expenses in review', value: staffExpenseStats.pending.toLocaleString(), hint: 'Your requests awaiting a decision' },
+                    ] : []),
+                  ]}
+                />
+              ) : null}
+
+              {isRecoveryOfficerDashboard && canAccessRecoveryCases ? (
+                <div className={twoColumns}>
+                  <Card title="Traders with highest outstanding recovery" description="Outstanding balances by mineral trader from logged recovery cases">
+                    <RankedBars
+                      rows={recoveryCompanyChart}
+                      format={formatCompactRwf}
+                      loading={overviewLoading}
+                      label="Mineral traders ranked by outstanding balance"
+                      emptyMessage="No outstanding recovery balances yet. Log recovery cases to track trader arrears."
+                    />
+                  </Card>
+                  <Card title="My recovery cases" description="Your recent follow-ups" action={<CardLink onClick={go('/recovery-cases')}>Open recovery cases</CardLink>} flush>
+                    <DataTable
+                      loading={overviewLoading}
+                      rows={ownRecoveryCases}
+                      emptyText="No recovery cases recorded yet."
+                      columns={[
+                        {
+                          label: 'Mineral trader',
+                          cell: (row) => <Cell main={row.memberName || '—'} sub={`${row.referenceNumber || '—'} · ${row.recoveryDate || '—'} · ${recoveryTypeLabel(row.recoveryType)}`} />,
+                        },
+                        { label: 'Status', width: '30%', cell: (row) => recoveryStatusLabel(row.status) },
+                        { label: 'Outstanding', width: '28%', align: 'right', cell: (row) => <strong className="text-ink-heading">{formatCompactRwf(Number(row.outstandingBalance) || 0)}</strong> },
+                      ]}
+                    />
+                  </Card>
+                </div>
+              ) : null}
+
+              {isRecoveryOfficerDashboard && canViewMineralTransactions ? (
+                <>
+                  {contributionsCard(`Year ${chartYear} · all recorded contributions`)}
+                  <Card
+                    title="Recent contributions"
+                    description="Latest RMA contributions from mining companies nationwide"
+                    action={<CardLink onClick={go('/mineral-transactions')}>Open contributions</CardLink>}
+                    flush
+                  >
+                    <DataTable
+                      loading={overviewLoading}
+                      rows={recoveryRecentContributions}
+                      emptyText="No contribution records yet."
+                      columns={contributionColumns('Mining company', (row) => row.sellerName)}
+                    />
+                  </Card>
+                </>
+              ) : null}
+
+              {showEnvironmentalInspectionChart ? (
+                <>
+                  <StatRow
+                    label="Environmental oversight summary"
+                    loading={overviewLoading}
+                    items={[
+                      { key: 'month', icon: 'calendar', label: 'Inspections this month', value: envCoordinatorStats.thisMonth.toLocaleString(), hint: 'Recorded in your operating area' },
+                      { key: 'sites', icon: 'pin', label: 'Mining sites covered', value: envCoordinatorStats.sites.toLocaleString(), hint: 'Distinct companies inspected' },
+                      { key: 'officers', icon: 'users', label: 'Environmentalists', value: envCoordinatorStats.officers.toLocaleString(), hint: 'Active field officers' },
+                      { key: 'total', icon: 'leaf', label: 'Total inspections', value: envCoordinatorStats.total.toLocaleString(), hint: 'All time in your area' },
+                    ]}
+                  />
+                  <div className={twoColumns}>
+                    <Card title="Mining sites with most inspections" description="Inspection visits in your operating area" action={<CardLink onClick={go('/environmental-inspections')}>View register</CardLink>}>
+                      <RankedBars
+                        rows={envInspectionCompanyChart}
+                        loading={overviewLoading}
+                        label="Mining sites ranked by environmental inspections"
+                        emptyMessage="No inspection data yet. Rankings appear once environmentalists record site visits in your area."
+                      />
+                    </Card>
+                    <Card title="Inspections by month" description={`Monthly inspection volume for ${chartYear}`} action={<CardLink onClick={go('/reports', 'environmental-inspections')}>Export reports</CardLink>}>
+                      <MonthlyChart type="bar" integer totals={envInspectionMonthlyTotals} year={chartYear} highlight={currentMonthIndex} loading={overviewLoading} label={`Inspections by month for ${chartYear}`} />
+                    </Card>
+                  </div>
+                  <div className={twoColumns}>
+                    <Card title="Environmentalist activity" description="Field officers ranked by inspections logged in your area" flush>
+                      <DataTable
+                        loading={overviewLoading}
+                        rows={envOfficerActivity}
+                        emptyText="No environmentalist activity recorded yet."
+                        columns={[
+                          { label: 'Environmentalist', cell: (row) => <Cell main={row.name} /> },
+                          { label: 'Inspections', width: '26%', align: 'right', cell: (row) => row.count },
+                          { label: 'Last visit', width: '30%', cell: (row) => row.lastDate || '—' },
+                        ]}
+                      />
+                    </Card>
+                    <Card title="Recent area inspections" description="Latest environmental site visits" action={<CardLink onClick={go('/environmental-inspections')}>Open inspections</CardLink>} flush>
+                      <DataTable
+                        loading={overviewLoading}
+                        rows={recentAreaInspections}
+                        emptyText="No environmental inspections recorded in your area yet."
+                        columns={[
+                          { label: 'Mining site', cell: (row) => <Cell main={row.memberName || '—'} sub={row.visitDate || '—'} /> },
+                          { label: 'Environmentalist', width: '30%', cell: (row) => row.staffName || '—' },
+                          { label: 'Location', width: '34%', cell: (row) => formatLocationPath([row.sector, row.cell, row.village]) || '—' },
+                        ]}
+                      />
+                    </Card>
+                  </div>
+                </>
+              ) : null}
+
+              {isStaffDashboard && !isStaffFunctionDashboard && staffExpenseStats ? (
+                <StatRow
+                  label="Expense request summary"
+                  loading={overviewLoading}
+                  items={[
+                    { key: 'total', icon: 'wallet', label: 'Expense requests', value: staffExpenseStats.total.toLocaleString(), hint: 'Submitted by you' },
+                    { key: 'pending', icon: 'clock', label: 'In review', value: staffExpenseStats.pending.toLocaleString(), hint: 'Awaiting a decision' },
+                    { key: 'approved', icon: 'check', label: 'Approved', value: staffExpenseStats.approved.toLocaleString(), hint: 'All time' },
+                  ]}
+                />
+              ) : null}
+
+              {viewsOwnExpensesOnly && canAccessExpenses ? (
+                <Card
+                  title="My expense requests"
+                  count={overviewLoading ? null : staffExpenseStats?.total?.toLocaleString()}
+                  description="Your latest requests and reviewer feedback"
+                  action={<CardLink onClick={go('/expense-requests')}>Open expense requests</CardLink>}
+                  flush
+                >
+                  <DataTable
+                    loading={overviewLoading}
+                    rows={ownExpenseRequests}
+                    emptyText="No expense requests submitted yet."
+                    columns={[
+                      { label: 'Category', width: '24%', cell: (row) => <Cell main={expenseCategoryLabel(row.category)} sub={row.expenseDate || String(row.createdAt || '').slice(0, 10) || '—'} /> },
+                      { label: 'Amount', width: '20%', align: 'right', cell: (row) => <strong className="text-ink-heading">{formatCompactRwf(Number(row.amount) || 0)}</strong> },
+                      {
+                        label: 'Status',
+                        width: '26%',
+                        cell: (row) => <Badge tone={expenseStatusTone(row.status)} className="!whitespace-normal">{formatExpenseStatus(row.status)}</Badge>,
+                      },
+                      { label: 'Feedback', cell: (row) => <span className="text-ink-muted">{formatExpenseFeedback(row)}</span> },
+                    ]}
+                  />
+                </Card>
+              ) : null}
+            </div>
           </div>
         )}
       </div>
 
-      {showLogoutModal && (
-        <div className="logout-modal-overlay" role="presentation" onClick={() => setShowLogoutModal(false)}>
-          <div className="logout-modal" role="dialog" aria-modal="true" aria-labelledby="logout-title" onClick={(e) => e.stopPropagation()}>
-            <div className="logout-modal-icon" aria-hidden="true">
-              <Ic d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" size={18} />
-            </div>
-            <h3 id="logout-title">Confirm Sign Out</h3>
-            <p>Are you sure you want to log out of your account?</p>
-            <div className="logout-modal-actions">
-              <button type="button" className="modal-cancel-btn" onClick={() => setShowLogoutModal(false)}>
-                Cancel
-              </button>
-              <button type="button" className="modal-confirm-btn" onClick={handleLogout}>
-                Logout
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={showLogoutModal}
+        icon="logout"
+        title="Sign out?"
+        message="You will need to log in again to use the portal."
+        confirmLabel="Sign out"
+        onConfirm={handleLogout}
+        onCancel={() => setShowLogoutModal(false)}
+      />
     </div>
   );
 }

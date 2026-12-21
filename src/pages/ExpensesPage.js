@@ -20,7 +20,38 @@ import { requiresChairmanApproval } from '../utils/expenseApproval';
 import { formatExpenseAmount, formatRwf, normalizeCurrencyCode } from '../utils/currencyFormat';
 import { canPrintExpenseProof, exportExpenseProofPdf } from '../utils/expenseProofPdf';
 import { buildDailyExpensesReportPdfBlob } from '../utils/dailyExpensesReportPdf';
-import './expensesPage.css';
+import {
+  Alert,
+  Badge,
+  ConfirmDialog,
+  EmptyState,
+  Field,
+  Icon,
+  IconButton,
+  Modal,
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
+  MoneyInput,
+  SectionLabel,
+  SkeletonRows,
+  Spinner,
+  SummaryRow,
+  btn,
+  cx,
+  inputBase,
+  inputMd,
+  textareaMd,
+} from '../components/ui/tw';
+
+/* Styled with Tailwind — shared pieces live in components/ui/tw.js. */
+
+/** Today as yyyy-mm-dd in the user's local time zone (toISOString would use UTC). */
+function todayIso() {
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
 
 const CATEGORIES = [
   'TRANSPORT',
@@ -81,7 +112,7 @@ function salaryLineTotal(line) {
 }
 
 const emptyForm = {
-  expenseDate: new Date().toISOString().slice(0, 10),
+  expenseDate: todayIso(),
   category: 'TRANSPORT',
   description: '',
   staffId: '',
@@ -334,7 +365,7 @@ export default function ExpensesPage({ embedded = false }) {
     setEditing(null);
     setForm({
       ...emptyForm,
-      expenseDate: new Date().toISOString().slice(0, 10),
+      expenseDate: todayIso(),
       staffId: Number.isFinite(currentUserId) ? String(currentUserId) : '',
       items: [emptyLine()],
     });
@@ -379,7 +410,7 @@ export default function ExpensesPage({ embedded = false }) {
         dateTo: form.reportDateTo,
         preparerName: currentUserLabel,
       });
-      const datePart = form.reportDateTo || form.reportDateFrom || new Date().toISOString().slice(0, 10);
+      const datePart = form.reportDateTo || form.reportDateFrom || todayIso();
       const file = new File([blob], `RMA_Daily_Expenses_Report_${datePart}.pdf`, { type: 'application/pdf' });
       setForm((prev) => ({ ...prev, attachmentFile: file }));
     } catch (err) {
@@ -678,954 +709,873 @@ export default function ExpensesPage({ embedded = false }) {
     }
   }
 
-  function renderRowActions(row) {
-    return (
-      <div className="exp-row-actions">
-        <button
-          type="button"
-          className="row-actions-btn"
-          aria-label={`Actions for expense request #${row.id}`}
-          onClick={() => setActionTarget(row)}
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <circle cx="12" cy="5" r="1.75" />
-            <circle cx="12" cy="12" r="1.75" />
-            <circle cx="12" cy="19" r="1.75" />
-          </svg>
-        </button>
-      </div>
-    );
+  /* ======================= Tailwind UI ======================= */
+
+  const [deleting, setDeleting] = useState(false);
+
+  async function confirmDelete() {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await onDelete(deleteTarget);
+    } finally {
+      setDeleting(false);
+      setDeleteTarget(null);
+    }
+  }
+
+  const stats = useMemo(() => {
+    const pending = rows.filter((r) => String(r.status || '').startsWith('PENDING'));
+    const approved = rows.filter((r) => r.status === 'APPROVED');
+    const awaitingPayment = approved.filter((r) => !r.paid);
+    const sum = (list) => list.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+    return {
+      total: rows.length,
+      pending: pending.length,
+      pendingAmount: sum(pending),
+      approved: approved.length,
+      approvedAmount: sum(approved),
+      awaitingPayment: awaitingPayment.length,
+      awaitingPaymentAmount: sum(awaitingPayment),
+    };
+  }, [rows]);
+
+  const statusCounts = useMemo(() => {
+    const counts = {};
+    rows.forEach((r) => {
+      const key = String(r.status || '').toUpperCase();
+      counts[key] = (counts[key] || 0) + 1;
+    });
+    return counts;
+  }, [rows]);
+
+  const statusFilters = [
+    { value: '', label: 'All', count: rows.length },
+    { value: 'PENDING_FINANCE', label: 'Pending Finance' },
+    { value: 'PENDING_EXSEC', label: `Pending ${ES_LABEL}` },
+    { value: 'PENDING_CHAIRMAN', label: isChairmanUser ? 'Awaiting my approval' : 'Pending Chairman' },
+    { value: 'APPROVED', label: 'Approved' },
+    { value: 'REJECTED', label: 'Rejected' },
+  ].map((f) => ({ ...f, count: f.count ?? statusCounts[f.value] ?? 0 }));
+
+  const hasFilters = query.trim() !== '' || statusFilter !== '';
+  const isSalaryForm = form.category === 'SALARY';
+  const thClass = 'px-4 py-3 text-xs font-semibold uppercase tracking-wide text-ink-muted';
+
+  function openActions(row) {
+    setActionTarget(row);
   }
 
   return (
-    <main className={`expenses-page${embedded ? ' expenses-embedded' : ''}`}>
-      <section className="expenses-shell">
-        <header className="expenses-header">
-          <div className="expenses-header-info">
-            {isChairmanUser ? (
-              <div className="expenses-chairman-banner">
-                <div className="expenses-chairman-banner-text">
-                  <strong>Chairman final approval</strong>
-                </div>
-              </div>
-            ) : null}
-            <div className="expenses-header-filters">
-              {isChairmanUser ? (
-                <select
-                  className="expenses-status-filter"
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
-                  aria-label="Filter by status"
-                >
-                  <option value="PENDING_CHAIRMAN">Awaiting my approval</option>
-                  <option value="">All statuses</option>
-                  <option value="APPROVED">Approved</option>
-                  <option value="REJECTED">Rejected</option>
-                  <option value="PENDING_EXSEC">Pending {ES_LABEL}</option>
-                  <option value="PENDING_FINANCE">Pending Finance</option>
-                </select>
-              ) : null}
-              <input
-                type="search"
-                placeholder="Search by category, staff, status..."
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            </div>
+    <main
+      className={cx(
+        'tw w-full font-sans text-ink',
+        // Embedded: fill the dashboard column under the top bar and scroll on its own.
+        embedded ? 'min-h-0 min-w-0 flex-1 overflow-y-auto p-3 sm:p-5' : 'min-h-screen bg-canvas p-4 sm:p-7'
+      )}
+    >
+      <div className="mx-auto flex max-w-[1200px] flex-col gap-5">
+        {/* Header */}
+        <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h2 className="m-0 text-2xl font-bold tracking-tight text-ink-heading">Expense requests</h2>
+            <p className="m-0 mt-1 text-sm text-ink-muted">
+              {isChairmanUser
+                ? 'High-value requests waiting for your final approval.'
+                : `Submit expenses and follow them through Finance, ${ES_LABEL} and Chairman approval.`}
+            </p>
           </div>
-          <div className="expenses-header-buttons">
-            {canCreateOrEdit ? (
-              <button type="button" className="btn-primary" onClick={openCreateModal}>
-                New request
-              </button>
-            ) : null}
-          </div>
+          {canCreateOrEdit ? (
+            <button type="button" className={btn('primary', 'md', 'self-start sm:self-auto')} onClick={openCreateModal}>
+              <Icon name="plus" /> New request
+            </button>
+          ) : null}
         </header>
 
-        {error ? <p className="expenses-error">{error}</p> : null}
-
-        <section className="expenses-table-card">
-          {loading ? (
-            <p className="expenses-loading">Loading expense requests...</p>
-          ) : (
-            <div className="expenses-table-wrap">
-              <table className="exp-table">
-                <thead>
-                  <tr>
-                    <th>Date</th>
-                    <th>Category</th>
-                    <th>Submitted by</th>
-                    <th>Amount</th>
-                    <th>Status</th>
-                    <th>Disbursement</th>
-                    <th className="exp-col-actions" aria-label="Actions">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filtered.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="expenses-empty">No expense requests found.</td>
-                    </tr>
-                  ) : (
-                    filtered.map((r) => {
-                      const disbursementBadge = getDisbursementBadge(r);
-                      const normalizedStatus = String(r.status || '').toLowerCase();
-                      return (
-                        <tr key={r.id} className={normalizedStatus === 'rejected' ? 'exp-row--rejected' : undefined}>
-                          <td data-label="Date">{formatDateShort(r.expenseDate)}</td>
-                          <td data-label="Category">{categoryLabel(r.category) || '—'}</td>
-                          <td data-label="Submitted by">{r.staffName || '—'}</td>
-                          <td data-label="Amount" className="exp-cell-amount">{formatExpenseAmount(r.amount, r.currency)}</td>
-                          <td data-label="Status">
-                            <span className={`expense-pill expense-pill--status expense-pill--status-${normalizedStatus}`}>
-                              {formatStatusLabel(r.status)}
-                            </span>
-                          </td>
-                          <td data-label="Disbursement" className="exp-col-payment">
-                            <span className={`exp-payment-label exp-payment-label--${disbursementBadge.tone}`}>
-                              {disbursementBadge.label}
-                            </span>
-                          </td>
-                          <td data-label="Actions" className="expenses-actions">{renderRowActions(r)}</td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          )}
+        {/* Stats */}
+        <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Expense summary">
+          <StatTile icon="receipt" label="All requests" value={loading ? '…' : stats.total} hint="Visible to you" />
+          <StatTile
+            icon="clock"
+            tone="warning"
+            label="In approval"
+            value={loading ? '…' : stats.pending}
+            hint={loading ? '' : formatRwf(stats.pendingAmount)}
+          />
+          <StatTile
+            icon="check"
+            tone="success"
+            label="Approved"
+            value={loading ? '…' : stats.approved}
+            hint={loading ? '' : formatRwf(stats.approvedAmount)}
+          />
+          <StatTile
+            icon="wallet"
+            tone="info"
+            label="Awaiting payment"
+            value={loading ? '…' : stats.awaitingPayment}
+            hint={loading ? '' : formatRwf(stats.awaitingPaymentAmount)}
+          />
         </section>
-      </section>
 
-      {isModalOpen && canCreateOrEdit && (
-        <div className="member-modal-overlay" role="presentation" onClick={closeModal}>
-          <div className="emc-card" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+        {error && !isModalOpen ? <Alert onDismiss={() => setError('')}>{error}</Alert> : null}
 
-            {/* ── Header ── */}
-            <div className="emc-header">
-              <div className="emc-header-icon" aria-hidden="true">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <rect x="2" y="5" width="20" height="14" rx="3" />
-                  <path d="M2 10h20" />
-                </svg>
-              </div>
-              <div className="emc-header-text">
-                <span className="emc-kicker">Expense Request</span>
-                <h2 className="emc-title">{editing ? 'Update Expense' : 'New Expense'}</h2>
-                <p className="emc-subtitle">Complete the form below to submit for approval.</p>
-              </div>
-              <button type="button" className="emc-close-btn" aria-label="Close modal" onClick={closeModal}>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
-                  <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-                </svg>
-              </button>
+        {/* Table card */}
+        <section className="overflow-hidden rounded-rma-lg border border-border bg-surface shadow-rma">
+          <div className="flex flex-col gap-3 border-b border-border p-4">
+            <div className="relative w-full md:max-w-md">
+              <span className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-ink-faint">
+                <Icon name="search" />
+              </span>
+              <input
+                type="search"
+                placeholder="Search by category, staff, status, amount…"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                aria-label="Search expense requests"
+                className={cx(inputBase, 'h-10 pl-10 pr-3.5')}
+              />
             </div>
-
-            {/* ── Form ── */}
-            <form className="emc-form" onSubmit={onSubmit}>
-              <div className="emc-body">
-
-                {/* Date + Category */}
-                <div className="emc-row">
-                  <div className="emc-field">
-                    <label className="emc-label" htmlFor="ef-date">
-                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></svg>
-                      Expense Date
-                    </label>
-                    <input id="ef-date" type="date" name="expenseDate" value={form.expenseDate} onChange={onFieldChange} required className="emc-input" />
-                  </div>
-                  <div className="emc-field">
-                    <label className="emc-label" htmlFor="ef-cat">
-                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h6" /></svg>
-                      Category
-                    </label>
-                    <select id="ef-cat" name="category" value={form.category} onChange={onFieldChange} className="emc-input emc-select">
-                      {categoryOptions.map((c) => (
-                        <option key={c} value={c}>{categoryLabel(c)}</option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                {/* Simple amount (transport, internet, utilities) */}
-                {isSimpleForm ? (
-                  <div className="emc-simple-amount">
-                    <div className="emc-field">
-                      <label className="emc-label" htmlFor="ef-amount">
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2" /><circle cx="12" cy="12" r="2" /></svg>
-                        Amount (Rwf)
-                      </label>
-                      <input
-                        id="ef-amount"
-                        type="number"
-                        min="0.01"
-                        step="0.01"
-                        className="emc-input"
-                        value={form.items[0]?.amount ?? ''}
-                        onChange={(e) => setLineField(0, 'amount', e.target.value)}
-                        required
-                        placeholder="Total for this expense"
-                      />
-                    </div>
-                    <p className="emc-simple-hint">
-                      No line items needed for {categoryLabel(form.category).toLowerCase()} — describe the expense below.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="emc-items-section">
-                    <div className="emc-items-header">
-                      <span className="emc-label">Line items</span>
-                      <div className="emc-items-header-actions">
-                        {form.category === 'SALARY' ? (
-                          <button
-                            type="button"
-                            className="emc-items-load-btn"
-                            onClick={loadPayrollLines}
-                            disabled={loadingPayroll || saving}
-                          >
-                            {loadingPayroll ? 'Loading…' : 'Load employees'}
-                          </button>
-                        ) : null}
-                        <button type="button" className="emc-items-add-btn" onClick={addLine} disabled={saving}>
-                          Add line
-                        </button>
-                      </div>
-                    </div>
-                    <div className={`emc-items-table-wrap${form.category === 'SALARY' ? ' emc-items-table--salary' : ''}`}>
-                      <table className="emc-items-table">
-                        <thead>
-                          <tr>
-                            <th>#</th>
-                            <th>{form.category === 'SALARY' ? 'Employee' : 'Item'}</th>
-                            {form.category === 'SALARY' ? (
-                              <>
-                                <th>Salary</th>
-                                <th>Transport</th>
-                                <th>Communication</th>
-                                <th>Total</th>
-                              </>
-                            ) : (
-                              <th>Amount (Rwf)</th>
-                            )}
-                            <th aria-label="Remove" />
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {form.items.map((line, index) => (
-                            <tr key={`line-${index}`}>
-                              <td>{index + 1}</td>
-                              <td>
-                                <input
-                                  className="emc-input"
-                                  value={line.label}
-                                  onChange={(e) => setLineField(index, 'label', e.target.value)}
-                                  placeholder={form.category === 'SALARY' ? 'Employee name' : 'e.g. Water, Milk'}
-                                  maxLength={200}
-                                  required
-                                />
-                              </td>
-                              {form.category === 'SALARY' ? (
-                                <>
-                                  <td>
-                                    <input
-                                      type="number"
-                                      min="0"
-                                      step="0.01"
-                                      className="emc-input"
-                                      value={line.salaryAmount}
-                                      onChange={(e) => setLineField(index, 'salaryAmount', e.target.value)}
-                                      placeholder="Base salary"
-                                      required
-                                    />
-                                  </td>
-                                  <td>
-                                    <input
-                                      type="number"
-                                      min="0"
-                                      step="0.01"
-                                      className="emc-input"
-                                      value={line.transportAmount}
-                                      onChange={(e) => setLineField(index, 'transportAmount', e.target.value)}
-                                      placeholder="0"
-                                    />
-                                  </td>
-                                  <td>
-                                    <input
-                                      type="number"
-                                      min="0"
-                                      step="0.01"
-                                      className="emc-input"
-                                      value={line.communicationAmount}
-                                      onChange={(e) => setLineField(index, 'communicationAmount', e.target.value)}
-                                      placeholder="0"
-                                    />
-                                  </td>
-                                  <td className="emc-salary-total">{formatRwf(salaryLineTotal(line))}</td>
-                                </>
-                              ) : (
-                                <td>
-                                  <input
-                                    type="number"
-                                    min="0.01"
-                                    step="0.01"
-                                    className="emc-input"
-                                    value={line.amount}
-                                    onChange={(e) => setLineField(index, 'amount', e.target.value)}
-                                    required
-                                  />
-                                </td>
-                              )}
-                              <td>
-                                <button
-                                  type="button"
-                                  className="emc-items-remove-btn"
-                                  onClick={() => removeLine(index)}
-                                  disabled={form.items.length <= 1 || saving}
-                                  aria-label="Remove line"
-                                >
-                                  ×
-                                </button>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                        <tfoot>
-                          <tr>
-                            <td colSpan={form.category === 'SALARY' ? 5 : 2} className="emc-items-total-label">
-                              <strong>Total</strong>
-                            </td>
-                            <td className="emc-items-total-value">
-                              <strong>{formatRwf(lineTotal)}</strong>
-                            </td>
-                            {form.category === 'SALARY' ? <td /> : null}
-                          </tr>
-                        </tfoot>
-                      </table>
-                    </div>
-                  </div>
-                )}
-
-                {/* Description */}
-                <div className="emc-field emc-field-full">
-                  <label className="emc-label" htmlFor="ef-desc">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="16" y1="13" x2="8" y2="13" /><line x1="16" y1="17" x2="8" y2="17" /><polyline points="10 9 9 9 8 9" /></svg>
-                    Description
-                    <span className="emc-label-hint">up to 500 characters</span>
-                  </label>
-                  <textarea id="ef-desc" name="description" value={form.description} onChange={onFieldChange} maxLength={500} rows={2} required className="emc-input emc-textarea" placeholder={isPettyCashForm ? 'Explain why the petty cash float needs replenishment…' : 'Briefly describe the purpose of this expense…'} />
-                </div>
-
-                {isPettyCashForm && (isFinanceUser || isAdmin) ? (
-                  <div className="emc-pettycash-report">
-                    <div className="emc-pettycash-report-head">
-                      <span className="emc-label">Daily expenses report (required)</span>
-                      <p className="emc-pettycash-report-hint">
-                        Generate or upload the completed daily expenses report for {ES_LABEL} and chairman review.
-                      </p>
-                    </div>
-                    <div className="emc-row">
-                      <div className="emc-field">
-                        <label className="emc-label" htmlFor="ef-report-from">Report period from</label>
-                        <input
-                          id="ef-report-from"
-                          type="date"
-                          className="emc-input"
-                          value={form.reportDateFrom}
-                          onChange={(e) => setForm((prev) => ({ ...prev, reportDateFrom: e.target.value }))}
-                          disabled={saving || generatingReport}
-                        />
-                      </div>
-                      <div className="emc-field">
-                        <label className="emc-label" htmlFor="ef-report-to">Report period to</label>
-                        <input
-                          id="ef-report-to"
-                          type="date"
-                          className="emc-input"
-                          value={form.reportDateTo}
-                          onChange={(e) => setForm((prev) => ({ ...prev, reportDateTo: e.target.value }))}
-                          disabled={saving || generatingReport}
-                        />
-                      </div>
-                    </div>
-                    <div className="emc-pettycash-report-actions">
-                      <button
-                        type="button"
-                        className="btn-secondary emc-report-btn"
-                        onClick={generatePettyCashReport}
-                        disabled={saving || generatingReport}
-                      >
-                        {generatingReport ? 'Generating…' : 'Generate from ledger'}
-                      </button>
-                      <label className="btn-secondary emc-attach-btn">
-                        Upload PDF
-                        <input
-                          type="file"
-                          accept="application/pdf,.pdf"
-                          hidden
-                          onChange={onAttachmentPick}
-                          disabled={saving || generatingReport}
-                        />
-                      </label>
-                    </div>
-                    {form.attachmentFile ? (
-                      <p className="emc-attachment-name">
-                        Attached: <strong>{form.attachmentFile.name}</strong>
-                      </p>
-                    ) : editing?.hasAttachment ? (
-                      <p className="emc-attachment-name">
-                        Current report: <strong>{editing.attachmentFileName || 'daily-expenses-report.pdf'}</strong>
-                        {' · '}
-                        upload a new file to replace it
-                      </p>
-                    ) : (
-                      <p className="emc-attachment-empty">No report attached yet.</p>
-                    )}
-                  </div>
-                ) : null}
-
-                {/* Submitter info */}
-                <div className="emc-submitter">
-                  <div className="emc-submitter-avatar" aria-hidden="true">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg>
-                  </div>
-                  <div className="emc-submitter-info">
-                    <span className="emc-submitter-label">Submitting as</span>
-                    <strong className="emc-submitter-name">{currentUserLabel}</strong>
-                  </div>
-                  <span className="emc-submitter-badge">{formatRoleLabel(currentRole)}</span>
-                </div>
-
-                {/* Approval Workflow Info */}
-                <div className="emc-workflow-info">
-                  <div className="emc-workflow-header">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>
-                    </svg>
-                    <span>Approval Workflow</span>
-                  </div>
-                  <div className="emc-workflow-steps">
-                    {isFinanceUser || isAdmin ? (
-                      <>
-                        <div className="emc-workflow-step">
-                          <span className="emc-step-number">1</span>
-                          <span className="emc-step-text">{ES_LABEL} review</span>
-                          <span className="emc-step-badge">Direct approval</span>
-                        </div>
-                        <div className="emc-workflow-step">
-                          <span className="emc-step-number">2</span>
-                          <span className="emc-step-text">Chairman review</span>
-                        </div>
-                      </>
-                    ) : (
-                      <>
-                        <div className="emc-workflow-step">
-                          <span className="emc-step-number">1</span>
-                          <span className="emc-step-text">Finance review</span>
-                        </div>
-                        <div className="emc-workflow-step">
-                          <span className="emc-step-number">2</span>
-                          <span className="emc-step-text">{ES_LABEL} review</span>
-                        </div>
-                        <div className="emc-workflow-step">
-                          <span className="emc-step-number">3</span>
-                          <span className="emc-step-text">Chairman review</span>
-                        </div>
-                      </>
-                    )}
-                  </div>
-                  <p className="emc-workflow-note">
-                    Some requests also require Chairman approval after {ES_LABEL} review.
-                  </p>
-                </div>
-
-                {error ? <p className="emc-error">{error}</p> : null}
-              </div>
-
-              {/* ── Footer ── */}
-              <div className="emc-footer">
-                <button type="button" className="btn-secondary emc-footer-btn" onClick={closeModal} disabled={saving}>
-                  Cancel
-                </button>
-                <button type="submit" className="btn-primary emc-footer-btn" disabled={saving}>
-                  {saving ? (
-                    <><span className="emc-spinner" aria-hidden="true" />Saving…</>
-                  ) : (
-                    editing ? 'Update Expense' : 'Create Expense'
-                  )}
-                </button>
-              </div>
-            </form>
-
-          </div>
-        </div>
-      )}
-
-      {deleteTarget && (
-        <div className="delete-modal-overlay" role="presentation" onClick={() => setDeleteTarget(null)}>
-          <div className="delete-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
-            <h3>Delete Expense</h3>
-            <p>Delete this expense request?</p>
-            <div className="delete-modal-actions">
-              <button type="button" className="btn-secondary" onClick={() => setDeleteTarget(null)}>Cancel</button>
-              <button type="button" className="btn-delete" onClick={() => onDelete(deleteTarget)}>Yes, Delete</button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {actionTarget && (() => {
-        const row = actionTarget;
-        const canEditRow = canEditOwnExpense(row);
-        const canDeleteRow = canDeleteOwnExpense(row);
-        const canFinanceReviewRow = canFinance && row.status === 'PENDING_FINANCE';
-        const canExsecReviewRow = canExsec && row.status === 'PENDING_EXSEC' && Number(row.staffId) !== currentUserId;
-        const canChairmanReviewRow = canChairman && row.status === 'PENDING_CHAIRMAN';
-        const needsChairman = requiresChairmanApproval(row.amount);
-        const canPrintProof = canPrintExpenseProof(row);
-        const printingProof = exportingProofId === row.id;
-        const hasReportAttachment = Boolean(row.hasAttachment);
-        const downloadingAttachment = downloadingAttachmentId === row.id;
-        const disbursement = getDisbursementBadge(row);
-        const hasSecondaryActions =
-          canFinanceReviewRow || canExsecReviewRow || canChairmanReviewRow || canPrintProof || hasReportAttachment;
-
-        return (
-          <div className="act-overlay" role="presentation" onClick={() => setActionTarget(null)}>
-            <div className="act-modal" role="dialog" aria-modal="true" aria-labelledby="act-modal-title" onClick={(e) => e.stopPropagation()}>
-              <header className="act-header">
-                <div className="act-header-text">
-                  <span className="act-kicker">Request actions</span>
-                  <h3 id="act-modal-title" className="act-title">{categoryLabel(row.category) || 'Request'}</h3>
-                  <p className="act-header-meta">
-                    {formatDateShort(row.expenseDate)} · Ref #{row.id}
-                  </p>
-                </div>
-                <button type="button" className="act-close" aria-label="Close" onClick={() => setActionTarget(null)}>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                    <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-                  </svg>
-                </button>
-              </header>
-
-              <div className="act-body">
-                <section className="act-panel">
-                  <h4 className="act-panel-title">Quick summary</h4>
-                  <div className="act-summary-grid">
-                    <div className="act-stat">
-                      <span className="act-stat-label">Amount</span>
-                      <span className="act-stat-value act-stat-value--amount">{formatExpenseAmount(row.amount, row.currency)}</span>
-                    </div>
-                    <div className="act-stat">
-                      <span className="act-stat-label">Submitted by</span>
-                      <span className="act-stat-value">{row.staffName || '—'}</span>
-                    </div>
-                    <div className="act-stat">
-                      <span className="act-stat-label">Status</span>
-                      <span className="act-stat-value">{formatStatusLabel(row.status)}</span>
-                    </div>
-                    <div className="act-stat">
-                      <span className="act-stat-label">Disbursement</span>
-                      <span className="act-stat-value">{disbursement.label}</span>
-                    </div>
-                  </div>
-                </section>
-
-                <section className="act-panel act-panel--actions">
-                  <h4 className="act-panel-title">Available actions</h4>
-                  <div className="act-actions">
-                <div className="act-group">
-                  <span className="act-group-label">Request</span>
+            <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5" role="group" aria-label="Filter by status">
+              {statusFilters.map((f) => {
+                const active = statusFilter === f.value;
+                return (
                   <button
+                    key={f.value || 'all'}
                     type="button"
-                    className="act-item act-item--primary"
-                    onClick={() => { setViewTarget(row); setActionTarget(null); }}
+                    onClick={() => setStatusFilter(f.value)}
+                    aria-pressed={active}
+                    className={cx(
+                      'inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-semibold transition',
+                      active
+                        ? 'border-primary bg-primary text-white'
+                        : 'border-border bg-surface text-ink-muted hover:border-border-strong hover:text-ink-heading'
+                    )}
                   >
-                    <span className="act-item-icon">
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
-                    </span>
-                    <span className="act-item-body">
-                      <strong>View request</strong>
-                      <span>Open full expense details</span>
+                    {f.label}
+                    <span className={cx('rounded-full px-1.5 text-[10px] tabular-nums', active ? 'bg-white/20' : 'bg-canvas')}>
+                      {loading ? '·' : f.count}
                     </span>
                   </button>
-                  {canEditRow ? (
-                      <button type="button" className="act-item act-item--neutral" onClick={() => { openEditModal(row); setActionTarget(null); }}>
-                        <span className="act-item-icon">
-                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" /><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" /></svg>
-                        </span>
-                        <span className="act-item-body">
-                          <strong>Edit expense</strong>
-                          <span>Update the details of this request</span>
-                        </span>
-                      </button>
-                  ) : null}
-                  {canDeleteRow ? (
-                      <button type="button" className="act-item act-item--danger" onClick={() => { setDeleteTarget(row); setActionTarget(null); }}>
-                        <span className="act-item-icon">
-                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14H6L5 6" /><path d="M10 11v6M14 11v6" /><path d="M9 6V4h6v2" /></svg>
-                        </span>
-                        <span className="act-item-body">
-                          <strong>Delete expense</strong>
-                          <span>Permanently remove this request</span>
-                        </span>
-                      </button>
-                  ) : null}
-                </div>
-                {!hasSecondaryActions ? (
-                  <p className="act-empty">No further actions available for this expense.</p>
-                ) : null}
-                {hasReportAttachment ? (
-                  <div className="act-group">
-                    <span className="act-group-label">Daily expenses report</span>
-                    <button
-                      type="button"
-                      className="act-item act-item--neutral"
-                      onClick={() => handleDownloadAttachment(row)}
-                      disabled={downloadingAttachment}
-                    >
-                      <span className="act-item-icon">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="12" y1="18" x2="12" y2="12" /><polyline points="9 15 12 18 15 15" /></svg>
-                      </span>
-                      <span className="act-item-body">
-                        <strong>{downloadingAttachment ? 'Downloading…' : 'Download attached report'}</strong>
-                        <span>{row.attachmentFileName || 'Daily expenses PDF for review'}</span>
-                      </span>
-                    </button>
-                  </div>
-                ) : null}
-                {canPrintProof ? (
-                  <div className="act-group">
-                    <span className="act-group-label">Proof</span>
-                    <button
-                      type="button"
-                      className="act-item act-item--neutral"
-                      onClick={() => handlePrintProof(row)}
-                      disabled={printingProof}
-                    >
-                      <span className="act-item-icon">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="16" y1="13" x2="8" y2="13" /><line x1="16" y1="17" x2="8" y2="17" /></svg>
-                      </span>
-                      <span className="act-item-body">
-                        <strong>{printingProof ? 'Generating PDF…' : 'Download approval PDF'}</strong>
-                        <span>Official record after full approval</span>
-                      </span>
-                    </button>
-                  </div>
-                ) : null}
-                {canFinanceReviewRow && (
-                  <div className="act-group act-group--finance">
-                    <div className="act-group-head">
-                      <span className="act-group-label">Finance review</span>
-                      <span className="act-group-badge act-group-badge--finance">Awaiting your review</span>
-                    </div>
-                    <button type="button" className="act-item act-item--approve" onClick={() => { handleFinanceReview(row, true); setActionTarget(null); }}>
-                      <span className="act-item-icon">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
-                      </span>
-                      <span className="act-item-body">
-                        <strong>Approve</strong>
-                        <span>Forward to executive review</span>
-                      </span>
-                    </button>
-                    <button type="button" className="act-item act-item--reject" onClick={() => { handleFinanceReview(row, false); setActionTarget(null); }}>
-                      <span className="act-item-icon">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
-                      </span>
-                      <span className="act-item-body">
-                        <strong>Reject</strong>
-                        <span>Decline this expense request</span>
-                      </span>
-                    </button>
-                  </div>
-                )}
-
-                {canExsecReviewRow && (
-                  <div className="act-group act-group--executive">
-                    <div className="act-group-head">
-                      <span className="act-group-label">{ES_LABEL} review</span>
-                      <span className="act-group-badge act-group-badge--executive">
-                        {needsChairman ? 'Chairman approval required next' : 'Final approval required'}
-                      </span>
-                    </div>
-                    <button type="button" className="act-item act-item--approve" onClick={() => { handleExsecReview(row, true); setActionTarget(null); }}>
-                      <span className="act-item-icon">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
-                      </span>
-                      <span className="act-item-body">
-                        <strong>Approve</strong>
-                        <span>{needsChairman ? 'Forward to Chairman for final approval' : 'Grant final approval'}</span>
-                      </span>
-                    </button>
-                    <button type="button" className="act-item act-item--reject" onClick={() => { handleExsecReview(row, false); setActionTarget(null); }}>
-                      <span className="act-item-icon">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
-                      </span>
-                      <span className="act-item-body">
-                        <strong>Reject</strong>
-                        <span>Decline this expense request</span>
-                      </span>
-                    </button>
-                  </div>
-                )}
-
-                {canChairmanReviewRow && (
-                  <div className="act-group act-group--chairman">
-                    <div className="act-group-head">
-                      <span className="act-group-label">Chairman review</span>
-                      <span className="act-group-badge act-group-badge--chairman">Final approval required</span>
-                    </div>
-                    <button type="button" className="act-item act-item--approve" onClick={() => { handleChairmanReview(row, true); setActionTarget(null); }}>
-                      <span className="act-item-icon">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
-                      </span>
-                      <span className="act-item-body">
-                        <strong>Approve</strong>
-                        <span>Grant final approval for this high-value request</span>
-                      </span>
-                    </button>
-                    <button type="button" className="act-item act-item--reject" onClick={() => { handleChairmanReview(row, false); setActionTarget(null); }}>
-                      <span className="act-item-icon">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
-                      </span>
-                      <span className="act-item-body">
-                        <strong>Reject</strong>
-                        <span>Decline this expense request</span>
-                      </span>
-                    </button>
-                  </div>
-                )}
-
-                  </div>
-                </section>
-              </div>
-
-              <footer className="act-footer">
-                <button type="button" className="act-btn-close" onClick={() => setActionTarget(null)}>
-                  Close
-                </button>
-              </footer>
+                );
+              })}
             </div>
           </div>
-        );
-      })()}
 
-      {viewTarget && (() => {
-        const v = viewTarget;
-        const disbursement = getDisbursementBadge(v);
-        const rejectionReason = String(v.rejectionReason || '').trim();
-        const itemList = Array.isArray(v.items) ? v.items : [];
-        const itemCount = v.itemCount != null ? v.itemCount : itemList.length;
+          {loading ? (
+            <SkeletonRows rows={6} />
+          ) : filtered.length === 0 ? (
+            <EmptyState
+              icon={hasFilters ? 'search' : 'receipt'}
+              title={hasFilters ? 'No requests match your filters' : 'No expense requests yet'}
+              text={hasFilters ? 'Try a different search or status.' : 'New requests you submit or need to review will appear here.'}
+              action={
+                hasFilters ? (
+                  <button type="button" className={btn('secondary')} onClick={() => { setQuery(''); setStatusFilter(''); }}>
+                    Clear filters
+                  </button>
+                ) : canCreateOrEdit ? (
+                  <button type="button" className={btn('primary')} onClick={openCreateModal}>
+                    <Icon name="plus" /> New request
+                  </button>
+                ) : null
+              }
+            />
+          ) : (
+            <>
+              {/* Desktop table */}
+              <div className="hidden overflow-x-auto md:block">
+                <table className="w-full border-collapse text-sm">
+                  <thead>
+                    <tr className="border-b border-border bg-canvas">
+                      <th className={cx(thClass, 'pl-5 text-left')}>Request</th>
+                      <th className={cx(thClass, 'text-left')}>Submitted by</th>
+                      <th className={cx(thClass, 'text-right')}>Amount</th>
+                      <th className={cx(thClass, 'text-left')}>Status</th>
+                      <th className={cx(thClass, 'text-left')}>Disbursement</th>
+                      <th className={cx(thClass, 'pr-5 text-right')}><span className="sr-only">Actions</span></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filtered.map((r) => {
+                      const rejected = r.status === 'REJECTED';
+                      return (
+                        <tr
+                          key={r.id}
+                          className={cx(
+                            'group border-b border-border transition-colors last:border-b-0',
+                            rejected ? 'hover:bg-[#fdf6f6]' : 'hover:bg-[#fbfaf8]'
+                          )}
+                        >
+                          <td className="py-3.5 pl-5 pr-4">
+                            <div className="flex items-center gap-3">
+                              <CategoryIcon category={r.category} muted={rejected} />
+                              <div className="min-w-0">
+                                <p className={cx('m-0 font-semibold', rejected ? 'text-ink-muted' : 'text-ink-heading')}>
+                                  {categoryLabel(r.category) || '—'}
+                                </p>
+                                <p className="m-0 text-xs text-ink-muted">
+                                  {formatDateShort(r.expenseDate)} · #{r.id}
+                                </p>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3.5 text-ink">{r.staffName || '—'}</td>
+                          <td className={cx('px-4 py-3.5 text-right font-semibold tabular-nums', rejected ? 'text-ink-muted line-through decoration-ink-faint' : 'text-ink-heading')}>
+                            {formatExpenseAmount(r.amount, r.currency)}
+                          </td>
+                          <td className="px-4 py-3.5"><StatusBadge status={r.status} /></td>
+                          <td className="px-4 py-3.5"><DisbursementBadge badge={getDisbursementBadge(r)} /></td>
+                          <td className="py-3.5 pl-4 pr-5">
+                            <div className="flex justify-end gap-0.5">
+                              <IconButton icon="eye" label={`View request #${r.id}`} onClick={() => setViewTarget(r)} />
+                              <IconButton icon="more" label={`Actions for request #${r.id}`} onClick={() => openActions(r)} />
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
 
-        const financeState = v.financeApprovedAt
-          ? 'done'
-          : v.status === 'PENDING_FINANCE'
-            ? 'pending'
-            : 'idle';
-        const financeText = v.financeApprovedAt
-          ? `Approved by ${v.financeApproverName || 'Finance'}`
-          : v.status === 'PENDING_FINANCE'
-            ? 'Awaiting review'
-            : v.status === 'REJECTED' && !v.financeApprovedAt
-              ? 'Not completed'
-              : 'Not required yet';
+              {/* Mobile cards */}
+              <ul className="m-0 list-none divide-y divide-border p-0 md:hidden">
+                {filtered.map((r) => (
+                  <li key={r.id} className="p-4">
+                    <div className="flex items-start gap-3">
+                      <CategoryIcon category={r.category} muted={r.status === 'REJECTED'} />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="m-0 font-semibold text-ink-heading">{categoryLabel(r.category) || '—'}</p>
+                            <p className="m-0 text-xs text-ink-muted">
+                              {formatDateShort(r.expenseDate)} · #{r.id} · {r.staffName || '—'}
+                            </p>
+                          </div>
+                          <span className="whitespace-nowrap font-bold tabular-nums text-ink-heading">
+                            {formatExpenseAmount(r.amount, r.currency)}
+                          </span>
+                        </div>
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                          <StatusBadge status={r.status} />
+                          {r.status === 'APPROVED' ? <DisbursementBadge badge={getDisbursementBadge(r)} /> : null}
+                        </div>
+                        <div className="mt-3 flex gap-2">
+                          <button type="button" className={btn('secondary', 'sm', 'flex-1')} onClick={() => setViewTarget(r)}>
+                            <Icon name="eye" /> View
+                          </button>
+                          <button type="button" className={btn('secondary', 'sm', 'flex-1')} onClick={() => openActions(r)}>
+                            <Icon name="more" /> Actions
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+      </div>
 
-        const exsecState = v.exsecApprovedAt
-          ? 'done'
-          : v.financeApprovedAt && v.status === 'PENDING_EXSEC'
-            ? 'pending'
-            : 'idle';
-        const exsecText = v.exsecApprovedAt
-          ? `Approved by ${v.exsecApproverName || ES_LABEL}`
-          : v.financeApprovedAt && v.status === 'PENDING_EXSEC'
-            ? 'Awaiting review'
-            : 'Not required yet';
+      {/* ======================= New / edit request ======================= */}
+      <Modal open={isModalOpen && canCreateOrEdit} onClose={closeModal} labelledBy="emc-title" size="max-w-3xl">
+        <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col">
+          <ModalHeader
+            id="emc-title"
+            icon={editing ? 'edit' : 'receipt'}
+            title={editing ? 'Update expense request' : 'New expense request'}
+            subtitle={editing ? `Request #${editing.id}` : 'Fill in the details below and submit it for approval.'}
+            onClose={closeModal}
+          />
+          <ModalBody className="space-y-6">
+            {error ? <Alert>{error}</Alert> : null}
 
-        const needsChairmanStep = requiresChairmanApproval(v.amount);
-        const chairmanState = !needsChairmanStep
-          ? null
-          : v.chairmanApprovedAt
-            ? 'done'
-            : v.status === 'PENDING_CHAIRMAN'
-              ? 'pending'
-              : v.status === 'REJECTED' && v.exsecApprovedAt && !v.chairmanApprovedAt
-                ? 'rejected'
-                : 'idle';
-        const chairmanText = !needsChairmanStep
-          ? null
-          : v.chairmanApprovedAt
-            ? `Approved by ${v.chairmanApproverName || 'Chairman'}`
-            : v.status === 'PENDING_CHAIRMAN'
-              ? 'Awaiting review'
-              : v.status === 'REJECTED' && v.exsecApprovedAt && !v.chairmanApprovedAt
-                ? 'Declined at this stage'
-                : v.exsecApprovedAt
-                  ? 'Upcoming'
-                  : `Required after ${ES_LABEL} approval`;
+            {/* Category */}
+            <div>
+              <SectionLabel>Category</SectionLabel>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup" aria-label="Category">
+                {categoryOptions.map((c) => {
+                  const active = form.category === c;
+                  return (
+                    <button
+                      key={c}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => onFieldChange({ target: { name: 'category', value: c } })}
+                      disabled={saving}
+                      className={cx(
+                        'flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2.5 text-left text-sm font-semibold transition',
+                        'focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/20',
+                        active
+                          ? 'border-primary bg-primary-soft text-primary-hover shadow-sm'
+                          : 'border-border bg-surface text-ink-heading hover:border-border-strong hover:bg-canvas'
+                      )}
+                    >
+                      <span
+                        className={cx(
+                          'grid h-7 w-7 shrink-0 place-items-center rounded-lg',
+                          active ? 'bg-primary text-white' : 'bg-canvas text-ink-muted'
+                        )}
+                      >
+                        <Icon name={CATEGORY_ICONS[c] || 'receipt'} className="h-3.5 w-3.5" />
+                      </span>
+                      <span className="truncate">{categoryLabel(c)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
-        return (
-          <div className="exp-view-overlay" role="presentation" onClick={() => setViewTarget(null)}>
-            <div className="exp-view-dialog" role="dialog" aria-modal="true" aria-labelledby="exp-view-title" onClick={(e) => e.stopPropagation()}>
-              <header className="exp-view-header">
-                <div className="exp-view-header-text">
-                  <span className="exp-view-kicker">Expense record</span>
-                  <h2 id="exp-view-title">{categoryLabel(v.category) || 'Expense'}</h2>
-                  <p className="exp-view-header-meta">
-                    {formatDateShort(v.expenseDate)} · Ref #{v.id}
-                  </p>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field label="Expense date" required>
+                <input
+                  type="date"
+                  name="expenseDate"
+                  value={form.expenseDate}
+                  onChange={onFieldChange}
+                  required
+                  className={inputMd}
+                />
+              </Field>
+              {isSimpleForm ? (
+                <Field label="Amount" required hint={`One total for ${categoryLabel(form.category).toLowerCase()} — no line items needed.`}>
+                  <MoneyInput
+                    min="0.01"
+                    step="0.01"
+                    value={form.items[0]?.amount ?? ''}
+                    onChange={(e) => setLineField(0, 'amount', e.target.value)}
+                    required
+                  />
+                </Field>
+              ) : null}
+            </div>
+
+            {/* Line items */}
+            {!isSimpleForm ? (
+              <div>
+                <SectionLabel
+                  action={
+                    <div className="flex gap-2">
+                      {isSalaryForm ? (
+                        <button type="button" className={btn('secondary', 'sm')} onClick={loadPayrollLines} disabled={loadingPayroll || saving}>
+                          {loadingPayroll ? <Spinner className="h-3.5 w-3.5 border-ink-faint/40 border-t-primary" /> : <Icon name="users" />}
+                          {loadingPayroll ? 'Loading…' : 'Load employees'}
+                        </button>
+                      ) : null}
+                      <button type="button" className={btn('soft', 'sm')} onClick={addLine} disabled={saving}>
+                        <Icon name="plus" /> Add line
+                      </button>
+                    </div>
+                  }
+                >
+                  {isSalaryForm ? 'Payroll lines' : 'Line items'}
+                </SectionLabel>
+
+                <div className="overflow-hidden rounded-rma border border-border">
+                  <div className="overflow-x-auto">
+                    <table className={cx('w-full border-collapse text-sm', isSalaryForm ? 'min-w-[760px]' : 'min-w-[420px]')}>
+                      <thead>
+                        <tr className="border-b border-border bg-canvas">
+                          <th className="w-10 px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-ink-muted">#</th>
+                          <th className="px-2 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-ink-muted">
+                            {isSalaryForm ? 'Employee' : 'Item'}
+                          </th>
+                          {isSalaryForm ? (
+                            <>
+                              <th className="w-32 px-2 py-2.5 text-right text-xs font-semibold uppercase tracking-wide text-ink-muted">Salary</th>
+                              <th className="w-28 px-2 py-2.5 text-right text-xs font-semibold uppercase tracking-wide text-ink-muted">Transport</th>
+                              <th className="w-28 px-2 py-2.5 text-right text-xs font-semibold uppercase tracking-wide text-ink-muted">Comm.</th>
+                              <th className="w-32 px-2 py-2.5 text-right text-xs font-semibold uppercase tracking-wide text-ink-muted">Total</th>
+                            </>
+                          ) : (
+                            <th className="w-44 px-2 py-2.5 text-right text-xs font-semibold uppercase tracking-wide text-ink-muted">Amount</th>
+                          )}
+                          <th className="w-12 px-2 py-2.5"><span className="sr-only">Remove</span></th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {form.items.map((line, index) => (
+                          <tr key={`line-${index}`} className="border-b border-border">
+                            <td className="px-3 py-2 text-sm font-semibold text-ink-faint">{index + 1}</td>
+                            <td className="px-2 py-2">
+                              <input
+                                className={cx(inputBase, 'h-10 px-3')}
+                                value={line.label}
+                                onChange={(e) => setLineField(index, 'label', e.target.value)}
+                                placeholder={isSalaryForm ? 'Employee name' : 'e.g. Water, Milk'}
+                                maxLength={200}
+                                required
+                                aria-label={`${isSalaryForm ? 'Employee' : 'Item'} ${index + 1}`}
+                              />
+                            </td>
+                            {isSalaryForm ? (
+                              <>
+                                <td className="px-2 py-2">
+                                  <CellMoney value={line.salaryAmount} onChange={(v) => setLineField(index, 'salaryAmount', v)} min="0" placeholder="Base" required label={`Salary ${index + 1}`} />
+                                </td>
+                                <td className="px-2 py-2">
+                                  <CellMoney value={line.transportAmount} onChange={(v) => setLineField(index, 'transportAmount', v)} min="0" label={`Transport ${index + 1}`} />
+                                </td>
+                                <td className="px-2 py-2">
+                                  <CellMoney value={line.communicationAmount} onChange={(v) => setLineField(index, 'communicationAmount', v)} min="0" label={`Communication ${index + 1}`} />
+                                </td>
+                                <td className="whitespace-nowrap px-2 py-2 text-right font-semibold tabular-nums text-ink-heading">
+                                  {formatRwf(salaryLineTotal(line))}
+                                </td>
+                              </>
+                            ) : (
+                              <td className="px-2 py-2">
+                                <CellMoney value={line.amount} onChange={(v) => setLineField(index, 'amount', v)} min="0.01" required label={`Amount ${index + 1}`} />
+                              </td>
+                            )}
+                            <td className="px-2 py-2 text-center">
+                              <IconButton
+                                icon="trash"
+                                tone="danger"
+                                label={`Remove line ${index + 1}`}
+                                onClick={() => removeLine(index)}
+                                disabled={form.items.length <= 1 || saving}
+                              />
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot>
+                        <tr className="bg-primary-soft">
+                          <td colSpan={isSalaryForm ? 5 : 2} className="px-3 py-3 text-right text-sm font-semibold text-primary-hover">
+                            Total
+                          </td>
+                          <td className="whitespace-nowrap px-2 py-3 text-right text-base font-bold tabular-nums text-primary-hover">
+                            {formatRwf(lineTotal)}
+                          </td>
+                          <td />
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
                 </div>
-                <div className="exp-view-header-amount">
-                  <span className="exp-view-header-amount-label">Total amount</span>
-                  <span className="exp-view-header-amount-value">{formatExpenseAmount(v.amount, v.currency)}</span>
-                  <span className="exp-view-header-amount-currency">{v.currency ? normalizeCurrencyCode(v.currency) : 'Rwf'}</span>
-                </div>
-                <button type="button" className="exp-view-close" aria-label="Close" onClick={() => setViewTarget(null)}>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                    <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-                  </svg>
-                </button>
-              </header>
+              </div>
+            ) : null}
 
-              <div className="exp-view-body">
-                <section className="exp-view-panel">
-                  <h3 className="exp-view-panel-title">Summary</h3>
-                  <div className="exp-view-summary-grid">
-                    <div className="exp-view-stat">
-                      <span className="exp-view-stat-label">Submitted by</span>
-                      <span className="exp-view-stat-value">{v.staffName || '—'}</span>
+            {/* Description */}
+            <Field label="Description" required>
+              <textarea
+                name="description"
+                value={form.description}
+                onChange={onFieldChange}
+                maxLength={500}
+                rows={3}
+                required
+                className={textareaMd}
+                placeholder={
+                  isPettyCashForm
+                    ? 'Explain why the petty cash float needs replenishment…'
+                    : 'Briefly describe the purpose of this expense…'
+                }
+              />
+              <span className="mt-1 block text-right text-xs tabular-nums text-ink-faint">{form.description.length} / 500</span>
+            </Field>
+
+            {/* Petty cash report (finance / admin) */}
+            {isPettyCashForm && (isFinanceUser || isAdmin) ? (
+              <div className="rounded-rma border border-primary-border p-4 ring-1 ring-inset ring-primary-border">
+                <div className="mb-4 flex items-start gap-3">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary-soft text-primary">
+                    <Icon name="file" />
+                  </span>
+                  <div>
+                    <p className="m-0 text-sm font-semibold text-ink-heading">
+                      Daily expenses report <span className="text-danger">*</span>
+                    </p>
+                    <p className="m-0 mt-0.5 text-xs text-ink-muted">
+                      Generate or upload the completed report for {ES_LABEL} and Chairman review.
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <Field label="Report period from">
+                    <input
+                      type="date"
+                      className={inputMd}
+                      value={form.reportDateFrom}
+                      onChange={(e) => setForm((prev) => ({ ...prev, reportDateFrom: e.target.value }))}
+                      disabled={saving || generatingReport}
+                    />
+                  </Field>
+                  <Field label="Report period to">
+                    <input
+                      type="date"
+                      className={inputMd}
+                      value={form.reportDateTo}
+                      onChange={(e) => setForm((prev) => ({ ...prev, reportDateTo: e.target.value }))}
+                      disabled={saving || generatingReport}
+                    />
+                  </Field>
+                </div>
+                <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+                  <button
+                    type="button"
+                    className={btn('secondary', 'md', 'flex-1')}
+                    onClick={generatePettyCashReport}
+                    disabled={saving || generatingReport}
+                  >
+                    {generatingReport ? <Spinner className="h-4 w-4 border-ink-faint/40 border-t-primary" /> : <Icon name="list" />}
+                    {generatingReport ? 'Generating…' : 'Generate from ledger'}
+                  </button>
+                  <label className={btn('secondary', 'md', 'flex-1')}>
+                    <Icon name="upload" /> Upload PDF
+                    <input
+                      type="file"
+                      accept="application/pdf,.pdf"
+                      hidden
+                      onChange={onAttachmentPick}
+                      disabled={saving || generatingReport}
+                    />
+                  </label>
+                </div>
+                <div className="mt-3">
+                  {form.attachmentFile ? (
+                    <Badge tone="success" icon="tick">Attached: {form.attachmentFile.name}</Badge>
+                  ) : editing?.hasAttachment ? (
+                    <p className="m-0 text-xs text-ink-muted">
+                      Current report: <strong className="text-ink-heading">{editing.attachmentFileName || 'daily-expenses-report.pdf'}</strong>
+                      {' · '}upload a new file to replace it
+                    </p>
+                  ) : (
+                    <Badge tone="warning" icon="alert">No report attached yet</Badge>
+                  )}
+                </div>
+              </div>
+            ) : null}
+
+            {/* Submitter + workflow */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
+              <div className="flex items-center gap-3 rounded-rma border border-border bg-canvas px-4 py-3">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary text-xs font-bold text-white">
+                  {initialsOf(currentUserLabel)}
+                </span>
+                <div className="min-w-0">
+                  <p className="m-0 text-[11px] font-semibold uppercase tracking-wide text-ink-muted">Submitting as</p>
+                  <p className="m-0 truncate text-sm font-semibold text-ink-heading">{currentUserLabel}</p>
+                  <p className="m-0 text-xs text-ink-muted">{formatRoleLabel(currentRole)}</p>
+                </div>
+              </div>
+              <div className="rounded-rma border border-border bg-canvas px-4 py-3">
+                <p className="m-0 mb-2 text-[11px] font-semibold uppercase tracking-wide text-ink-muted">Approval route</p>
+                <ol className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0">
+                  {(isFinanceUser || isAdmin
+                    ? [`${ES_LABEL} review`, 'Chairman review']
+                    : ['Finance review', `${ES_LABEL} review`, 'Chairman review']
+                  ).map((step, i, all) => (
+                    <li key={step} className="flex items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-surface px-2.5 py-1 text-xs font-semibold text-ink-heading shadow-sm">
+                        <span className="grid h-4 w-4 place-items-center rounded-full bg-primary text-[10px] text-white">{i + 1}</span>
+                        {step}
+                      </span>
+                      {i < all.length - 1 ? <Icon name="chevron" className="h-3 w-3 text-ink-faint" /> : null}
+                    </li>
+                  ))}
+                </ol>
+                <p className="m-0 mt-2 text-xs text-ink-muted">Chairman review applies to high-value requests only.</p>
+              </div>
+            </div>
+          </ModalBody>
+          <ModalFooter className="sm:items-center sm:justify-between">
+            <span className="hidden text-sm text-ink-muted sm:block">
+              Total <strong className="ml-1 tabular-nums text-ink-heading">{formatRwf(lineTotal)}</strong>
+            </span>
+            <div className="flex flex-col-reverse gap-2 sm:flex-row">
+              <button type="button" className={btn('secondary')} onClick={closeModal} disabled={saving}>Cancel</button>
+              <button type="submit" className={btn('primary')} disabled={saving}>
+                {saving ? <Spinner /> : <Icon name="tick" />}
+                {saving ? 'Saving…' : editing ? 'Update request' : 'Submit request'}
+              </button>
+            </div>
+          </ModalFooter>
+        </form>
+      </Modal>
+
+      {/* ======================= Delete ======================= */}
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        busy={deleting}
+        title="Delete expense request?"
+        message={deleteTarget ? `Request #${deleteTarget.id} (${categoryLabel(deleteTarget.category)}, ${formatExpenseAmount(deleteTarget.amount, deleteTarget.currency)}) will be permanently removed.` : ''}
+        confirmLabel="Yes, delete"
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={confirmDelete}
+      />
+
+      {/* ======================= Row actions ======================= */}
+      <Modal open={Boolean(actionTarget)} onClose={() => setActionTarget(null)} labelledBy="act-title" size="max-w-lg">
+        {actionTarget ? (() => {
+          const row = actionTarget;
+          const canEditRow = canEditOwnExpense(row);
+          const canDeleteRow = canDeleteOwnExpense(row);
+          const canFinanceReviewRow = canFinance && row.status === 'PENDING_FINANCE';
+          const canExsecReviewRow = canExsec && row.status === 'PENDING_EXSEC' && Number(row.staffId) !== currentUserId;
+          const canChairmanReviewRow = canChairman && row.status === 'PENDING_CHAIRMAN';
+          const needsChairman = requiresChairmanApproval(row.amount);
+          const canPrintProof = canPrintExpenseProof(row);
+          const printingProof = exportingProofId === row.id;
+          const hasReportAttachment = Boolean(row.hasAttachment);
+          const downloadingAttachment = downloadingAttachmentId === row.id;
+          const close = () => setActionTarget(null);
+
+          const review = canFinanceReviewRow
+            ? {
+                title: 'Finance review',
+                badge: 'Awaiting your review',
+                approveText: 'Forward to executive review',
+                onApprove: () => handleFinanceReview(row, true),
+                onReject: () => handleFinanceReview(row, false),
+              }
+            : canExsecReviewRow
+              ? {
+                  title: `${ES_LABEL} review`,
+                  badge: needsChairman ? 'Chairman approval required next' : 'Final approval',
+                  approveText: needsChairman ? 'Forward to Chairman for final approval' : 'Grant final approval',
+                  onApprove: () => handleExsecReview(row, true),
+                  onReject: () => handleExsecReview(row, false),
+                }
+              : canChairmanReviewRow
+                ? {
+                    title: 'Chairman review',
+                    badge: 'Final approval',
+                    approveText: 'Grant final approval for this high-value request',
+                    onApprove: () => handleChairmanReview(row, true),
+                    onReject: () => handleChairmanReview(row, false),
+                  }
+                : null;
+
+          return (
+            <>
+              <ModalHeader
+                id="act-title"
+                icon={CATEGORY_ICONS[row.category] || 'receipt'}
+                title={categoryLabel(row.category) || 'Request'}
+                subtitle={`${formatDateShort(row.expenseDate)} · Ref #${row.id} · ${row.staffName || '—'}`}
+                onClose={close}
+              />
+              <ModalBody>
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-rma bg-canvas px-4 py-3">
+                  <span className="text-xl font-bold tabular-nums text-ink-heading">{formatExpenseAmount(row.amount, row.currency)}</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    <StatusBadge status={row.status} />
+                    {row.status === 'APPROVED' ? <DisbursementBadge badge={getDisbursementBadge(row)} /> : null}
+                  </div>
+                </div>
+
+                {review ? (
+                  <div className="rounded-rma border border-warning-border bg-warning-bg p-4">
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <p className="m-0 text-sm font-bold text-ink-heading">{review.title}</p>
+                      <Badge tone="warning">{review.badge}</Badge>
                     </div>
-                    <div className="exp-view-stat">
-                      <span className="exp-view-stat-label">Status</span>
-                      <span className="exp-view-stat-value">{formatStatusLabel(v.status)}</span>
-                    </div>
-                    <div className="exp-view-stat">
-                      <span className="exp-view-stat-label">Disbursement</span>
-                      <span className="exp-view-stat-value">{disbursement.label}</span>
-                    </div>
-                    <div className="exp-view-stat">
-                      <span className="exp-view-stat-label">Line items</span>
-                      <span className="exp-view-stat-value">{itemCount}</span>
+                    <p className="m-0 mb-3 text-xs text-ink-muted">Approve: {review.approveText}.</p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button type="button" className={btn('dangerGhost')} onClick={() => { review.onReject(); close(); }}>
+                        <Icon name="close" /> Reject
+                      </button>
+                      <button type="button" className={btn('primary')} onClick={() => { review.onApprove(); close(); }}>
+                        <Icon name="tick" /> Approve
+                      </button>
                     </div>
                   </div>
-                </section>
+                ) : null}
 
-                <section className="exp-view-panel">
-                  <h3 className="exp-view-panel-title">Description</h3>
-                  <p className={`exp-view-description${v.description?.trim() ? '' : ' exp-view-description--empty'}`}>
+                <div className="space-y-2">
+                  <ActionItem icon="eye" title="View request" text="Open the full expense details" onClick={() => { setViewTarget(row); close(); }} />
+                  {canEditRow ? (
+                    <ActionItem icon="edit" title="Edit request" text="Update the details of this request" onClick={() => { openEditModal(row); close(); }} />
+                  ) : null}
+                  {hasReportAttachment ? (
+                    <ActionItem
+                      icon="download"
+                      title={downloadingAttachment ? 'Downloading…' : 'Download attached report'}
+                      text={row.attachmentFileName || 'Daily expenses PDF for review'}
+                      onClick={() => handleDownloadAttachment(row)}
+                      disabled={downloadingAttachment}
+                    />
+                  ) : null}
+                  {canPrintProof ? (
+                    <ActionItem
+                      icon="file"
+                      title={printingProof ? 'Generating PDF…' : 'Download approval PDF'}
+                      text="Official record after full approval"
+                      onClick={() => handlePrintProof(row)}
+                      disabled={printingProof}
+                    />
+                  ) : null}
+                  {canDeleteRow ? (
+                    <ActionItem icon="trash" tone="danger" title="Delete request" text="Permanently remove this request" onClick={() => { setDeleteTarget(row); close(); }} />
+                  ) : null}
+                </div>
+                {!review && !canEditRow && !canDeleteRow && !hasReportAttachment && !canPrintProof ? (
+                  <p className="m-0 text-center text-xs text-ink-muted">No further actions are available for this request.</p>
+                ) : null}
+              </ModalBody>
+              <ModalFooter>
+                <button type="button" className={btn('secondary')} onClick={close}>Close</button>
+              </ModalFooter>
+            </>
+          );
+        })() : null}
+      </Modal>
+
+      {/* ======================= View request ======================= */}
+      <Modal open={Boolean(viewTarget)} onClose={() => setViewTarget(null)} labelledBy="exp-view-title" size="max-w-3xl">
+        {viewTarget ? (() => {
+          const v = viewTarget;
+          const disbursement = getDisbursementBadge(v);
+          const rejectionReason = String(v.rejectionReason || '').trim();
+          const itemList = Array.isArray(v.items) ? v.items : [];
+          const itemCount = v.itemCount != null ? v.itemCount : itemList.length;
+          const isSalary = v.category === 'SALARY';
+
+          const financeState = v.financeApprovedAt ? 'done' : v.status === 'PENDING_FINANCE' ? 'pending' : 'idle';
+          const financeText = v.financeApprovedAt
+            ? `Approved by ${v.financeApproverName || 'Finance'}`
+            : v.status === 'PENDING_FINANCE'
+              ? 'Awaiting review'
+              : v.status === 'REJECTED' && !v.financeApprovedAt
+                ? 'Not completed'
+                : 'Not required yet';
+
+          const exsecState = v.exsecApprovedAt ? 'done' : v.financeApprovedAt && v.status === 'PENDING_EXSEC' ? 'pending' : 'idle';
+          const exsecText = v.exsecApprovedAt
+            ? `Approved by ${v.exsecApproverName || ES_LABEL}`
+            : v.financeApprovedAt && v.status === 'PENDING_EXSEC'
+              ? 'Awaiting review'
+              : 'Not required yet';
+
+          const needsChairmanStep = requiresChairmanApproval(v.amount);
+          const chairmanState = !needsChairmanStep
+            ? null
+            : v.chairmanApprovedAt
+              ? 'done'
+              : v.status === 'PENDING_CHAIRMAN'
+                ? 'pending'
+                : v.status === 'REJECTED' && v.exsecApprovedAt && !v.chairmanApprovedAt
+                  ? 'rejected'
+                  : 'idle';
+          const chairmanText = !needsChairmanStep
+            ? null
+            : v.chairmanApprovedAt
+              ? `Approved by ${v.chairmanApproverName || 'Chairman'}`
+              : v.status === 'PENDING_CHAIRMAN'
+                ? 'Awaiting review'
+                : v.status === 'REJECTED' && v.exsecApprovedAt && !v.chairmanApprovedAt
+                  ? 'Declined at this stage'
+                  : v.exsecApprovedAt
+                    ? 'Upcoming'
+                    : `Required after ${ES_LABEL} approval`;
+
+          const steps = [
+            { title: 'Finance review', state: financeState, text: financeText },
+            { title: `${ES_LABEL} review`, state: exsecState, text: exsecText },
+            ...(needsChairmanStep ? [{ title: 'Chairman review', state: chairmanState, text: chairmanText }] : []),
+            ...(v.status === 'REJECTED'
+              ? [{ title: 'Rejection reason', state: 'rejected', text: rejectionReason || 'No reason recorded.' }]
+              : []),
+          ];
+
+          return (
+            <>
+              <ModalHeader
+                id="exp-view-title"
+                icon={CATEGORY_ICONS[v.category] || 'receipt'}
+                title={categoryLabel(v.category) || 'Expense'}
+                subtitle={`${formatDateShort(v.expenseDate)} · Ref #${v.id}`}
+                onClose={() => setViewTarget(null)}
+                aside={
+                  <div className="hidden text-right sm:block">
+                    <p className="m-0 text-[11px] font-semibold uppercase tracking-wide text-ink-muted">Total amount</p>
+                    <p className="m-0 text-xl font-bold tabular-nums text-ink-heading">{formatExpenseAmount(v.amount, v.currency)}</p>
+                    <p className="m-0 text-[11px] text-ink-faint">{v.currency ? normalizeCurrencyCode(v.currency) : 'Rwf'}</p>
+                  </div>
+                }
+              />
+              <ModalBody className="space-y-6">
+                <p className="m-0 text-2xl font-bold tabular-nums text-ink-heading sm:hidden">{formatExpenseAmount(v.amount, v.currency)}</p>
+
+                <dl className="m-0 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  {[
+                    { label: 'Submitted by', value: v.staffName || '—' },
+                    { label: 'Status', value: <StatusBadge status={v.status} /> },
+                    { label: 'Disbursement', value: v.status === 'APPROVED' ? <DisbursementBadge badge={disbursement} /> : '—' },
+                    { label: 'Line items', value: itemCount },
+                  ].map((s) => (
+                    <div key={s.label} className="rounded-rma border border-border px-3.5 py-3">
+                      <dt className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">{s.label}</dt>
+                      <dd className="m-0 mt-1 text-sm font-semibold text-ink-heading">{s.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+
+                <div>
+                  <SectionLabel>Description</SectionLabel>
+                  <p className={cx('m-0 whitespace-pre-wrap rounded-rma bg-canvas px-4 py-3 text-sm', v.description?.trim() ? 'text-ink-heading' : 'italic text-ink-faint')}>
                     {v.description?.trim() || 'No description provided.'}
                   </p>
-                </section>
+                </div>
 
                 {v.hasAttachment ? (
-                  <section className="exp-view-panel">
-                    <h3 className="exp-view-panel-title">Daily expenses report</h3>
-                    <p className="exp-view-description">
-                      {v.attachmentFileName || 'Attached report'} — for {ES_LABEL} and chairman review.
-                    </p>
+                  <div className="flex flex-col gap-3 rounded-rma border border-border p-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex items-center gap-3">
+                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary-soft text-primary"><Icon name="file" /></span>
+                      <div className="min-w-0">
+                        <p className="m-0 text-sm font-semibold text-ink-heading">{v.attachmentFileName || 'Attached report'}</p>
+                        <p className="m-0 text-xs text-ink-muted">Daily expenses report for {ES_LABEL} and Chairman review</p>
+                      </div>
+                    </div>
                     <button
                       type="button"
-                      className="exp-view-btn-proof"
+                      className={btn('secondary', 'sm')}
                       onClick={() => handleDownloadAttachment(v)}
                       disabled={downloadingAttachmentId === v.id}
                     >
-                      {downloadingAttachmentId === v.id ? 'Downloading…' : 'Download report'}
+                      <Icon name="download" /> {downloadingAttachmentId === v.id ? 'Downloading…' : 'Download'}
                     </button>
-                  </section>
+                  </div>
                 ) : null}
 
-                <section className="exp-view-panel exp-view-panel--workflow">
-                  <h3 className="exp-view-panel-title">Approval workflow</h3>
-                  <ul className="exp-view-steps">
-                    <li className={`exp-view-step exp-view-step--${financeState}`}>
-                      <div className="exp-view-step-card">
-                        <div className="exp-view-step-top">
-                          <span className="exp-view-step-marker" aria-hidden="true" />
-                          <div className="exp-view-step-heading">
-                            <span className="exp-view-step-title">Finance review</span>
-                            <span className={`exp-view-step-badge exp-view-step-badge--${financeState}`}>
-                              {APPROVAL_STEP_STATUS_LABEL[financeState]}
-                            </span>
-                          </div>
-                        </div>
-                        <p className="exp-view-step-detail">{financeText}</p>
-                      </div>
-                    </li>
-                    <li className={`exp-view-step exp-view-step--${exsecState}`}>
-                      <div className="exp-view-step-card">
-                        <div className="exp-view-step-top">
-                          <span className="exp-view-step-marker" aria-hidden="true" />
-                          <div className="exp-view-step-heading">
-                            <span className="exp-view-step-title">{ES_LABEL} review</span>
-                            <span className={`exp-view-step-badge exp-view-step-badge--${exsecState}`}>
-                              {APPROVAL_STEP_STATUS_LABEL[exsecState]}
-                            </span>
-                          </div>
-                        </div>
-                        <p className="exp-view-step-detail">{exsecText}</p>
-                      </div>
-                    </li>
-                    {needsChairmanStep ? (
-                      <li className={`exp-view-step exp-view-step--${chairmanState}`}>
-                        <div className="exp-view-step-card">
-                          <div className="exp-view-step-top">
-                            <span className="exp-view-step-marker" aria-hidden="true" />
-                            <div className="exp-view-step-heading">
-                              <span className="exp-view-step-title">Chairman review</span>
-                              <span className={`exp-view-step-badge exp-view-step-badge--${chairmanState}`}>
-                                {APPROVAL_STEP_STATUS_LABEL[chairmanState]}
-                              </span>
-                            </div>
-                          </div>
-                          <p className="exp-view-step-detail">{chairmanText}</p>
-                        </div>
-                      </li>
-                    ) : null}
-                    {v.status === 'REJECTED' ? (
-                      <li className="exp-view-step exp-view-step--rejected">
-                        <div className="exp-view-step-card">
-                          <div className="exp-view-step-top">
-                            <span className="exp-view-step-marker" aria-hidden="true" />
-                            <div className="exp-view-step-heading">
-                              <span className="exp-view-step-title">Rejection reason</span>
-                              <span className="exp-view-step-badge exp-view-step-badge--rejected">
-                                {APPROVAL_STEP_STATUS_LABEL.rejected}
-                              </span>
-                            </div>
-                          </div>
-                          <p className="exp-view-step-detail">{rejectionReason || 'No reason recorded.'}</p>
-                        </div>
-                      </li>
-                    ) : null}
-                  </ul>
-                </section>
+                <div>
+                  <SectionLabel>Approval workflow</SectionLabel>
+                  <ol className="m-0 list-none space-y-0 p-0">
+                    {steps.map((s, i) => (
+                      <WorkflowStep key={s.title} step={s} last={i === steps.length - 1} />
+                    ))}
+                  </ol>
+                </div>
 
-                <section className="exp-view-panel exp-view-panel--table">
-                  <div className="exp-view-panel-head">
-                    <h3 className="exp-view-panel-title">Line items</h3>
-                    <span className="exp-view-panel-count">{itemCount} item{itemCount === 1 ? '' : 's'}</span>
-                  </div>
-                  <div className="exp-view-table-wrap">
-                    <table className="exp-view-items-table">
+                <div>
+                  <SectionLabel action={<span className="text-xs text-ink-muted">{itemCount} item{itemCount === 1 ? '' : 's'}</span>}>
+                    Line items
+                  </SectionLabel>
+                  <div className="overflow-x-auto rounded-rma border border-border">
+                    <table className={cx('w-full border-collapse text-sm', isSalary ? 'min-w-[620px]' : '')}>
                       <thead>
-                        <tr>
-                          <th>#</th>
-                          <th>{v.category === 'SALARY' ? 'Employee' : 'Description'}</th>
-                          {v.category === 'SALARY' ? (
+                        <tr className="border-b border-border bg-canvas">
+                          <th className="w-10 px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-ink-muted">#</th>
+                          <th className="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-ink-muted">{isSalary ? 'Employee' : 'Description'}</th>
+                          {isSalary ? (
                             <>
-                              <th>Salary</th>
-                              <th>Transport</th>
-                              <th>Communication</th>
-                              <th className="exp-view-th-amount">Total</th>
+                              <th className="px-4 py-2.5 text-right text-xs font-semibold uppercase tracking-wide text-ink-muted">Salary</th>
+                              <th className="px-4 py-2.5 text-right text-xs font-semibold uppercase tracking-wide text-ink-muted">Transport</th>
+                              <th className="px-4 py-2.5 text-right text-xs font-semibold uppercase tracking-wide text-ink-muted">Comm.</th>
                             </>
-                          ) : (
-                            <th className="exp-view-th-amount">Amount</th>
-                          )}
+                          ) : null}
+                          <th className="px-4 py-2.5 text-right text-xs font-semibold uppercase tracking-wide text-ink-muted">{isSalary ? 'Total' : 'Amount'}</th>
                         </tr>
                       </thead>
                       <tbody>
                         {itemList.length === 0 ? (
                           <tr>
-                            <td colSpan={v.category === 'SALARY' ? 7 : 3} className="exp-view-table-empty">No line items recorded.</td>
+                            <td colSpan={isSalary ? 6 : 3} className="px-4 py-6 text-center text-sm italic text-ink-faint">No line items recorded.</td>
                           </tr>
                         ) : (
                           itemList.map((item, idx) => {
@@ -1634,114 +1584,75 @@ export default function ExpensesPage({ embedded = false }) {
                             const total = Number(item.amount) || 0;
                             const salary = total - comm - transport;
                             return (
-                            <tr key={item.id ?? idx}>
-                              <td className="exp-view-td-num">{idx + 1}</td>
-                              <td>{item.employeeName || item.label || '—'}</td>
-                              {v.category === 'SALARY' ? (
-                                <>
-                                  <td className="exp-view-td-amount">{formatExpenseAmount(salary, v.currency)}</td>
-                                  <td className="exp-view-td-amount">{formatExpenseAmount(transport, v.currency)}</td>
-                                  <td className="exp-view-td-amount">{formatExpenseAmount(comm, v.currency)}</td>
-                                  <td className="exp-view-td-amount">{formatExpenseAmount(total, v.currency)}</td>
-                                </>
-                              ) : (
-                                <td className="exp-view-td-amount">{formatExpenseAmount(item.amount, v.currency)}</td>
-                              )}
-                            </tr>
+                              <tr key={item.id ?? idx} className="border-b border-border">
+                                <td className="px-4 py-2.5 text-ink-faint">{idx + 1}</td>
+                                <td className="whitespace-normal px-4 py-2.5 text-ink-heading">{item.employeeName || item.label || '—'}</td>
+                                {isSalary ? (
+                                  <>
+                                    <td className="px-4 py-2.5 text-right tabular-nums">{formatExpenseAmount(salary, v.currency)}</td>
+                                    <td className="px-4 py-2.5 text-right tabular-nums">{formatExpenseAmount(transport, v.currency)}</td>
+                                    <td className="px-4 py-2.5 text-right tabular-nums">{formatExpenseAmount(comm, v.currency)}</td>
+                                    <td className="px-4 py-2.5 text-right font-semibold tabular-nums">{formatExpenseAmount(total, v.currency)}</td>
+                                  </>
+                                ) : (
+                                  <td className="px-4 py-2.5 text-right tabular-nums">{formatExpenseAmount(item.amount, v.currency)}</td>
+                                )}
+                              </tr>
                             );
                           })
                         )}
                       </tbody>
                       <tfoot>
-                        <tr>
-                          <td colSpan={v.category === 'SALARY' ? 6 : 2}>Total</td>
-                          <td className="exp-view-td-amount">{formatExpenseAmount(v.amount, v.currency)}</td>
+                        <tr className="bg-canvas">
+                          <td colSpan={isSalary ? 5 : 2} className="px-4 py-2.5 text-right font-semibold text-ink-heading">Total</td>
+                          <td className="px-4 py-2.5 text-right font-bold tabular-nums text-ink-heading">{formatExpenseAmount(v.amount, v.currency)}</td>
                         </tr>
                       </tfoot>
                     </table>
                   </div>
-                </section>
-              </div>
-
-              <footer className="exp-view-footer">
+                </div>
+              </ModalBody>
+              <ModalFooter>
                 {canPrintExpenseProof(v) ? (
-                  <button
-                    type="button"
-                    className="exp-view-btn-proof"
-                    onClick={() => handlePrintProof(v)}
-                    disabled={exportingProofId === v.id}
-                  >
-                    {exportingProofId === v.id ? 'Generating PDF…' : 'Download approval PDF'}
+                  <button type="button" className={btn('secondary')} onClick={() => handlePrintProof(v)} disabled={exportingProofId === v.id}>
+                    <Icon name="file" /> {exportingProofId === v.id ? 'Generating PDF…' : 'Download approval PDF'}
                   </button>
                 ) : null}
-                <button type="button" className="exp-view-btn-close" onClick={() => setViewTarget(null)}>
-                  Close
-                </button>
-              </footer>
-            </div>
-          </div>
-        );
-      })()}
+                <button type="button" className={btn('primary')} onClick={() => setViewTarget(null)}>Close</button>
+              </ModalFooter>
+            </>
+          );
+        })() : null}
+      </Modal>
 
-      {rejectTarget && (
-        <div className="rej-overlay" role="presentation" onClick={() => !rejecting && setRejectTarget(null)}>
-          <div className="rej-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
-
-            {/* Header */}
-            <div className="rej-header">
-              <div className="rej-header-icon" aria-hidden="true">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" />
-                </svg>
+      {/* ======================= Reject ======================= */}
+      <Modal open={Boolean(rejectTarget)} onClose={() => !rejecting && setRejectTarget(null)} labelledBy="rej-title" size="max-w-md">
+        {rejectTarget ? (
+          <form onSubmit={submitRejection} className="flex min-h-0 flex-1 flex-col">
+            <ModalHeader
+              id="rej-title"
+              icon="alert"
+              tone="danger"
+              title="Reject expense request"
+              subtitle={
+                rejectTarget.type === 'finance'
+                  ? 'Finance review'
+                  : rejectTarget.type === 'exsec'
+                    ? `${ES_LABEL} review`
+                    : 'Chairman review'
+              }
+              onClose={() => !rejecting && setRejectTarget(null)}
+            />
+            <ModalBody>
+              {error ? <Alert>{error}</Alert> : null}
+              <div className="rounded-rma border border-border bg-canvas px-4 py-2">
+                <SummaryRow label="Category" value={categoryLabel(rejectTarget.row.category)} />
+                <SummaryRow label="Submitted by" value={rejectTarget.row.staffName || '—'} />
+                <SummaryRow label="Amount" value={formatExpenseAmount(rejectTarget.row.amount, rejectTarget.row.currency)} strong />
               </div>
-              <div className="rej-header-text">
-                <span className="rej-kicker">
-                  {rejectTarget.type === 'finance'
-                    ? 'Finance Review'
-                    : rejectTarget.type === 'exsec'
-                      ? `${ES_LABEL} Review`
-                      : 'Chairman Review'}
-                </span>
-                <h3 className="rej-title">Reject Expense</h3>
-              </div>
-              <button type="button" className="rej-close" aria-label="Close" onClick={() => !rejecting && setRejectTarget(null)}>
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
-                  <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-                </svg>
-              </button>
-            </div>
-
-            {/* Expense mini-card */}
-            <div className="rej-expense-card">
-              <div className="rej-expense-row">
-                <span className="rej-expense-label">Category</span>
-                <span className="rej-expense-value">{rejectTarget.row.category?.replace(/_/g, ' ')}</span>
-              </div>
-              <div className="rej-expense-divider" />
-              <div className="rej-expense-row">
-                <span className="rej-expense-label">Amount</span>
-                <span className="rej-expense-value rej-expense-amount">
-                  {formatExpenseAmount(rejectTarget.row.amount, rejectTarget.row.currency)}
-                </span>
-              </div>
-              <div className="rej-expense-divider" />
-              <div className="rej-expense-row">
-                <span className="rej-expense-label">Submitted by</span>
-                <span className="rej-expense-value">{rejectTarget.row.staffName || '—'}</span>
-              </div>
-            </div>
-
-            {/* Form */}
-            <form onSubmit={submitRejection}>
-              <div className="rej-body">
-                <label className="rej-label" htmlFor="rej-reason">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
-                  Rejection Reason
-                  <span className="rej-label-required">Required</span>
-                </label>
+              <Field label="Reason for rejection" required>
                 <textarea
-                  id="rej-reason"
-                  className="rej-textarea"
+                  className={textareaMd}
                   value={rejectReason}
                   onChange={(e) => setRejectReason(e.target.value)}
                   placeholder="Explain why this expense is being rejected…"
@@ -1751,29 +1662,172 @@ export default function ExpensesPage({ embedded = false }) {
                   disabled={rejecting}
                   autoFocus
                 />
-                <span className="rej-char-count">{rejectReason.length} / 500</span>
-              </div>
-
-              <div className="rej-footer">
-                <button type="button" className="btn-secondary rej-btn" onClick={() => setRejectTarget(null)} disabled={rejecting}>
-                  Cancel
-                </button>
-                <button type="submit" className="rej-btn rej-btn--confirm" disabled={rejecting || !rejectReason.trim()}>
-                  {rejecting
-                    ? <><span className="rej-spinner" aria-hidden="true" />Rejecting…</>
-                    : <>
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
-                        Confirm Rejection
-                      </>
-                  }
-                </button>
-              </div>
-            </form>
-
-          </div>
-        </div>
-      )}
+                <span className="mt-1 block text-right text-xs tabular-nums text-ink-faint">{rejectReason.length} / 500</span>
+              </Field>
+              <p className="m-0 text-xs text-ink-muted">The requester will see this reason on their request.</p>
+            </ModalBody>
+            <ModalFooter>
+              <button type="button" className={btn('secondary')} onClick={() => setRejectTarget(null)} disabled={rejecting}>Cancel</button>
+              <button type="submit" className={btn('danger')} disabled={rejecting || !rejectReason.trim()}>
+                {rejecting ? <Spinner /> : <Icon name="close" />}
+                {rejecting ? 'Rejecting…' : 'Confirm rejection'}
+              </button>
+            </ModalFooter>
+          </form>
+        ) : null}
+      </Modal>
     </main>
   );
 }
 
+/* ======================= presentational helpers ======================= */
+
+const CATEGORY_ICONS = {
+  TRANSPORT: 'truck',
+  INTERNET: 'wifi',
+  UTILITIES: 'bolt',
+  MAINTENANCE: 'tool',
+  SALARY: 'users',
+  PETTY_CASH: 'wallet',
+  FUND: 'bank',
+  OTHER: 'receipt',
+};
+
+function initialsOf(name) {
+  return (
+    String(name || '')
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((w) => w[0].toUpperCase())
+      .join('') || '?'
+  );
+}
+
+function CategoryIcon({ category, muted = false }) {
+  return (
+    <span
+      className={cx(
+        'grid h-9 w-9 shrink-0 place-items-center rounded-xl',
+        muted ? 'bg-canvas text-ink-faint' : 'bg-primary-soft text-primary'
+      )}
+      aria-hidden="true"
+    >
+      <Icon name={CATEGORY_ICONS[category] || 'receipt'} />
+    </span>
+  );
+}
+
+const STATUS_TONES = {
+  PENDING_FINANCE: { tone: 'warning', icon: 'clock' },
+  PENDING_EXSEC: { tone: 'warning', icon: 'clock' },
+  PENDING_CHAIRMAN: { tone: 'primary', icon: 'clock' },
+  APPROVED: { tone: 'success', icon: 'tick' },
+  REJECTED: { tone: 'danger', icon: 'close' },
+};
+
+function StatusBadge({ status }) {
+  const key = String(status || '').toUpperCase();
+  const s = STATUS_TONES[key] || { tone: 'neutral' };
+  return (
+    <Badge tone={s.tone} icon={s.icon}>
+      {formatStatusLabel(status)}
+    </Badge>
+  );
+}
+
+function DisbursementBadge({ badge }) {
+  if (badge.tone === 'idle') return <span className="text-ink-faint">—</span>;
+  if (badge.tone === 'paid') return <Badge tone="success" icon="wallet">Paid</Badge>;
+  return <Badge tone="warning" dot>{badge.label}</Badge>;
+}
+
+function StatTile({ icon, label, value, hint, tone = 'primary' }) {
+  const tones = {
+    primary: 'bg-primary-soft text-primary',
+    success: 'bg-success-bg text-success',
+    warning: 'bg-warning-bg text-warning',
+    info: 'bg-[#eef4fb] text-[#2f6fb0]',
+  };
+  return (
+    <div className="flex items-center gap-4 rounded-rma border border-border bg-surface p-4 shadow-rma">
+      <span className={cx('grid h-11 w-11 shrink-0 place-items-center rounded-xl', tones[tone])}>
+        <Icon name={icon} className="h-5 w-5" />
+      </span>
+      <div className="min-w-0">
+        <p className="m-0 text-xs font-semibold uppercase tracking-wide text-ink-muted">{label}</p>
+        <p className="m-0 mt-0.5 text-xl font-bold tabular-nums text-ink-heading">{value}</p>
+        {hint ? <p className="m-0 truncate text-xs tabular-nums text-ink-muted">{hint}</p> : null}
+      </div>
+    </div>
+  );
+}
+
+/** Compact money input used inside line-item tables. */
+function CellMoney({ value, onChange, min = '0', placeholder = '0', required = false, label }) {
+  return (
+    <input
+      type="number"
+      inputMode="decimal"
+      min={min}
+      step="0.01"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder={placeholder}
+      required={required}
+      aria-label={label}
+      className={cx(inputBase, 'h-10 px-3 text-right tabular-nums')}
+    />
+  );
+}
+
+function ActionItem({ icon, title, text, onClick, tone = 'default', disabled = false }) {
+  const danger = tone === 'danger';
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className={cx(
+        'flex w-full cursor-pointer items-center gap-3 rounded-rma border bg-surface px-3.5 py-3 text-left transition',
+        'focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/20 disabled:cursor-wait disabled:opacity-60',
+        danger ? 'border-border hover:border-danger-border hover:bg-danger-bg' : 'border-border hover:border-primary-border hover:bg-[#fafdfc]'
+      )}
+    >
+      <span className={cx('grid h-9 w-9 shrink-0 place-items-center rounded-lg', danger ? 'bg-danger-bg text-danger' : 'bg-primary-soft text-primary')}>
+        <Icon name={icon} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className={cx('block text-sm font-semibold', danger ? 'text-danger' : 'text-ink-heading')}>{title}</span>
+        <span className="block truncate text-xs text-ink-muted">{text}</span>
+      </span>
+      <Icon name="chevron" className="h-4 w-4 text-ink-faint" />
+    </button>
+  );
+}
+
+const STEP_STYLES = {
+  done: { dot: 'bg-success text-white', icon: 'tick', badge: 'success', line: 'bg-success' },
+  pending: { dot: 'bg-warning text-white', icon: 'clock', badge: 'warning', line: 'bg-border' },
+  idle: { dot: 'bg-canvas text-ink-faint ring-1 ring-inset ring-border-strong', icon: null, badge: 'neutral', line: 'bg-border' },
+  rejected: { dot: 'bg-danger text-white', icon: 'close', badge: 'danger', line: 'bg-border' },
+};
+
+function WorkflowStep({ step, last }) {
+  const s = STEP_STYLES[step.state] || STEP_STYLES.idle;
+  return (
+    <li className="relative flex gap-3 pb-4 last:pb-0">
+      {!last ? <span className={cx('absolute left-[13px] top-7 h-[calc(100%-1.75rem)] w-0.5', s.line)} aria-hidden="true" /> : null}
+      <span className={cx('relative z-[1] grid h-7 w-7 shrink-0 place-items-center rounded-full', s.dot)} aria-hidden="true">
+        {s.icon ? <Icon name={s.icon} className="h-3.5 w-3.5" strokeWidth={2.6} /> : <span className="h-1.5 w-1.5 rounded-full bg-ink-faint" />}
+      </span>
+      <div className="min-w-0 flex-1 pt-0.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm font-semibold text-ink-heading">{step.title}</span>
+          <Badge tone={s.badge}>{APPROVAL_STEP_STATUS_LABEL[step.state]}</Badge>
+        </div>
+        <p className="m-0 mt-0.5 whitespace-pre-wrap text-sm text-ink-muted">{step.text}</p>
+      </div>
+    </li>
+  );
+}

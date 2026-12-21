@@ -248,6 +248,15 @@ export function canManageInvoices() {
   return canManageInvoicesFor(getCurrentRole());
 }
 
+/** Fixed monthly contribution fee register for mineral traders (Finance + Admin). */
+export function canManageTraderMonthlyContributionFeesFor(role) {
+  return hasRoleFor(role, 'ADMIN', 'FINANCE');
+}
+
+export function canManageTraderMonthlyContributionFees() {
+  return canManageTraderMonthlyContributionFeesFor(getCurrentRole());
+}
+
 /** Mineral trader portal: view own issued invoices and submit payments. */
 export function canViewOwnInvoicesFor(role) {
   // Trader-only — do not use hasRoleFor (ADMIN bypass would show UI the /my API rejects).
@@ -308,6 +317,11 @@ export function isMineEngineerStaffUser(user) {
   if (!user) return false;
   if (normalizeRole(user.role) !== 'STAFF') return false;
   return staffFunctionFromApi(user.staffFunction) === 'MINE_ENGINEER';
+}
+
+/** Staff who may add and edit any member (Mine Engineers and Recovery Officers). Delete stays with Admin / Operation Manager. */
+export function isMemberEditorStaffUser(user) {
+  return isMineEngineerStaffUser(user) || isRecoveryOfficerStaffUser(user);
 }
 
 /** RMA field staff with recovery officer function. */

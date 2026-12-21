@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import AuthLayout from '../auth/AuthLayout';
-import { AUTH_LOGO_HEIGHT, AUTH_LOGO_LIGHT_SRC, AUTH_LOGO_WIDTH } from '../auth/authLogo';
+import AuthShell, { authLinkClass, EmailField, PasswordField, SubmitButton } from '../auth/AuthShell';
 import {
   getLoginChallenge,
   getMustChangePassword,
@@ -14,24 +13,39 @@ import { getAuthErrorMessage } from '../auth/authErrors';
 import { applyAuthResponse } from '../auth/authSessionHelpers';
 import { extractLoginToken, loginResponseDebugHint } from '../auth/loginToken';
 import { login } from '../services/userService';
-import './loginPage.css';
-import { IconEnvelope, IconEye, IconEyeOff, IconLock } from '../auth/AuthIcons';
+import { Alert } from '../components/ui/tw';
+
+const REMEMBERED_EMAIL_KEY = 'rma_remembered_email';
+
+function readRememberedEmail() {
+  try {
+    return localStorage.getItem(REMEMBERED_EMAIL_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+/** Only the email is kept, never the password. */
+function saveRememberedEmail(email) {
+  try {
+    if (email) localStorage.setItem(REMEMBERED_EMAIL_KEY, email);
+    else localStorage.removeItem(REMEMBERED_EMAIL_KEY);
+  } catch {
+    /* ignore quota / private mode */
+  }
+}
 
 export default function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const signupNotice = location.state?.signupNotice;
   const sessionExpired = location.state?.sessionExpired;
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(readRememberedEmail);
+  const [rememberEmail, setRememberEmail] = useState(() => Boolean(readRememberedEmail()));
+  const [focusPassword] = useState(() => Boolean(readRememberedEmail()));
   const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const formPanelRef = useRef(null);
-  const brandBackgroundStyle = {
-    backgroundImage: `url(${process.env.PUBLIC_URL}/login.png)`,
-  };
-
   const readLoginToken = useCallback((body) => extractLoginToken(body), []);
 
   useEffect(() => {
@@ -45,25 +59,6 @@ export default function LoginPage() {
     }
   }, [navigate]);
 
-  useEffect(() => {
-    if (formPanelRef.current) {
-      formPanelRef.current.scrollTop = 0;
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!error) return undefined;
-
-    function onKeyDown(ev) {
-      if (ev.key === 'Escape') {
-        setError('');
-      }
-    }
-
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [error]);
-
   async function handleSubmit(e) {
     e.preventDefault();
     setError('');
@@ -75,6 +70,7 @@ export default function LoginPage() {
     setSubmitting(true);
     try {
       const data = await login({ email: trimmedEmail, password });
+      saveRememberedEmail(rememberEmail ? trimmedEmail : '');
       if (data && typeof data.challengeId === 'string' && data.challengeId) {
         setLoginChallenge(data.challengeId, data.expiresInSeconds);
         setPendingOtpRequired();
@@ -106,165 +102,52 @@ export default function LoginPage() {
   }
 
   return (
-    <AuthLayout>
-      <div className="login-split">
-        <aside className="login-brand-panel" style={brandBackgroundStyle}>
-          <div className="login-brand-overlay" aria-hidden="true" />
-          <img
-            src={AUTH_LOGO_LIGHT_SRC}
-            alt="Rwanda Mining Association"
-            className="login-logo"
-            width={AUTH_LOGO_WIDTH}
-            height={AUTH_LOGO_HEIGHT}
-            decoding="async"
-          />
-          <div className="login-brand-content">
-            <p className="login-brand-kicker">Rwanda Mining Association</p>
-            <h1>Drive mining operations with confidence</h1>
-            <p>
-              Access members, transactions, financial activity, and reports in one secure
-              professional workspace.
-            </p>
-            <ul className="login-brand-points">
-              <li>Secure account access</li>
-              <li>Accurate operational records</li>
-              <li>Real-time reporting workflow</li>
-            </ul>
-          </div>
-        </aside>
-
-        <section className="login-form-panel" ref={formPanelRef}>
-          <div className="login-card">
-            <header className="login-intro">
-              <h2>Welcome back</h2>
-              <p>Sign in to continue to your dashboard</p>
-            </header>
-
-            {sessionExpired ? (
-              <div className="login-alert login-alert--info" role="status">
-                Your session ended due to inactivity. Please sign in again.
-              </div>
-            ) : null}
-
-            {signupNotice ? (
-              <div className="login-alert login-alert--success" role="status">
-                {signupNotice}
-              </div>
-            ) : null}
-
-            <form onSubmit={handleSubmit} noValidate className="login-form">
-              <div className="login-field">
-                <label htmlFor="login-email">Email address</label>
-                <div className="login-input">
-                  <span className="login-input-icon" aria-hidden="true">
-                    <IconEnvelope />
-                  </span>
-                  <input
-                    id="login-email"
-                    name="email"
-                    type="email"
-                    autoComplete="email"
-                    placeholder="you@example.com"
-                    value={email}
-                    onChange={(ev) => setEmail(ev.target.value)}
-                    disabled={submitting}
-                  />
-                </div>
-              </div>
-
-              <div className="login-field">
-                <label htmlFor="login-password">Password</label>
-                <div className="login-input">
-                  <span className="login-input-icon" aria-hidden="true">
-                    <IconLock />
-                  </span>
-                  <input
-                    id="login-password"
-                    name="password"
-                    type={showPassword ? 'text' : 'password'}
-                    autoComplete="current-password"
-                    placeholder="Enter your password"
-                    value={password}
-                    onChange={(ev) => setPassword(ev.target.value)}
-                    disabled={submitting}
-                  />
-                  <button
-                    type="button"
-                    className="login-toggle-password"
-                    onClick={() => setShowPassword((v) => !v)}
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    disabled={submitting}
-                  >
-                    {showPassword ? <IconEyeOff /> : <IconEye />}
-                  </button>
-                </div>
-              </div>
-
-              <div className="login-options">
-                <label className="login-remember">
-                  <input type="checkbox" name="remember" />
-                  <span className="login-remember-box" aria-hidden="true" />
-                  <span>Remember me</span>
-                </label>
-                <Link className="login-forgot" to="/forgot-password">
-                  Forgot password?
-                </Link>
-              </div>
-
-              <button type="submit" className="login-submit" disabled={submitting}>
-                {submitting ? (
-                  <>
-                    <span className="login-spinner" aria-hidden="true" />
-                    Signing in...
-                  </>
-                ) : (
-                  <>
-                    <span className="login-submit-arrow" aria-hidden="true">
-                      <svg viewBox="0 0 24 24">
-                        <path d="M4 12h14m-5-5 5 5-5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                      </svg>
-                    </span>
-                    Sign in
-                  </>
-                )}
-              </button>
-            </form>
-          </div>
-        </section>
-      </div>
-
-      {error ? (
-        <div className="login-error-modal-backdrop" role="presentation" onClick={() => setError('')}>
-          <div
-            className="login-error-modal"
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby="login-error-title"
-            aria-describedby="login-error-message"
-            onClick={(ev) => ev.stopPropagation()}
-          >
-            <div className="login-error-modal-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24">
-                <path
-                  d="M12 9v4m0 4h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.72 3h16.92a2 2 0 0 0 1.72-3L13.71 3.86a2 2 0 0 0-3.42 0Z"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.9"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </div>
-            <h3 id="login-error-title">Unable to sign in</h3>
-            <p id="login-error-message">{error}</p>
-            <div className="login-error-modal-actions">
-              <button type="button" className="login-error-modal-btn" onClick={() => setError('')}>
-                OK
-              </button>
-            </div>
-          </div>
-        </div>
+    <AuthShell
+      headline="Drive mining operations with confidence"
+      blurb="Members, contributions, finance and field work for the Rwanda Mining Association, in one secure place."
+      title="Sign in"
+      subtitle="Welcome back. Enter your details to continue."
+      footer="Need an account or can't get in? Contact your RMA administrator."
+    >
+      {sessionExpired && !error ? (
+        <Alert tone="info">Your session ended due to inactivity. Please sign in again.</Alert>
       ) : null}
-    </AuthLayout>
+      {signupNotice && !error ? <Alert tone="success">{signupNotice}</Alert> : null}
+      {error ? <Alert>{error}</Alert> : null}
+
+      <form onSubmit={handleSubmit} noValidate className="space-y-5">
+        <EmailField
+          id="login-email"
+          value={email}
+          onChange={(ev) => setEmail(ev.target.value)}
+          disabled={submitting}
+          autoFocus={!focusPassword}
+        />
+        <PasswordField
+          id="login-password"
+          label="Password"
+          name="password"
+          autoComplete="current-password"
+          placeholder="Enter your password"
+          value={password}
+          onChange={(ev) => setPassword(ev.target.value)}
+          disabled={submitting}
+          autoFocus={focusPassword}
+        />
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm">
+          <label className="inline-flex cursor-pointer items-center gap-2 text-ink">
+            <input
+              type="checkbox"
+              checked={rememberEmail}
+              onChange={(ev) => setRememberEmail(ev.target.checked)}
+              className="m-0 h-4 w-4 cursor-pointer accent-primary"
+            />
+            Remember my email
+          </label>
+          <Link className={authLinkClass} to="/forgot-password">Forgot password?</Link>
+        </div>
+        <SubmitButton busy={submitting} busyLabel="Signing in…">Sign in</SubmitButton>
+      </form>
+    </AuthShell>
   );
 }

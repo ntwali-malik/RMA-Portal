@@ -115,6 +115,14 @@ function App() {
           }
         />
         <Route
+          path="/trader-monthly-contribution-fees"
+          element={
+            <ProtectedRoute>
+              <RmaDashboard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
           path="/my-invoices"
           element={
             <ProtectedRoute>
@@ -130,6 +138,17 @@ function App() {
             </ProtectedRoute>
           }
         />
+        {['/my-production', '/my-contributions', '/my-supply'].map((path) => (
+          <Route
+            key={path}
+            path={path}
+            element={
+              <ProtectedRoute>
+                <RmaDashboard />
+              </ProtectedRoute>
+            }
+          />
+        ))}
         <Route
           path="/minerals"
           element={

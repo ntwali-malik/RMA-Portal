@@ -8,6 +8,7 @@ const ROLE_LABELS = {
   CHAIRMAN: 'Chairman',
   STAFF: 'Staff Member',
   MTRADER: 'Mineral Trader',
+  MCOMPANY: 'Mining Company',
   OPMGR: 'Operation Manager',
   GUEST: 'User',
 };

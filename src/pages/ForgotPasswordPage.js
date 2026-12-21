@@ -1,28 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import AuthLayout from '../auth/AuthLayout';
-import { AUTH_LOGO_HEIGHT, AUTH_LOGO_SRC, AUTH_LOGO_WIDTH } from '../auth/authLogo';
+import AuthShell, { authLinkClass, EmailField, SubmitButton } from '../auth/AuthShell';
 import { getAuthErrorMessage } from '../auth/authErrors';
 import { requestPasswordReset } from '../services/userService';
-import { IconEnvelope } from '../auth/AuthIcons';
-import './loginPage.css';
+import { Alert, btn, cx, Icon } from '../components/ui/tw';
 
 export default function ForgotPasswordPage() {
-  const formPanelRef = useRef(null);
   const [email, setEmail] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [submitting, setSubmitting] = useState(false);
-
-  const brandBackgroundStyle = {
-    backgroundImage: `url(${process.env.PUBLIC_URL}/login.png)`,
-  };
-
-  useEffect(() => {
-    if (formPanelRef.current) {
-      formPanelRef.current.scrollTop = 0;
-    }
-  }, []);
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -48,84 +35,44 @@ export default function ForgotPasswordPage() {
   }
 
   return (
-    <AuthLayout>
-      <div className="login-split">
-        <aside className="login-brand-panel" style={brandBackgroundStyle}>
-          <div className="login-brand-overlay" aria-hidden="true" />
-          <img
-            src={AUTH_LOGO_SRC}
-            alt="Rwanda Mining Association"
-            className="login-logo"
-            width={AUTH_LOGO_WIDTH}
-            height={AUTH_LOGO_HEIGHT}
-            decoding="async"
-          />
-          <div className="login-brand-content">
-            <p className="login-brand-kicker">Rwanda Mining Association</p>
-            <h1>Reset your password</h1>
-            <p>
-              We will email you a secure link to choose a new password for your account.
-            </p>
-          </div>
-        </aside>
-
-        <section className="login-form-panel" ref={formPanelRef}>
-          <div className="login-card">
-            <header className="login-intro">
-              <h2>Forgot password?</h2>
-              <p>Enter your account email and we will send reset instructions.</p>
-            </header>
-
-            {notice ? (
-              <div className="login-alert login-alert--success" role="status">
-                {notice}
-              </div>
-            ) : null}
-
-            {error ? (
-              <div className="login-alert login-alert--error" role="alert">
-                {error}
-              </div>
-            ) : null}
-
-            <form onSubmit={handleSubmit} noValidate className="login-form">
-              <div className="login-field">
-                <label htmlFor="forgot-email">Email address</label>
-                <div className="login-input">
-                  <span className="login-input-icon" aria-hidden="true">
-                    <IconEnvelope />
-                  </span>
-                  <input
-                    id="forgot-email"
-                    name="email"
-                    type="email"
-                    autoComplete="email"
-                    placeholder="you@example.com"
-                    value={email}
-                    onChange={(ev) => setEmail(ev.target.value)}
-                    disabled={submitting}
-                  />
-                </div>
-              </div>
-
-              <button type="submit" className="login-submit" disabled={submitting}>
-                {submitting ? (
-                  <>
-                    <span className="login-spinner" aria-hidden="true" />
-                    Sending link…
-                  </>
-                ) : (
-                  'Send reset link'
-                )}
-              </button>
-            </form>
-
-            <p className="login-footer">
-              <Link to="/login">Back to sign in</Link>
-            </p>
-          </div>
-        </section>
-      </div>
-    </AuthLayout>
+    <AuthShell
+      headline="Get back into your account"
+      blurb="We will email you a secure link to choose a new password."
+      title={notice ? 'Check your email' : 'Forgot your password?'}
+      subtitle={notice ? null : 'Enter the email address you sign in with and we will send you a reset link.'}
+      footer={(
+        <Link to="/login" className={cx(authLinkClass, 'inline-flex items-center gap-1.5')}>
+          <Icon name="back" className="h-4 w-4" />
+          Back to sign in
+        </Link>
+      )}
+    >
+      {notice ? (
+        <>
+          <Alert tone="success">{notice}</Alert>
+          <p className="m-0 text-sm leading-relaxed text-ink-muted">
+            We used <strong className="break-all text-ink-heading">{email.trim()}</strong>. If nothing arrives in a few
+            minutes, check your spam folder or try again.
+          </p>
+          <button type="button" className={btn('secondary', 'lg', 'w-full !h-12 !text-[15px]')} onClick={() => setNotice('')}>
+            Try again
+          </button>
+        </>
+      ) : (
+        <>
+          {error ? <Alert>{error}</Alert> : null}
+          <form onSubmit={handleSubmit} noValidate className="space-y-5">
+            <EmailField
+              id="forgot-email"
+              value={email}
+              onChange={(ev) => setEmail(ev.target.value)}
+              disabled={submitting}
+              autoFocus
+            />
+            <SubmitButton busy={submitting} busyLabel="Sending link…">Send reset link</SubmitButton>
+          </form>
+        </>
+      )}
+    </AuthShell>
   );
 }

@@ -17,6 +17,7 @@ import {
   normalizeRole,
 } from '../auth/authSession';
 import { listMembers } from '../services/memberService';
+import { getMyCompany } from '../services/miningCompanyService';
 import { listExpenses } from '../services/expenseService';
 import { listTravelClearances } from '../services/travelClearanceService';
 import { listLeaveClearances } from '../services/leaveClearanceService';
@@ -27,6 +28,7 @@ import { listMiningIncidents } from '../services/miningIncidentService';
 import { listRecoveryCases } from '../services/recoveryCaseService';
 import { listPendingTraderPayments } from '../services/invoiceService';
 import { buildAppNotifications, countAppNotifications } from '../utils/appNotifications';
+import { findMineralTraderMemberByEmail } from '../utils/traderMember';
 
 const REFRESH_MS = 60_000;
 
@@ -67,9 +69,14 @@ export function useAppNotifications({ role, userId, user = null, enabled = true 
     const canAccessRecoveryCases = isAdmin || canAccessRecoveryCasesFor(normalizedRole, user);
     const canVerifyPayments = normalizedRole === 'FINANCE';
     const openMembersForLicenses = canViewMembersFor(normalizedRole);
+    // Members sign in as Mineral Traders; their member record is matched by email.
+    const isMemberUser = normalizedRole === 'MTRADER';
+    const isMiningCompanyUser = normalizedRole === 'MCOMPANY';
 
     return {
       isAdmin,
+      isMemberUser,
+      isMiningCompanyUser,
       openMembersForLicenses,
       canAccessExpenses,
       canReviewExpensesFinance,
@@ -121,6 +128,8 @@ export function useAppNotifications({ role, userId, user = null, enabled = true 
       if (caps.canAccessMiningIncidents) track('miningIncidents', listMiningIncidents());
       if (caps.canAccessRecoveryCases) track('recoveryCases', listRecoveryCases());
       if (caps.canVerifyPayments) track('pendingPayments', listPendingTraderPayments());
+      if (caps.isMemberUser) track('members', listMembers());
+      if (caps.isMiningCompanyUser) track('ownCompany', getMyCompany().then((m) => (m ? [m] : [])));
     }
 
     await Promise.all(tasks);
@@ -143,10 +152,17 @@ export function useAppNotifications({ role, userId, user = null, enabled = true 
     };
   }, [refresh]);
 
+  const userEmail = user?.email;
+  const ownMember = useMemo(() => {
+    if (caps.isMiningCompanyUser) return data.ownCompany?.[0] || null;
+    return caps.isMemberUser ? findMineralTraderMemberByEmail(data.members, userEmail) : null;
+  }, [caps.isMemberUser, caps.isMiningCompanyUser, data.members, data.ownCompany, userEmail]);
+
   const notifications = useMemo(
     () => buildAppNotifications({
       role: normalizedRole,
       userId,
+      ownMember,
       members: data.members,
       expenses: data.expenses,
       travelClearances: data.travelClearances,
@@ -159,7 +175,7 @@ export function useAppNotifications({ role, userId, user = null, enabled = true 
       pendingPayments: data.pendingPayments,
       ...caps,
     }),
-    [data, caps, normalizedRole, userId],
+    [data, caps, normalizedRole, userId, ownMember],
   );
 
   const totalCount = useMemo(() => countAppNotifications(notifications), [notifications]);

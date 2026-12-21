@@ -1,5 +1,6 @@
 import {
   getMemberLicenseEntries,
+  getOwnLicenseAlerts,
 } from './memberLicenseExpiry';
 
 /**
@@ -59,6 +60,7 @@ function countRejectedAll(rows, statusField = 'status', rejectedValue = 'REJECTE
  *   userId?: number|null,
  *   isAdmin?: boolean,
  *   members?: unknown[],
+ *   ownMember?: object|null,
  *   expenses?: unknown[],
  *   travelClearances?: unknown[],
  *   leaveClearances?: unknown[],
@@ -138,6 +140,20 @@ export function buildAppNotifications(ctx) {
       count: missing,
     });
   }
+
+  // The signed-in member's own licences (Mineral Trader portal users).
+  getOwnLicenseAlerts(ctx.ownMember).forEach((alert) => {
+    const expired = alert.status === 'EXPIRED';
+    push(items, {
+      id: `own-license-${alert.kind}`,
+      category: 'license',
+      severity: expired ? 'critical' : 'warning',
+      title: expired ? `Your ${alert.label.toLowerCase()} has expired` : `Your ${alert.label.toLowerCase()} expires soon`,
+      detail: `${alert.message} Please renew it and share the new licence with RMA.`,
+      path: '/dashboard',
+      count: 1,
+    });
+  });
 
   if (ctx.canAccessExpenses && Array.isArray(ctx.expenses)) {
     const expenses = ctx.expenses;

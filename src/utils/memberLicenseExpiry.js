@@ -119,6 +119,38 @@ export function memberMatchesLicenseFilter(member, filter, options) {
   return true;
 }
 
+/** Whole days from today until the expiry date (negative once expired), or null with no date. */
+export function getLicenseDaysLeft(expiryDate, today = new Date()) {
+  const expiry = parseLicenseDate(expiryDate);
+  if (!expiry) return null;
+  const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  return Math.round((expiry.getTime() - startOfToday.getTime()) / (24 * 60 * 60 * 1000));
+}
+
+/** Plain-language expiry message for the member's own licence, e.g. "expires in 12 days (3 Jan 2027)". */
+export function describeLicenseExpiry(entry) {
+  const days = getLicenseDaysLeft(entry?.expiry);
+  const date = formatLicenseExpiryDate(entry?.expiry);
+  if (days == null) return 'has no expiry date on file';
+  if (days < 0) {
+    const ago = -days === 1 ? '1 day ago' : `${-days} days ago`;
+    return `expired ${ago} (${date})`;
+  }
+  if (days === 0) return `expires today (${date})`;
+  return `expires in ${days === 1 ? '1 day' : `${days} days`} (${date})`;
+}
+
+/**
+ * Licences of the signed-in member that need attention (expired or expiring soon).
+ * @returns {Array<{ kind: string, label: string, number: string, expiry: unknown, status: string, message: string }>}
+ */
+export function getOwnLicenseAlerts(member) {
+  if (!member) return [];
+  return getMemberLicenseEntries(member)
+    .filter((e) => e.status === 'EXPIRED' || e.status === 'EXPIRING_SOON')
+    .map((e) => ({ ...e, message: `Your ${e.label.toLowerCase()} ${describeLicenseExpiry(e)}.` }));
+}
+
 function parseLicenseDate(value) {
   if (!value) return null;
   if (value instanceof Date && !Number.isNaN(value.getTime())) {

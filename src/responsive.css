@@ -12,14 +12,10 @@
   overflow-x: clip;
 }
 
-.dash-content {
-  min-width: 0;
-}
-
 /* Sidebar column width only on desktop (mobile drawer uses fixed positioning) */
 @media (min-width: 901px) {
   .rma-root {
-    grid-template-columns: 210px 1fr;
+    grid-template-columns: 248px 1fr;
   }
 }
 
@@ -27,19 +23,11 @@
   .rma-root {
     grid-template-columns: 1fr;
   }
-
-  .dash-content {
-    padding: 12px;
-  }
 }
 
 @media (max-width: 480px) {
   .rma-topbar {
     padding: 10px 12px;
-  }
-
-  .dash-content {
-    padding: 10px;
   }
 }
 
@@ -111,181 +99,11 @@
 }
 
 /* ── Dashboard tables & charts ───────────────────────────── */
-@media (max-width: 768px) {
-  .table-card .tbl-wrap,
-  .compact-table-card .tbl-wrap,
-  .staff-requests-card .tbl-wrap {
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-  }
-
-  .table-card tbody td,
-  .compact-table-card tbody td,
-  .staff-requests-card tbody td {
-    white-space: normal;
-  }
-
-  .mine-incident-bar-row {
-    grid-template-columns: minmax(0, 1fr) 2fr auto;
-    gap: 6px;
-  }
-
-  .mine-incident-bar-label {
-    font-size: 0.72rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .dash-intro {
-    flex-direction: column;
-    gap: 14px;
-  }
-
-  .dash-intro-metrics {
-    flex-wrap: wrap;
-    gap: 12px;
-  }
-
-  .dash-shortcuts {
-    gap: 8px;
-  }
-
-  .dash-shortcut {
-    flex: 1 1 calc(50% - 4px);
-    min-width: 0;
-    text-align: center;
-    font-size: 0.72rem;
-    padding: 8px 6px;
-  }
-
-  .card-head {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 10px;
-  }
-
-  .card-head .btn-primary {
-    align-self: stretch;
-    text-align: center;
-  }
-}
 
 @media (max-width: 480px) {
-  .dash-shortcut {
-    flex: 1 1 100%;
-  }
-
-  .kpi-card {
-    padding: 12px;
-  }
-
-  .mine-incident-bar-row {
-    grid-template-columns: 1fr;
-    gap: 4px;
-  }
-
-  .mine-incident-bar-track {
-    grid-column: 1 / -1;
-  }
 
   .mine-incident-bar-value {
     justify-self: start;
-  }
-}
-
-/* ── Reports card tables ───────────────────────────────────── */
-@media (max-width: 768px) {
-  .reports-page {
-    padding: 0;
-  }
-
-  .reports-table-wrap {
-    overflow: visible;
-    border: none;
-  }
-
-  .reports-table-wrap table,
-  .reports-table-wrap thead,
-  .reports-table-wrap tbody,
-  .reports-table-wrap th,
-  .reports-table-wrap td,
-  .reports-table-wrap tr,
-  .reports-table-wrap tfoot {
-    display: block;
-    width: 100%;
-  }
-
-  .reports-table-wrap thead {
-    display: none;
-  }
-
-  .reports-table-wrap tbody tr {
-    border: 1px solid #f0eeea;
-    border-radius: 10px;
-    margin-bottom: 10px;
-    padding: 10px 12px;
-    background: #fff;
-  }
-
-  .reports-table-wrap tbody tr:hover {
-    background: #fff;
-  }
-
-  .reports-table-wrap tbody tr:nth-child(even) {
-    background: #fcfcfb;
-  }
-
-  .reports-table-wrap td {
-    display: flex;
-    justify-content: space-between;
-    gap: 10px;
-    align-items: flex-start;
-    border: none;
-    padding: 6px 0;
-    text-align: right;
-  }
-
-  .reports-table-wrap td::before {
-    content: attr(data-label);
-    font-weight: 700;
-    color: var(--rma-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    font-size: 0.64rem;
-    text-align: left;
-    flex-shrink: 0;
-  }
-
-  .reports-table-wrap td[data-label='']::before,
-  .reports-table-wrap td:not([data-label])::before {
-    display: none;
-  }
-
-  .reports-table-wrap tfoot {
-    display: none;
-  }
-
-  .reports-table-head {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-  }
-
-  .reports-kpi-grid,
-  .reports-kpi-grid--supply,
-  .reports-kpi-grid--expenses,
-  .reports-kpi-grid--invoices {
-    grid-template-columns: 1fr 1fr;
-  }
-}
-
-@media (max-width: 480px) {
-  .reports-kpi-grid,
-  .reports-kpi-grid--supply,
-  .reports-kpi-grid--expenses,
-  .reports-kpi-grid--invoices {
-    grid-template-columns: 1fr;
   }
 }
 
@@ -421,4 +239,3 @@
   }
 }
 
-/* ── Petty cash tables on small screens — see pettyCashPage.css ── */

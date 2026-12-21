@@ -21,6 +21,13 @@ import { formatPortalUserName } from '../utils/userDisplayName';
 import { formatExpenseAmount, formatRwf } from '../utils/currencyFormat';
 import { formatMemberRoles, memberHasRole } from '../utils/memberRoles';
 import {
+  MINING_CATEGORIES,
+  MINING_CATEGORY_NOT_SET,
+  countMiningCategories,
+  memberMiningCategory,
+  miningCategoryLabel,
+} from '../utils/miningCategory';
+import {
   formatLicenseExpiryDate,
   formatLicenseExpiryStatus,
   getMemberWorstLicenseStatus,
@@ -40,8 +47,20 @@ import { exportUmusanzuPdf } from '../utils/umusanzuPdf';
 import PdfViewerModal from '../components/PdfViewerModal';
 import { downloadFieldVisitPdf, fetchFieldVisitPdfBlob } from '../services/fieldVisitService';
 import { ApiError } from '../services/userService';
-import './membersPage.css';
-import './reportsPage.css';
+import {
+  Alert,
+  Badge,
+  EmptyState,
+  Icon,
+  IconButton,
+  SkeletonRows,
+  Spinner,
+  btn,
+  cx,
+  inputBase,
+} from '../components/ui/tw';
+
+/* Styled with Tailwind — shared pieces live in components/ui/tw.js. */
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const EXPENSE_STATUSES = ['PENDING_FINANCE', 'PENDING_EXSEC', 'PENDING_CHAIRMAN', 'APPROVED', 'REJECTED'];
@@ -65,20 +84,20 @@ function normalizeMemberStatus(status) {
   return status || '—';
 }
 
-function memberStatusClass(status) {
+function memberStatusTone(status) {
   const s = String(status || '').toLowerCase();
-  if (s === 'active') return 'reports-status reports-status--active';
-  if (s === 'pending') return 'reports-status reports-status--pending';
-  if (s === 'inactive') return 'reports-status reports-status--inactive';
-  return 'reports-status';
+  if (s === 'active') return 'success';
+  if (s === 'pending') return 'warning';
+  if (s === 'inactive') return 'neutral';
+  return 'neutral';
 }
 
-function expenseStatusClass(status) {
+function expenseStatusTone(status) {
   const s = String(status || '').toUpperCase();
-  if (s === 'APPROVED') return 'reports-status reports-status--active';
-  if (s === 'REJECTED') return 'reports-status reports-status--rejected';
-  if (s === 'PENDING_FINANCE' || s === 'PENDING_EXSEC' || s === 'PENDING_CHAIRMAN') return 'reports-status reports-status--pending';
-  return 'reports-status';
+  if (s === 'APPROVED') return 'success';
+  if (s === 'REJECTED') return 'danger';
+  if (s === 'PENDING_FINANCE' || s === 'PENDING_EXSEC' || s === 'PENDING_CHAIRMAN') return 'warning';
+  return 'neutral';
 }
 
 function normalizeInvoiceMonth(value) {
@@ -94,13 +113,13 @@ function invoiceStatusLabel(status) {
   return normalizeStatus(status);
 }
 
-function invoiceStatusClass(status) {
+function invoiceStatusTone(status) {
   const s = String(status || '').toUpperCase();
-  if (s === 'PAID') return 'reports-status reports-status--active';
-  if (s === 'OVERDUE' || s === 'REJECTED') return 'reports-status reports-status--rejected';
-  if (s === 'PARTIALLY_PAID' || s === 'ISSUED') return 'reports-status reports-status--pending';
-  if (s === 'CANCELLED') return 'reports-status reports-status--inactive';
-  return 'reports-status reports-status--inactive';
+  if (s === 'PAID') return 'success';
+  if (s === 'OVERDUE' || s === 'REJECTED') return 'danger';
+  if (s === 'PARTIALLY_PAID' || s === 'ISSUED') return 'warning';
+  if (s === 'CANCELLED') return 'neutral';
+  return 'neutral';
 }
 
 function monthLabel(yyyyMm) {
@@ -241,6 +260,7 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
   const [memberStatus, setMemberStatus] = useState('');
   const [memberDistrict, setMemberDistrict] = useState('');
   const [memberRole, setMemberRole] = useState('');
+  const [memberCategory, setMemberCategory] = useState('');
   const [fieldVisitMemberId, setFieldVisitMemberId] = useState('');
   const [fieldVisitGeologistId, setFieldVisitGeologistId] = useState('');
   const [envInspectionMemberId, setEnvInspectionMemberId] = useState('');
@@ -254,7 +274,6 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
   const [invoiceReceivables, setInvoiceReceivables] = useState(null);
   const [invoiceDataLoading, setInvoiceDataLoading] = useState(false);
   const [pdfViewer, setPdfViewer] = useState(null);
-  const [actionFieldVisitRow, setActionFieldVisitRow] = useState(null);
 
   function closePdfViewer() {
     setPdfViewer((prev) => {
@@ -359,6 +378,7 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
         const statusOk = !memberStatus || String(m.status || '').toUpperCase() === memberStatus;
         const districtOk = !memberDistrict || String(m.district || '').trim() === memberDistrict;
         const roleOk = !memberRole || memberHasRole(m, memberRole);
+        const categoryOk = !memberCategory || memberMiningCategory(m) === memberCategory;
         const licenseOk = memberMatchesLicenseFilter(m, memberLicenseFilter);
         const queryOk = !q || [
           m.companyName,
@@ -372,12 +392,13 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
           m.miningLicenseNumber,
           m.traderLicenseNumber,
           formatMemberRoles(m),
+          memberMiningCategory(m) ? miningCategoryLabel(m.miningCategory) : null,
           formatLicenseExpiryStatus(getMemberWorstLicenseStatus(m)),
         ].filter(Boolean).some((v) => String(v).toLowerCase().includes(q));
-        return statusOk && districtOk && roleOk && licenseOk && queryOk;
+        return statusOk && districtOk && roleOk && categoryOk && licenseOk && queryOk;
       })
       .sort((a, b) => String(a.companyName || '').localeCompare(String(b.companyName || '')));
-  }, [members, memberStatus, memberDistrict, memberRole, memberLicenseFilter, query]);
+  }, [members, memberStatus, memberDistrict, memberRole, memberCategory, memberLicenseFilter, query]);
 
   const expenseRows = useMemo(() => {
     const rows = scopedExpenses.filter((e) => {
@@ -790,7 +811,15 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
         else if (entry.status === 'EXPIRING_SOON') expiringSoon += 1;
       });
     });
-    return { active, districts: districts.size, mining, traders, expired, expiringSoon };
+    return {
+      active,
+      districts: districts.size,
+      mining,
+      traders,
+      expired,
+      expiringSoon,
+      categories: countMiningCategories(memberRows),
+    };
   }, [memberRows]);
 
   const selected = useMemo(() => {
@@ -830,6 +859,7 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
         kpiMode: 'members',
         columns: [
           { key: 'company', label: 'Company' },
+          { key: 'category', label: 'Category' },
           { key: 'tin', label: 'TIN' },
           { key: 'miningLicense', label: 'Mining license' },
           { key: 'miningExpiry', label: 'Mining expiry' },
@@ -848,6 +878,7 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
           const worst = getMemberWorstLicenseStatus(m);
           return {
             company: m.companyName || '—',
+            category: memberMiningCategory(m) ? miningCategoryLabel(m.miningCategory) : '—',
             tin: m.tinNumber || '—',
             miningLicense: m.miningLicenseNumber || '—',
             miningExpiry: memberHasRole(m, 'MINING_COMPANY') ? formatLicenseExpiryDate(m.miningLicenseExpiry) : '—',
@@ -1156,6 +1187,9 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
         Status: memberStatus ? normalizeMemberStatus(memberStatus) : 'All',
         District: memberDistrict || 'All',
         'Member role': MEMBER_ROLE_FILTERS.find((r) => r.value === memberRole)?.label || 'All roles',
+        'Mining category': memberCategory
+          ? (memberCategory === MINING_CATEGORY_NOT_SET ? 'Not specified' : miningCategoryLabel(memberCategory))
+          : 'All',
         'License status': memberLicenseFilter
           ? ({
               ATTENTION: 'Needs attention',
@@ -1196,6 +1230,19 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
         'Mine engineer': activeTab === 'mining-incidents' ? engineer?.name || 'All' : preparerName,
       };
     }
+    if (isRecoveryCaseTab(activeTab)) {
+      const member = recoveryCaseMemberOptions.find((m) => String(m.id) === String(recoveryCaseMemberId));
+      const officer = recoveryCaseOfficerOptions.find((o) => String(o.id) === String(recoveryCaseOfficerId));
+      return {
+        ...base,
+        Month: monthLabel(month) || 'All',
+        'Mineral trader': member?.name || 'All',
+        'Recovery officer': activeTab === 'recovery-cases' ? officer?.name || 'All' : preparerName,
+      };
+    }
+    if (activeTab === 'invoices') {
+      return { ...base, Month: monthLabel(month) || 'All' };
+    }
     return {
       ...base,
       Month: monthLabel(month) || 'All',
@@ -1216,6 +1263,7 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
     memberStatus,
     memberDistrict,
     memberRole,
+    memberCategory,
     memberLicenseFilter,
     fieldVisitMemberId,
     fieldVisitGeologistId,
@@ -1229,6 +1277,10 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
     miningIncidentEngineerId,
     miningIncidentMemberOptions,
     miningIncidentEngineerOptions,
+    recoveryCaseMemberId,
+    recoveryCaseOfficerId,
+    recoveryCaseMemberOptions,
+    recoveryCaseOfficerOptions,
     status,
     category,
     miningCompanies,
@@ -1242,7 +1294,7 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
       return Boolean(supplySellerId || supplyBuyerId || supplyMineralId);
     }
     if (activeTab === 'members') {
-      return Boolean(memberStatus || memberDistrict || memberRole || memberLicenseFilter);
+      return Boolean(memberStatus || memberDistrict || memberRole || memberCategory || memberLicenseFilter);
     }
     if (isFieldVisitTab(activeTab)) {
       return Boolean(fieldVisitMemberId || fieldVisitGeologistId);
@@ -1253,11 +1305,14 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
     if (isMiningIncidentTab(activeTab)) {
       return Boolean(miningIncidentMemberId || miningIncidentEngineerId);
     }
+    if (isRecoveryCaseTab(activeTab)) {
+      return Boolean(recoveryCaseMemberId || recoveryCaseOfficerId);
+    }
     if (isExpenseTab(activeTab)) {
       return Boolean(status || category);
     }
     return false;
-  }, [activeTab, query, supplySellerId, supplyBuyerId, supplyMineralId, memberStatus, memberDistrict, memberRole, memberLicenseFilter, fieldVisitMemberId, fieldVisitGeologistId, envInspectionMemberId, envInspectionStaffId, miningIncidentMemberId, miningIncidentEngineerId, status, category]);
+  }, [activeTab, query, supplySellerId, supplyBuyerId, supplyMineralId, memberStatus, memberDistrict, memberRole, memberCategory, memberLicenseFilter, fieldVisitMemberId, fieldVisitGeologistId, envInspectionMemberId, envInspectionStaffId, miningIncidentMemberId, miningIncidentEngineerId, recoveryCaseMemberId, recoveryCaseOfficerId, status, category]);
 
   function resetFilters() {
     setQuery('');
@@ -1266,6 +1321,7 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
     setMemberStatus('');
     setMemberDistrict('');
     setMemberRole('');
+    setMemberCategory('');
     setMemberLicenseFilter('');
     setFieldVisitMemberId('');
     setFieldVisitGeologistId('');
@@ -1273,6 +1329,8 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
     setEnvInspectionStaffId('');
     setMiningIncidentMemberId('');
     setMiningIncidentEngineerId('');
+    setRecoveryCaseMemberId('');
+    setRecoveryCaseOfficerId('');
     setSupplySellerId('');
     setSupplyBuyerId('');
     setSupplyMineralId('');
@@ -1366,648 +1424,639 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
           ? 'Search site, location, notes, staff…'
           : isMiningIncidentTab(activeTab)
             ? 'Search company, type, severity, location…'
-            : isExpenseTab(activeTab)
-        ? 'Search staff, reviewer, category, notes…'
-        : activeTab === 'invoices'
-          ? 'Search trader, reference, mineral…'
-          : 'Search current report…';
+            : isRecoveryCaseTab(activeTab)
+              ? 'Search reference, trader, officer, type…'
+              : isExpenseTab(activeTab)
+                ? 'Search staff, reviewer, category, notes…'
+                : activeTab === 'invoices'
+                  ? 'Search trader, reference, mineral…'
+                  : 'Search current report…';
 
-  const showTableTotals = selected.kpiMode === 'financial' || selected.kpiMode === 'supply'
-    || selected.kpiMode === 'expenses' || selected.kpiMode === 'invoices';
+  const tableLoading = (overviewLoading || (invoiceDataLoading && activeTab === 'invoices' && canViewReportInvoices))
+    && selected.rows.length === 0;
 
-  function statusBadgeClass(col, row) {
-    if (col.badgeKind === 'expense') return expenseStatusClass(row.statusRaw);
-    if (col.badgeKind === 'invoice') return invoiceStatusClass(row.statusRaw);
-    return memberStatusClass(row.statusRaw);
+  /** Column key → formatted total shown in the table footer (null = no footer). */
+  const footerTotals = useMemo(() => {
+    if (selected.rows.length === 0) return null;
+    const money = (v) => formatRwf(v, { maximumFractionDigits: 0 });
+    if (activeTab === 'supply') {
+      return { quantity: formatQty(selected.totalQuantity), total: money(selected.totalAmount) };
+    }
+    if (selected.kpiMode === 'expenses') return { amount: money(selected.totalAmount) };
+    if (selected.kpiMode === 'invoices') {
+      return canViewReportInvoices ? { billable: money(selected.totalAmount) } : { due: money(selected.totalAmount) };
+    }
+    if (selected.kpiMode === 'recovery-cases') {
+      return {
+        expected: money(selected.recoveryCaseStats.expected),
+        outstanding: money(selected.recoveryCaseStats.outstanding),
+      };
+    }
+    return null;
+  }, [activeTab, selected, canViewReportInvoices]);
+
+  const kpis = useMemo(() => {
+    const n = (v) => Number(v || 0).toLocaleString();
+    const money = (v) => formatRwf(v, { maximumFractionDigits: 0 });
+    switch (selected.kpiMode) {
+      case 'members':
+        return [
+          { label: 'Members shown', value: n(selected.rows.length), icon: 'users', accent: true },
+          { label: 'Active', value: n(memberStats.active), icon: 'check', tone: 'success' },
+          { label: 'Districts', value: n(memberStats.districts), icon: 'pin' },
+          { label: 'Expired licenses', value: n(memberStats.expired), icon: 'alert', tone: memberStats.expired ? 'danger' : 'default' },
+          { label: 'Expiring soon', value: n(memberStats.expiringSoon), icon: 'clock', tone: memberStats.expiringSoon ? 'warning' : 'default' },
+        ];
+      case 'expenses':
+        return [
+          { label: 'Total requested', value: money(selected.expenseStats.totalAmount), icon: 'wallet', accent: true },
+          { label: 'Requests', value: n(selected.expenseStats.total), icon: 'receipt' },
+          { label: 'Approved', value: n(selected.expenseStats.approved), icon: 'check', tone: 'success', hint: money(selected.expenseStats.approvedAmount) },
+          { label: 'Pending', value: n(selected.expenseStats.pending), icon: 'clock', tone: 'warning' },
+          { label: 'Rejected', value: n(selected.expenseStats.rejected), icon: 'close', tone: selected.expenseStats.rejected ? 'danger' : 'default' },
+        ];
+      case 'invoices':
+        return [
+          { label: canViewReportInvoices ? 'Billable' : 'Amount due', value: money(selected.invoiceStats.billableTotal), icon: 'file', accent: true },
+          { label: canViewReportInvoices ? 'Traders' : 'Invoices', value: n(selected.invoiceStats.traders), icon: 'users' },
+          { label: 'Collected', value: money(selected.invoiceStats.collected), icon: 'check', tone: 'success' },
+          { label: 'Outstanding', value: money(selected.invoiceStats.outstanding), icon: 'wallet', tone: selected.invoiceStats.outstanding ? 'warning' : 'default' },
+          { label: 'Overdue', value: n(selected.invoiceStats.overdueCount), icon: 'alert', tone: selected.invoiceStats.overdueCount ? 'danger' : 'default' },
+        ];
+      case 'supply':
+        return [
+          { label: 'Total quantity', value: `${formatQty(umusanzuReport.totalQuantity)} kg`, icon: 'truck', accent: true },
+          { label: 'Deliveries', value: n(umusanzuReport.transactionCount), icon: 'list' },
+          { label: 'Minerals', value: n(umusanzuReport.mineralCount), icon: 'grid' },
+          { label: 'Contribution value', value: money(umusanzuReport.totalAmount), icon: 'wallet', tone: 'success' },
+        ];
+      case 'field-visits':
+        return [
+          { label: 'Visits', value: n(selected.fieldVisitStats.total), icon: 'pin', accent: true },
+          { label: 'Mining sites', value: n(selected.fieldVisitStats.sites), icon: 'grid' },
+          ...(activeTab === 'field-visits' ? [{ label: 'Geologists', value: n(selected.fieldVisitStats.geologists), icon: 'users' }] : []),
+          { label: 'With GPS', value: n(selected.fieldVisitStats.withGps), icon: 'pin', tone: 'success' },
+          { label: 'With PDF report', value: n(selected.fieldVisitStats.withPdf), icon: 'file' },
+        ];
+      case 'environmental-inspections':
+        return [
+          { label: 'Inspections', value: n(selected.envInspectionStats.total), icon: 'leaf', accent: true },
+          { label: 'Mining sites', value: n(selected.envInspectionStats.sites), icon: 'grid' },
+          ...(activeTab === 'environmental-inspections' ? [{ label: 'Environmentalists', value: n(selected.envInspectionStats.staff), icon: 'users' }] : []),
+          { label: 'Locations', value: n(selected.envInspectionStats.villages), icon: 'pin' },
+        ];
+      case 'mining-incidents':
+        return [
+          { label: 'Incidents', value: n(selected.miningIncidentStats.total), icon: 'shield', accent: true },
+          { label: 'Mining companies', value: n(selected.miningIncidentStats.sites), icon: 'grid' },
+          ...(activeTab !== 'my-mining-incidents' ? [{ label: 'Mine engineers', value: n(selected.miningIncidentStats.engineers), icon: 'users' }] : []),
+          { label: 'Persons injured', value: n(selected.miningIncidentStats.injured), icon: 'alert', tone: selected.miningIncidentStats.injured ? 'warning' : 'default' },
+          { label: 'Fatalities', value: n(selected.miningIncidentStats.fatalities), icon: 'alert', tone: selected.miningIncidentStats.fatalities ? 'danger' : 'default' },
+        ];
+      case 'recovery-cases':
+        return [
+          { label: 'Cases', value: n(selected.recoveryCaseStats.total), icon: 'refresh', accent: true },
+          { label: 'Mineral traders', value: n(selected.recoveryCaseStats.companies), icon: 'users' },
+          ...(activeTab === 'recovery-cases' ? [{ label: 'Recovery officers', value: n(selected.recoveryCaseStats.officers), icon: 'users' }] : []),
+          { label: 'Expected', value: money(selected.recoveryCaseStats.expected), icon: 'wallet' },
+          { label: 'Outstanding', value: money(selected.recoveryCaseStats.outstanding), icon: 'alert', tone: selected.recoveryCaseStats.outstanding ? 'danger' : 'default' },
+        ];
+      default:
+        return [];
+    }
+  }, [selected, memberStats, umusanzuReport, activeTab, canViewReportInvoices]);
+
+  function badgeTone(col, row) {
+    if (col.badgeKind === 'expense') return expenseStatusTone(row.statusRaw);
+    if (col.badgeKind === 'invoice') return invoiceStatusTone(row.statusRaw);
+    return memberStatusTone(row.statusRaw);
   }
 
+  function renderCell(col, row) {
+    const value = row[col.key];
+    const text = value == null || value === '' ? '—' : String(value);
+    if (col.isRowAction) {
+      return row.hasPdf ? (
+        <div className="flex justify-end gap-0.5">
+          <IconButton icon="eye" label={`View report for ${row.site || 'visit'}`} onClick={() => openFieldVisitPdfViewer(row)} />
+          <IconButton
+            icon="download"
+            label={`Download report for ${row.site || 'visit'}`}
+            onClick={() => downloadFieldVisitPdf(row.visitId, row.reportFileName || 'geology-report.pdf')}
+          />
+        </div>
+      ) : <span className="text-ink-faint">—</span>;
+    }
+    if (col.badge) return <Badge tone={badgeTone(col, row)} dot>{text}</Badge>;
+    if (col.key === 'fatalities' && Number(value) > 0) return <span className="font-bold text-danger">{text}</span>;
+    if (col.key === 'injured' && Number(value) > 0) return <span className="font-bold text-warning">{text}</span>;
+    if (col.key === 'report' && row.hasPdf) {
+      return (
+        <span className="inline-flex max-w-[200px] items-center gap-1.5 text-primary" title={text}>
+          <Icon name="file" className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">{text}</span>
+        </span>
+      );
+    }
+    if (text === '—' || text === 'N/A') return <span className="text-ink-faint">{text}</span>;
+    if (LONG_TEXT_KEYS.has(col.key)) {
+      return <span className="block max-w-[260px] truncate" title={text}>{text}</span>;
+    }
+    return text;
+  }
+
+  const isSupply = activeTab === 'supply';
+  const reportIcon = TAB_ICONS[activeTab] || 'chart';
+  const titleKey = TITLE_KEYS.find((k) => selected.columns.some((c) => c.key === k)) || selected.columns[0]?.key;
+  const badgeCol = selected.columns.find((c) => c.badge);
+  const dateCol = selected.columns.find((c) => c.key === 'date' || c.key === 'month');
+  const thClass = 'whitespace-nowrap px-4 py-3 text-xs font-semibold uppercase tracking-wide text-ink-muted';
+  const selectClass = cx(inputBase, 'h-10 cursor-pointer px-3');
+
   return (
-    <main className={`reports-page${embedded ? ' reports-embedded' : ''}`}>
-      <section className="reports-shell">
-        <div className="reports-toolbar">
-          {hasActiveFilters ? (
-            <button type="button" className="reports-clear-filters" onClick={resetFilters}>
-              Clear filters
+    <main
+      className={cx(
+        'tw w-full font-sans text-ink',
+        // Embedded: fill the dashboard column under the top bar and scroll on its own.
+        embedded ? 'min-h-0 min-w-0 flex-1 overflow-y-auto p-3 sm:p-5' : 'min-h-screen bg-canvas p-4 sm:p-7'
+      )}
+    >
+      <div className="mx-auto flex max-w-[1280px] flex-col gap-5">
+        {/* Header */}
+        <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div className="min-w-0">
+            <h2 className="m-0 text-2xl font-bold tracking-tight text-ink-heading">Reports</h2>
+            <p className="m-0 mt-1 text-sm text-ink-muted">
+              Filter RMA records and export them to Excel or PDF. Prepared by{' '}
+              <span className="font-semibold text-ink-heading">{preparerName}</span> · {formatRoleLabel(role)}
+            </p>
+          </div>
+          <div className="flex shrink-0 flex-wrap gap-2">
+            <button type="button" className={btn('secondary')} onClick={() => exportCurrent('excel')} disabled={selected.rows.length === 0}>
+              <Icon name="grid" /> Export Excel
             </button>
-          ) : (
-            <span className="reports-toolbar-spacer" aria-hidden="true" />
-          )}
-          <div className="reports-header-actions">
-            {activeTab === 'supply' ? (
+            {isSupply ? (
               <button
                 type="button"
-                className="btn-primary"
+                className={btn('primary')}
                 onClick={exportUmusanzuCertificate}
                 disabled={exportingUmusanzu || !selectedMiningCompany}
                 title={!selectedMiningCompany ? 'Select a mining company to download the certificate' : 'Download UMUSANZU certificate'}
-                aria-label={!selectedMiningCompany ? 'Download certificate — select a mining company first' : 'Download UMUSANZU certificate'}
               >
-                {exportingUmusanzu ? 'Generating…' : 'UMUSANZU PDF'}
+                {exportingUmusanzu ? <Spinner /> : <Icon name="download" />}
+                {exportingUmusanzu ? 'Generating…' : 'UMUSANZU certificate'}
               </button>
-            ) : null}
-            <button type="button" className="btn-secondary" onClick={() => exportCurrent('excel')}>
-              Excel
-            </button>
-            {activeTab !== 'supply' ? (
-              <button type="button" className="btn-primary" onClick={() => exportCurrent('pdf')}>
-                PDF
+            ) : (
+              <button type="button" className={btn('primary')} onClick={() => exportCurrent('pdf')} disabled={selected.rows.length === 0}>
+                <Icon name="download" /> Export PDF
+              </button>
+            )}
+          </div>
+        </header>
+
+        {/* Report categories */}
+        {tabs.length > 1 ? (
+          <>
+            {/* Phones: a dropdown instead of a sideways-scrolling strip */}
+            <label className="flex flex-col gap-1.5 md:hidden">
+              <span className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Report</span>
+              <div className="relative">
+                <span className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-primary">
+                  <Icon name={TAB_ICONS[activeTab] || 'chart'} />
+                </span>
+                <select
+                  value={activeTab}
+                  onChange={(e) => onTabChange(e.target.value)}
+                  className={cx(inputBase, 'h-11 cursor-pointer pl-10 pr-3 font-semibold')}
+                >
+                  {tabs.map((tab) => <option key={tab} value={tab}>{tabLabel(tab)}</option>)}
+                </select>
+              </div>
+            </label>
+
+            {/* Tablet / desktop: underline tabs that wrap instead of scrolling */}
+            <nav className="hidden flex-wrap gap-x-1 border-b border-border md:flex" aria-label="Report categories">
+              {tabs.map((tab) => {
+                const active = activeTab === tab;
+                return (
+                  <button
+                    type="button"
+                    key={tab}
+                    onClick={() => onTabChange(tab)}
+                    aria-current={active ? 'page' : undefined}
+                    title={tabLabel(tab)}
+                    className={cx(
+                      '-mb-px inline-flex cursor-pointer items-center gap-2 whitespace-nowrap border-0 border-b-2 border-solid bg-transparent px-3 pb-3 pt-2 text-sm font-semibold transition',
+                      'focus:outline-none focus-visible:rounded-t-lg focus-visible:bg-primary-soft',
+                      active
+                        ? 'border-primary text-primary'
+                        : 'border-transparent text-ink-muted hover:border-border-strong hover:text-ink-heading'
+                    )}
+                  >
+                    <Icon name={TAB_ICONS[tab] || 'chart'} className={cx('h-4 w-4', active ? 'text-primary' : 'text-ink-faint')} />
+                    {SHORT_TAB_LABELS[tab] || tabLabel(tab)}
+                  </button>
+                );
+              })}
+            </nav>
+          </>
+        ) : null}
+
+        {exportError ? <Alert onDismiss={() => setExportError('')}>{exportError}</Alert> : null}
+
+        {/* Filters */}
+        <section className="rounded-rma-lg border border-border bg-surface p-4 shadow-rma sm:p-5">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <h3 className="m-0 inline-flex items-center gap-2 text-sm font-bold text-ink-heading">
+              <Icon name="filter" className="h-4 w-4 text-ink-muted" /> Filters
+            </h3>
+            {hasActiveFilters ? (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-xs font-semibold text-primary hover:underline"
+              >
+                <Icon name="close" className="h-3.5 w-3.5" /> Clear filters
               </button>
             ) : null}
           </div>
-        </div>
-
-        <section className="reports-tabs" aria-label="Report categories">
-          {tabs.map((tab) => (
-            <button
-              type="button"
-              key={tab}
-              className={`reports-tab${activeTab === tab ? ' is-active' : ''}`}
-              onClick={() => onTabChange(tab)}
-            >
-              {tabLabel(tab)}
-            </button>
-          ))}
-        </section>
-
-        {exportError ? <p className="reports-export-error" role="alert">{exportError}</p> : null}
-
-        {overviewLoading ? (
-          <p className="reports-loading-banner" role="status">Loading report data…</p>
-        ) : null}
-
-        <section className="reports-filters-card">
-          <div className={`reports-filters${activeTab === 'supply' ? ' reports-filters--supply' : ''}`}>
-            {activeTab === 'supply' ? (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {isSupply ? (
               <>
-                <label className="reports-filter">
-                  <span>From</span>
-                  <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
-                </label>
-                <label className="reports-filter">
-                  <span>To</span>
-                  <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
-                </label>
-                <label className="reports-filter">
-                  <span>Mining company</span>
-                  <select value={supplySellerId} onChange={(e) => { setSupplySellerId(e.target.value); setExportError(''); }}>
+                <FilterField label="From">
+                  <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className={selectClass} />
+                </FilterField>
+                <FilterField label="To">
+                  <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className={selectClass} />
+                </FilterField>
+                <FilterField label="Mining company">
+                  <select value={supplySellerId} onChange={(e) => { setSupplySellerId(e.target.value); setExportError(''); }} className={selectClass}>
                     <option value="">Select mining company…</option>
-                    {miningCompanies.map((m) => (
-                      <option key={m.id} value={m.id}>{m.companyName}</option>
-                    ))}
+                    {miningCompanies.map((m) => <option key={m.id} value={m.id}>{m.companyName}</option>)}
                   </select>
-                </label>
-                <label className="reports-filter">
-                  <span>Mineral trader</span>
-                  <select value={supplyBuyerId} onChange={(e) => setSupplyBuyerId(e.target.value)}>
+                </FilterField>
+                <FilterField label="Mineral trader">
+                  <select value={supplyBuyerId} onChange={(e) => setSupplyBuyerId(e.target.value)} className={selectClass}>
                     <option value="">All traders</option>
-                    {mineralTraders.map((m) => (
-                      <option key={m.id} value={m.id}>{m.companyName}</option>
-                    ))}
+                    {mineralTraders.map((m) => <option key={m.id} value={m.id}>{m.companyName}</option>)}
                   </select>
-                </label>
-                <label className="reports-filter">
-                  <span>Mineral</span>
-                  <select value={supplyMineralId} onChange={(e) => setSupplyMineralId(e.target.value)}>
+                </FilterField>
+                <FilterField label="Mineral">
+                  <select value={supplyMineralId} onChange={(e) => setSupplyMineralId(e.target.value)} className={selectClass}>
                     <option value="">All minerals</option>
-                    {minerals.map((m) => (
-                      <option key={m.id} value={m.id}>{m.name}</option>
-                    ))}
+                    {minerals.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
                   </select>
-                </label>
+                </FilterField>
               </>
             ) : null}
             {usesMonthFilter(activeTab) ? (
-              <label className="reports-filter">
-                <span>Month</span>
-                <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} />
-              </label>
+              <FilterField label="Month">
+                <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className={selectClass} />
+              </FilterField>
             ) : null}
             {activeTab === 'members' ? (
               <>
-                <label className="reports-filter">
-                  <span>Status</span>
-                  <select value={memberStatus} onChange={(e) => setMemberStatus(e.target.value)}>
+                <FilterField label="Status">
+                  <select value={memberStatus} onChange={(e) => setMemberStatus(e.target.value)} className={selectClass}>
                     <option value="">All statuses</option>
-                    {MEMBER_STATUSES.map((s) => (
-                      <option key={s} value={s}>{normalizeMemberStatus(s)}</option>
-                    ))}
+                    {MEMBER_STATUSES.map((s) => <option key={s} value={s}>{normalizeMemberStatus(s)}</option>)}
                   </select>
-                </label>
-                <label className="reports-filter">
-                  <span>District</span>
-                  <select value={memberDistrict} onChange={(e) => setMemberDistrict(e.target.value)}>
+                </FilterField>
+                <FilterField label="District">
+                  <select value={memberDistrict} onChange={(e) => setMemberDistrict(e.target.value)} className={selectClass}>
                     <option value="">All districts</option>
-                    {districtOptions.map((d) => (
-                      <option key={d} value={d}>{d}</option>
-                    ))}
+                    {districtOptions.map((d) => <option key={d} value={d}>{d}</option>)}
                   </select>
-                </label>
-                <label className="reports-filter">
-                  <span>Role</span>
-                  <select value={memberRole} onChange={(e) => setMemberRole(e.target.value)}>
-                    {MEMBER_ROLE_FILTERS.map((r) => (
-                      <option key={r.value || 'all'} value={r.value}>{r.label}</option>
-                    ))}
+                </FilterField>
+                <FilterField label="Role">
+                  <select value={memberRole} onChange={(e) => setMemberRole(e.target.value)} className={selectClass}>
+                    {MEMBER_ROLE_FILTERS.map((r) => <option key={r.value || 'all'} value={r.value}>{r.label}</option>)}
                   </select>
-                </label>
-                <label className="reports-filter">
-                  <span>License</span>
-                  <select value={memberLicenseFilter} onChange={(e) => setMemberLicenseFilter(e.target.value)}>
+                </FilterField>
+                <FilterField label="Mining category">
+                  <select value={memberCategory} onChange={(e) => setMemberCategory(e.target.value)} className={selectClass}>
+                    <option value="">All categories</option>
+                    {MINING_CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+                    <option value={MINING_CATEGORY_NOT_SET}>Not specified</option>
+                  </select>
+                </FilterField>
+                <FilterField label="License">
+                  <select value={memberLicenseFilter} onChange={(e) => setMemberLicenseFilter(e.target.value)} className={selectClass}>
                     <option value="">All licenses</option>
                     <option value="ATTENTION">Needs attention</option>
                     <option value="EXPIRED">Expired</option>
                     <option value="EXPIRING_SOON">Expiring soon (60 days)</option>
                     <option value="VALID">Valid</option>
                   </select>
-                </label>
+                </FilterField>
               </>
             ) : null}
             {isExpenseTab(activeTab) ? (
-              <label className="reports-filter">
-                <span>Status</span>
-                <select value={status} onChange={(e) => setStatus(e.target.value)}>
-                  <option value="">All statuses</option>
-                  {EXPENSE_STATUSES.map((s) => <option key={s} value={s}>{normalizeStatus(s)}</option>)}
-                </select>
-              </label>
-            ) : null}
-            {isExpenseTab(activeTab) ? (
-              <label className="reports-filter">
-                <span>Category</span>
-                <select value={category} onChange={(e) => setCategory(e.target.value)}>
-                  <option value="">All categories</option>
-                  {CATEGORIES.map((c) => <option key={c} value={c}>{c.replace(/_/g, ' ')}</option>)}
-                </select>
-              </label>
+              <>
+                <FilterField label="Status">
+                  <select value={status} onChange={(e) => setStatus(e.target.value)} className={selectClass}>
+                    <option value="">All statuses</option>
+                    {EXPENSE_STATUSES.map((s) => <option key={s} value={s}>{normalizeStatus(s)}</option>)}
+                  </select>
+                </FilterField>
+                <FilterField label="Category">
+                  <select value={category} onChange={(e) => setCategory(e.target.value)} className={selectClass}>
+                    <option value="">All categories</option>
+                    {CATEGORIES.map((c) => <option key={c} value={c}>{c.replace(/_/g, ' ')}</option>)}
+                  </select>
+                </FilterField>
+              </>
             ) : null}
             {isFieldVisitTab(activeTab) ? (
-              <label className="reports-filter">
-                <span>Mining site</span>
-                <select value={fieldVisitMemberId} onChange={(e) => setFieldVisitMemberId(e.target.value)}>
+              <FilterField label="Mining site">
+                <select value={fieldVisitMemberId} onChange={(e) => setFieldVisitMemberId(e.target.value)} className={selectClass}>
                   <option value="">All sites</option>
-                  {fieldVisitMemberOptions.map((m) => (
-                    <option key={m.id} value={m.id}>{m.name}</option>
-                  ))}
+                  {fieldVisitMemberOptions.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
                 </select>
-              </label>
+              </FilterField>
             ) : null}
             {activeTab === 'field-visits' ? (
-              <label className="reports-filter">
-                <span>Geologist</span>
-                <select value={fieldVisitGeologistId} onChange={(e) => setFieldVisitGeologistId(e.target.value)}>
+              <FilterField label="Geologist">
+                <select value={fieldVisitGeologistId} onChange={(e) => setFieldVisitGeologistId(e.target.value)} className={selectClass}>
                   <option value="">All geologists</option>
-                  {fieldVisitGeologistOptions.map((g) => (
-                    <option key={g.id} value={g.id}>{g.name}</option>
-                  ))}
+                  {fieldVisitGeologistOptions.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
                 </select>
-              </label>
+              </FilterField>
             ) : null}
             {isEnvInspectionTab(activeTab) ? (
-              <label className="reports-filter">
-                <span>Mining site</span>
-                <select value={envInspectionMemberId} onChange={(e) => setEnvInspectionMemberId(e.target.value)}>
+              <FilterField label="Mining site">
+                <select value={envInspectionMemberId} onChange={(e) => setEnvInspectionMemberId(e.target.value)} className={selectClass}>
                   <option value="">All sites</option>
-                  {envInspectionMemberOptions.map((m) => (
-                    <option key={m.id} value={m.id}>{m.name}</option>
-                  ))}
+                  {envInspectionMemberOptions.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
                 </select>
-              </label>
+              </FilterField>
             ) : null}
             {activeTab === 'environmental-inspections' ? (
-              <label className="reports-filter">
-                <span>Environmentalist</span>
-                <select value={envInspectionStaffId} onChange={(e) => setEnvInspectionStaffId(e.target.value)}>
+              <FilterField label="Environmentalist">
+                <select value={envInspectionStaffId} onChange={(e) => setEnvInspectionStaffId(e.target.value)} className={selectClass}>
                   <option value="">All environmentalists</option>
-                  {envInspectionStaffOptions.map((s) => (
-                    <option key={s.id} value={s.id}>{s.name}</option>
-                  ))}
+                  {envInspectionStaffOptions.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                 </select>
-              </label>
+              </FilterField>
             ) : null}
             {isMiningIncidentTab(activeTab) ? (
-              <label className="reports-filter">
-                <span>Mining company</span>
-                <select value={miningIncidentMemberId} onChange={(e) => setMiningIncidentMemberId(e.target.value)}>
+              <FilterField label="Mining company">
+                <select value={miningIncidentMemberId} onChange={(e) => setMiningIncidentMemberId(e.target.value)} className={selectClass}>
                   <option value="">All companies</option>
-                  {miningIncidentMemberOptions.map((m) => (
-                    <option key={m.id} value={m.id}>{m.name}</option>
-                  ))}
+                  {miningIncidentMemberOptions.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
                 </select>
-              </label>
+              </FilterField>
             ) : null}
             {(activeTab === 'mining-incidents' || activeTab === 'area-mining-incidents') ? (
-              <label className="reports-filter">
-                <span>Mine engineer</span>
-                <select value={miningIncidentEngineerId} onChange={(e) => setMiningIncidentEngineerId(e.target.value)}>
+              <FilterField label="Mine engineer">
+                <select value={miningIncidentEngineerId} onChange={(e) => setMiningIncidentEngineerId(e.target.value)} className={selectClass}>
                   <option value="">All engineers</option>
-                  {miningIncidentEngineerOptions.map((e) => (
-                    <option key={e.id} value={e.id}>{e.name}</option>
-                  ))}
+                  {miningIncidentEngineerOptions.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
                 </select>
-              </label>
+              </FilterField>
             ) : null}
             {isRecoveryCaseTab(activeTab) ? (
-              <label className="reports-filter">
-                <span>Mineral trader</span>
-                <select value={recoveryCaseMemberId} onChange={(e) => setRecoveryCaseMemberId(e.target.value)}>
+              <FilterField label="Mineral trader">
+                <select value={recoveryCaseMemberId} onChange={(e) => setRecoveryCaseMemberId(e.target.value)} className={selectClass}>
                   <option value="">All traders</option>
-                  {recoveryCaseMemberOptions.map((m) => (
-                    <option key={m.id} value={m.id}>{m.name}</option>
-                  ))}
+                  {recoveryCaseMemberOptions.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
                 </select>
-              </label>
+              </FilterField>
             ) : null}
             {activeTab === 'recovery-cases' ? (
-              <label className="reports-filter">
-                <span>Recovery officer</span>
-                <select value={recoveryCaseOfficerId} onChange={(e) => setRecoveryCaseOfficerId(e.target.value)}>
+              <FilterField label="Recovery officer">
+                <select value={recoveryCaseOfficerId} onChange={(e) => setRecoveryCaseOfficerId(e.target.value)} className={selectClass}>
                   <option value="">All officers</option>
-                  {recoveryCaseOfficerOptions.map((o) => (
-                    <option key={o.id} value={o.id}>{o.name}</option>
-                  ))}
+                  {recoveryCaseOfficerOptions.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
                 </select>
-              </label>
+              </FilterField>
             ) : null}
-            <label className={`reports-filter reports-filter--search${!usesMonthFilter(activeTab) && activeTab !== 'supply' ? ' reports-filter--wide' : ''}`}>
-              <span>Search</span>
-              <input
-                type="search"
-                placeholder={searchPlaceholder}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            </label>
+            <FilterField label="Search" className="sm:col-span-2 lg:col-span-2">
+              <div className="relative">
+                <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-ink-faint">
+                  <Icon name="search" />
+                </span>
+                <input
+                  type="search"
+                  placeholder={searchPlaceholder}
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  className={cx(inputBase, 'h-10 pl-9 pr-3')}
+                />
+              </div>
+            </FilterField>
           </div>
-        </section>
 
-        <section className={`reports-kpi-grid${selected.kpiMode === 'supply' ? ' reports-kpi-grid--supply' : ''}${selected.kpiMode === 'expenses' ? ' reports-kpi-grid--expenses' : ''}${selected.kpiMode === 'invoices' ? ' reports-kpi-grid--invoices' : ''}`}>
-          {selected.kpiMode === 'members' ? (
-            <>
-              <article className="reports-kpi-card">
-                <span className="reports-kpi-label">Shown</span>
-                <strong className="reports-kpi-value">{selected.rows.length.toLocaleString()}</strong>
-              </article>
-              <article className="reports-kpi-card">
-                <span className="reports-kpi-label">Active</span>
-                <strong className="reports-kpi-value">{memberStats.active.toLocaleString()}</strong>
-              </article>
-              <article className="reports-kpi-card">
-                <span className="reports-kpi-label">Districts</span>
-                <strong className="reports-kpi-value">{memberStats.districts.toLocaleString()}</strong>
-              </article>
-              <article className="reports-kpi-card">
-                <span className="reports-kpi-label">Expired licenses</span>
-                <strong className="reports-kpi-value">{memberStats.expired.toLocaleString()}</strong>
-              </article>
-              <article className="reports-kpi-card">
-                <span className="reports-kpi-label">Expiring soon</span>
-                <strong className="reports-kpi-value">{memberStats.expiringSoon.toLocaleString()}</strong>
-              </article>
-            </>
-          ) : selected.kpiMode === 'expenses' ? (
-            <>
-              <article className="reports-kpi-card reports-kpi-card--accent">
-                <span className="reports-kpi-label">Total</span>
-                <strong className="reports-kpi-value">{formatRwf(selected.expenseStats.totalAmount, { maximumFractionDigits: 0 })}</strong>
-              </article>
-              <article className="reports-kpi-card">
-                <span className="reports-kpi-label">Requests</span>
-                <strong className="reports-kpi-value">{selected.expenseStats.total.toLocaleString()}</strong>
-              </article>
-              <article className="reports-kpi-card">
-                <span className="reports-kpi-label">Approved</span>
-                <strong className="reports-kpi-value">{selected.expenseStats.approved.toLocaleString()}</strong>
-              </article>
-              <article className="reports-kpi-card">
-                <span className="reports-kpi-label">Pending</span>
-                <strong className="reports-kpi-value">{selected.expenseStats.pending.toLocaleString()}</strong>
-              </article>
-            </>
-          ) : selected.kpiMode === 'invoices' ? (
-            <>
-              <article className="reports-kpi-card reports-kpi-card--accent">
-                <span className="reports-kpi-label">Billable</span>
-                <strong className="reports-kpi-value">{formatRwf(selected.invoiceStats.billableTotal, { maximumFractionDigits: 0 })}</strong>
-              </article>
-              <article className="reports-kpi-card">
-                <span className="reports-kpi-label">Traders</span>
-                <strong className="reports-kpi-value">{selected.invoiceStats.traders.toLocaleString()}</strong>
-              </article>
-              <article className="reports-kpi-card">
-                <span className="reports-kpi-label">Outstanding</span>
-                <strong className="reports-kpi-value">{formatRwf(selected.invoiceStats.outstanding, { maximumFractionDigits: 0 })}</strong>
-              </article>
-              <article className="reports-kpi-card">
-                <span className="reports-kpi-label">Overdue</span>
-                <strong className="reports-kpi-value">{selected.invoiceStats.overdueCount.toLocaleString()}</strong>
-              </article>
-            </>
-          ) : selected.kpiMode === 'supply' ? (
-            <>
-              <article className="reports-kpi-card reports-kpi-card--accent">
-                <span className="reports-kpi-label">Total quantity</span>
-                <strong className="reports-kpi-value">{formatQty(umusanzuReport.totalQuantity)} kg</strong>
-              </article>
-              <article className="reports-kpi-card">
-                <span className="reports-kpi-label">Deliveries</span>
-                <strong className="reports-kpi-value">{umusanzuReport.transactionCount.toLocaleString()}</strong>
-              </article>
-              <article className="reports-kpi-card">
-                <span className="reports-kpi-label">Minerals</span>
-                <strong className="reports-kpi-value">{umusanzuReport.mineralCount.toLocaleString()}</strong>
-              </article>
-              <article className="reports-kpi-card">
-                <span className="reports-kpi-label">Contribution value</span>
-                <strong className="reports-kpi-value">{formatRwf(umusanzuReport.totalAmount, { maximumFractionDigits: 0 })}</strong>
-              </article>
-            </>
-          ) : selected.kpiMode === 'field-visits' ? (
-            <>
-              <article className="reports-kpi-card reports-kpi-card--accent">
-                <span className="reports-kpi-label">Visits</span>
-                <strong className="reports-kpi-value">{selected.fieldVisitStats.total.toLocaleString()}</strong>
-              </article>
-              <article className="reports-kpi-card">
-                <span className="reports-kpi-label">Mining sites</span>
-                <strong className="reports-kpi-value">{selected.fieldVisitStats.sites.toLocaleString()}</strong>
-              </article>
-              {activeTab === 'field-visits' ? (
-                <article className="reports-kpi-card">
-                  <span className="reports-kpi-label">Geologists</span>
-                  <strong className="reports-kpi-value">{selected.fieldVisitStats.geologists.toLocaleString()}</strong>
-                </article>
+          {activeTab === 'members' ? (
+            <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-4">
+              <span className="mr-1 text-xs font-semibold uppercase tracking-wide text-ink-muted">Mining category</span>
+              {MINING_CATEGORIES.map((c) => (
+                <CategoryChip
+                  key={c.value}
+                  label={c.plural}
+                  count={memberStats.categories[c.value]}
+                  active={memberCategory === c.value}
+                  onClick={() => setMemberCategory(memberCategory === c.value ? '' : c.value)}
+                />
+              ))}
+              {memberStats.categories[MINING_CATEGORY_NOT_SET] > 0 ? (
+                <CategoryChip
+                  label="Category not set"
+                  count={memberStats.categories[MINING_CATEGORY_NOT_SET]}
+                  active={memberCategory === MINING_CATEGORY_NOT_SET}
+                  onClick={() => setMemberCategory(memberCategory === MINING_CATEGORY_NOT_SET ? '' : MINING_CATEGORY_NOT_SET)}
+                />
               ) : null}
-              <article className="reports-kpi-card">
-                <span className="reports-kpi-label">With GPS</span>
-                <strong className="reports-kpi-value">{selected.fieldVisitStats.withGps.toLocaleString()}</strong>
-              </article>
-              <article className="reports-kpi-card">
-                <span className="reports-kpi-label">With PDF</span>
-                <strong className="reports-kpi-value">{selected.fieldVisitStats.withPdf.toLocaleString()}</strong>
-              </article>
-            </>
-          ) : selected.kpiMode === 'environmental-inspections' ? (
-            <>
-              <article className="reports-kpi-card reports-kpi-card--accent">
-                <span className="reports-kpi-label">Inspections</span>
-                <strong className="reports-kpi-value">{selected.envInspectionStats.total.toLocaleString()}</strong>
-              </article>
-              <article className="reports-kpi-card">
-                <span className="reports-kpi-label">Mining sites</span>
-                <strong className="reports-kpi-value">{selected.envInspectionStats.sites.toLocaleString()}</strong>
-              </article>
-              {activeTab === 'environmental-inspections' ? (
-                <article className="reports-kpi-card">
-                  <span className="reports-kpi-label">Environmentalists</span>
-                  <strong className="reports-kpi-value">{selected.envInspectionStats.staff.toLocaleString()}</strong>
-                </article>
-              ) : null}
-              <article className="reports-kpi-card">
-                <span className="reports-kpi-label">Locations</span>
-                <strong className="reports-kpi-value">{selected.envInspectionStats.villages.toLocaleString()}</strong>
-              </article>
-            </>
-          ) : selected.kpiMode === 'mining-incidents' ? (
-            <>
-              <article className="reports-kpi-card reports-kpi-card--accent">
-                <span className="reports-kpi-label">Incidents</span>
-                <strong className="reports-kpi-value">{selected.miningIncidentStats.total.toLocaleString()}</strong>
-              </article>
-              <article className="reports-kpi-card">
-                <span className="reports-kpi-label">Mining companies</span>
-                <strong className="reports-kpi-value">{selected.miningIncidentStats.sites.toLocaleString()}</strong>
-              </article>
-              {(activeTab === 'mining-incidents' || activeTab === 'area-mining-incidents') ? (
-                <article className="reports-kpi-card">
-                  <span className="reports-kpi-label">Mine engineers</span>
-                  <strong className="reports-kpi-value">{selected.miningIncidentStats.engineers.toLocaleString()}</strong>
-                </article>
-              ) : null}
-              <article className="reports-kpi-card">
-                <span className="reports-kpi-label">Persons injured</span>
-                <strong className="reports-kpi-value">{selected.miningIncidentStats.injured.toLocaleString()}</strong>
-              </article>
-              <article className="reports-kpi-card">
-                <span className="reports-kpi-label">Fatalities</span>
-                <strong className="reports-kpi-value">{selected.miningIncidentStats.fatalities.toLocaleString()}</strong>
-              </article>
-            </>
-          ) : selected.kpiMode === 'recovery-cases' ? (
-            <>
-              <article className="reports-kpi-card reports-kpi-card--accent">
-                <span className="reports-kpi-label">Cases</span>
-                <strong className="reports-kpi-value">{selected.recoveryCaseStats.total.toLocaleString()}</strong>
-              </article>
-              <article className="reports-kpi-card">
-                <span className="reports-kpi-label">Mineral traders</span>
-                <strong className="reports-kpi-value">{selected.recoveryCaseStats.companies.toLocaleString()}</strong>
-              </article>
-              {activeTab === 'recovery-cases' ? (
-                <article className="reports-kpi-card">
-                  <span className="reports-kpi-label">Recovery officers</span>
-                  <strong className="reports-kpi-value">{selected.recoveryCaseStats.officers.toLocaleString()}</strong>
-                </article>
-              ) : null}
-              <article className="reports-kpi-card">
-                <span className="reports-kpi-label">Expected</span>
-                <strong className="reports-kpi-value">{formatRwf(selected.recoveryCaseStats.expected, { maximumFractionDigits: 0 })}</strong>
-              </article>
-              <article className="reports-kpi-card">
-                <span className="reports-kpi-label">Outstanding</span>
-                <strong className="reports-kpi-value">{formatRwf(selected.recoveryCaseStats.outstanding, { maximumFractionDigits: 0 })}</strong>
-              </article>
-            </>
+            </div>
           ) : null}
         </section>
 
-        {activeTab === 'supply' ? (
-          <>
-            <section className="reports-table-card">
-              <div className="reports-table-head reports-table-head--detail">
-                <div className="reports-table-head-text">
-                  <h3>{selectedMiningCompany?.companyName || 'UMUSANZU'}</h3>
-                  <p className="reports-table-subtitle">
-                    {formatPeriodLabel(dateFrom, dateTo)}
-                    {selectedMiningCompany?.tinNumber ? ` · TIN ${selectedMiningCompany.tinNumber}` : ''}
-                  </p>
-                </div>
-                <span className="reports-row-count">
-                  {selected.rows.length} record{selected.rows.length === 1 ? '' : 's'}
-                </span>
+        {/* KPIs */}
+        {kpis.length ? (
+          <section className="grid grid-cols-2 gap-3 md:[grid-template-columns:repeat(auto-fit,minmax(180px,1fr))]" aria-label="Report summary">
+            {kpis.map((k) => <KpiTile key={k.label} {...k} />)}
+          </section>
+        ) : null}
+
+        {isSupply && !selectedMiningCompany ? (
+          <Alert tone="info">Select a mining company to view its supply records and download the UMUSANZU certificate.</Alert>
+        ) : null}
+
+        {/* Report table */}
+        <section className="overflow-hidden rounded-rma-lg border border-border bg-surface shadow-rma">
+          <div className="flex flex-col gap-3 border-b border-border p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary">
+                <Icon name={reportIcon} className="h-5 w-5" />
+              </span>
+              <div className="min-w-0">
+                <h3 className="m-0 truncate text-base font-bold text-ink-heading">
+                  {isSupply ? selectedMiningCompany?.companyName || 'UMUSANZU' : selected.title}
+                </h3>
+                <p className="m-0 truncate text-xs text-ink-muted">
+                  {isSupply
+                    ? `${formatPeriodLabel(dateFrom, dateTo)}${selectedMiningCompany?.tinNumber ? ` · TIN ${selectedMiningCompany.tinNumber}` : ''}`
+                    : selected.subtitle}
+                </p>
               </div>
-              <div className="reports-table-wrap">
-                <table>
+            </div>
+            <span className="inline-flex shrink-0 items-center gap-2 self-start rounded-full bg-canvas px-3 py-1 text-xs font-semibold text-ink-muted sm:self-auto">
+              {overviewLoading || (invoiceDataLoading && activeTab === 'invoices') ? (
+                <><Spinner className="h-3 w-3 border-border-strong border-t-primary" /> Loading…</>
+              ) : (
+                `${selected.rows.length.toLocaleString()} ${isSupply ? 'record' : 'row'}${selected.rows.length === 1 ? '' : 's'}`
+              )}
+            </span>
+          </div>
+
+          {tableLoading ? (
+            <SkeletonRows rows={6} />
+          ) : selected.rows.length === 0 ? (
+            <EmptyState
+              icon={isSupply && !selectedMiningCompany ? 'truck' : hasActiveFilters ? 'search' : reportIcon}
+              title={
+                isSupply
+                  ? (selectedMiningCompany ? 'No supply records in this period' : 'No mining company selected')
+                  : 'No records for these filters'
+              }
+              text={
+                isSupply && !selectedMiningCompany
+                  ? 'Choose a mining company in the filters above.'
+                  : hasActiveFilters
+                    ? 'Try a different search or clear the filters.'
+                    : usesMonthFilter(activeTab) ? `Nothing recorded for ${monthLabel(month) || 'this period'}.` : 'Try another date range.'
+              }
+              action={hasActiveFilters ? (
+                <button type="button" className={btn('secondary')} onClick={resetFilters}>Clear filters</button>
+              ) : null}
+            />
+          ) : (
+            <>
+              {/* Desktop table */}
+              <div className="hidden overflow-x-auto md:block">
+                <table className="w-full border-collapse text-sm">
                   <thead>
-                    <tr>
-                      {selected.columns.map((col) => <th key={col.key}>{col.label}</th>)}
+                    <tr className="border-b border-border bg-canvas">
+                      {selected.columns.map((col, i) => (
+                        <th
+                          key={col.key}
+                          className={cx(
+                            thClass,
+                            NUMERIC_KEYS.has(col.key) || col.isRowAction ? 'text-right' : 'text-left',
+                            i === 0 && 'pl-5',
+                            i === selected.columns.length - 1 && 'pr-5'
+                          )}
+                        >
+                          {col.label || <span className="sr-only">Actions</span>}
+                        </th>
+                      ))}
                     </tr>
                   </thead>
                   <tbody>
-                    {selected.rows.length === 0 ? (
-                      <tr>
-                        <td colSpan={selected.columns.length} className="reports-empty">
-                          {selectedMiningCompany
-                            ? 'No supply records in this period.'
-                            : 'Select a mining company to view records.'}
-                        </td>
+                    {selected.rows.map((row, idx) => (
+                      <tr key={`report-row-${idx}`} className="border-b border-border transition-colors last:border-b-0 hover:bg-[#fbfaf8]">
+                        {selected.columns.map((col, i) => (
+                          <td
+                            key={col.key}
+                            className={cx(
+                              'px-4 py-3 align-middle',
+                              NUMERIC_KEYS.has(col.key) || col.isRowAction ? 'whitespace-nowrap text-right tabular-nums' : 'whitespace-nowrap',
+                              MONO_KEYS.has(col.key) && 'font-mono text-xs',
+                              col.key === titleKey ? 'font-semibold text-ink-heading' : 'text-ink',
+                              i === 0 && 'pl-5',
+                              i === selected.columns.length - 1 && 'pr-5'
+                            )}
+                          >
+                            {renderCell(col, row)}
+                          </td>
+                        ))}
                       </tr>
-                    ) : (
-                      selected.rows.map((row, idx) => (
-                        <tr key={`umusanzu-${idx}`}>
-                          {selected.columns.map((col) => (
-                            <td key={`${col.key}-${idx}`} data-label={col.label}>{String(row[col.key] ?? '—')}</td>
-                          ))}
-                        </tr>
-                      ))
-                    )}
+                    ))}
                   </tbody>
-                  {selected.rows.length > 0 ? (
+                  {footerTotals ? (
                     <tfoot>
-                      <tr className="reports-total-row reports-total-row--header">
-                        <td colSpan={3}><strong>Total</strong></td>
-                        <td><strong>{formatQty(selected.totalQuantity)}</strong></td>
-                        <td />
-                        <td className="reports-amount-cell"><strong>{formatRwf(selected.totalAmount, { maximumFractionDigits: 0 })}</strong></td>
+                      <tr className="border-t-2 border-border-strong bg-canvas">
+                        {selected.columns.map((col, i) => (
+                          <td
+                            key={col.key}
+                            className={cx(
+                              'whitespace-nowrap px-4 py-3 font-bold text-ink-heading',
+                              NUMERIC_KEYS.has(col.key) && 'text-right tabular-nums',
+                              i === 0 && 'pl-5',
+                              i === selected.columns.length - 1 && 'pr-5'
+                            )}
+                          >
+                            {i === 0 ? (isSupply ? 'Period total' : 'Total') : footerTotals[col.key] || ''}
+                          </td>
+                        ))}
                       </tr>
                     </tfoot>
                   ) : null}
                 </table>
               </div>
-            </section>
-          </>
-        ) : (
-          <section className="reports-table-card">
-            <div className="reports-table-head">
-              <h3>{tabLabel(activeTab)}</h3>
-              <span className="reports-row-count">
-              {invoiceDataLoading && activeTab === 'invoices' && canViewReportInvoices
-                ? 'Loading…'
-                : `${selected.rows.length} row${selected.rows.length === 1 ? '' : 's'}`}
-            </span>
-          </div>
-          <div className="reports-table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  {selected.columns.map((col) => <th key={col.key}>{col.label}</th>)}
-                </tr>
-              </thead>
-              <tbody>
-                {selected.rows.length === 0 ? (
-                  <tr>
-                    <td colSpan={selected.columns.length} className="reports-empty">
-                      {invoiceDataLoading && activeTab === 'invoices' && canViewReportInvoices
-                        ? 'Loading…'
-                        : 'No records for this filter.'}
-                    </td>
-                  </tr>
-                  ) : (
-                    selected.rows.map((row, idx) => (
-                      <tr key={`report-row-${idx}`}>
-                        {selected.columns.map((col) => (
-                          <td key={`${col.key}-${idx}`} data-label={col.label}>
-                          {col.isRowAction ? (
-                            row.hasPdf ? (
-                              <button
-                                type="button"
-                                className="action-icon-btn"
-                                aria-label={`Open report actions for ${row.site || 'visit'}`}
-                                onClick={() => setActionFieldVisitRow(row)}
-                              >
-                                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" aria-hidden="true">
-                                  <circle cx="12" cy="5" r="1.8" fill="currentColor" />
-                                  <circle cx="12" cy="12" r="1.8" fill="currentColor" />
-                                  <circle cx="12" cy="19" r="1.8" fill="currentColor" />
-                                </svg>
-                              </button>
-                            ) : (
-                              '—'
-                            )
-                          ) : col.badge ? (
-                            <span className={statusBadgeClass(col, row)}>{String(row[col.key] ?? '—')}</span>
-                          ) : (
-                            String(row[col.key] ?? '—')
-                          )}
-                          </td>
-                        ))}
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-                {showTableTotals && selected.rows.length > 0 ? (
-                  <tfoot>
-                    <tr className="reports-total-row">
-                      {activeTab === 'supply' ? (
-                        <>
-                          <td colSpan={3}><strong>Period total</strong></td>
-                          <td><strong>{formatQty(selected.totalQuantity)}</strong></td>
-                          <td />
-                          <td className="reports-amount-cell"><strong>{formatRwf(selected.totalAmount, { maximumFractionDigits: 0 })}</strong></td>
-                        </>
-                      ) : selected.kpiMode === 'expenses' ? (
-                        <>
-                          <td colSpan={3}><strong>Period total</strong></td>
-                          <td className="reports-amount-cell"><strong>{formatRwf(selected.totalAmount, { maximumFractionDigits: 0 })}</strong></td>
-                          <td colSpan={4} />
-                        </>
-                      ) : selected.kpiMode === 'invoices' && canViewReportInvoices ? (
-                        <>
-                          <td colSpan={3}><strong>Period total</strong></td>
-                          <td className="reports-amount-cell"><strong>{formatRwf(selected.totalAmount, { maximumFractionDigits: 0 })}</strong></td>
-                          <td colSpan={5} />
-                        </>
-                      ) : selected.kpiMode === 'invoices' ? (
-                        <>
-                          <td colSpan={3}><strong>Total</strong></td>
-                          <td className="reports-amount-cell"><strong>{formatRwf(selected.totalAmount, { maximumFractionDigits: 0 })}</strong></td>
-                          <td colSpan={2} />
-                        </>
-                      ) : (
-                        <>
-                          <td colSpan={Math.max(1, selected.columns.length - 1)}><strong>Total</strong></td>
-                          <td className="reports-amount-cell"><strong>{formatRwf(selected.totalAmount, { maximumFractionDigits: 0 })}</strong></td>
-                        </>
-                      )}
-                    </tr>
-                  </tfoot>
-                ) : null}
-              </table>
-            </div>
-          </section>
-        )}
-      </section>
 
-      {actionFieldVisitRow ? (
-        <div className="row-action-overlay" role="presentation" onClick={() => setActionFieldVisitRow(null)}>
-          <div className="row-action-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
-            <h3>Report actions</h3>
-            <p>{actionFieldVisitRow.site || 'Mining site'} · {actionFieldVisitRow.date || '—'}</p>
-            <p className="reports-field-visit-action-file">{actionFieldVisitRow.reportFileName || 'geology-report.pdf'}</p>
-            <div className="row-action-buttons">
-              <button
-                type="button"
-                className="btn-view"
-                onClick={() => {
-                  openFieldVisitPdfViewer(actionFieldVisitRow);
-                  setActionFieldVisitRow(null);
-                }}
-              >
-                View report
-              </button>
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={() => {
-                  downloadFieldVisitPdf(actionFieldVisitRow.visitId, actionFieldVisitRow.reportFileName || 'geology-report.pdf');
-                  setActionFieldVisitRow(null);
-                }}
-              >
-                Download report
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
+              {/* Mobile cards */}
+              <ul className="m-0 list-none divide-y divide-border p-0 md:hidden">
+                {selected.rows.map((row, idx) => {
+                  const actionCol = selected.columns.find((c) => c.isRowAction);
+                  const rest = selected.columns.filter(
+                    (c) => c.key !== titleKey && c !== badgeCol && c !== dateCol && !c.isRowAction
+                  );
+                  return (
+                    <li key={`report-card-${idx}`} className="p-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="m-0 truncate font-semibold text-ink-heading">{String(row[titleKey] ?? '—')}</p>
+                          {dateCol && dateCol.key !== titleKey ? (
+                            <p className="m-0 text-xs text-ink-muted">{String(row[dateCol.key] ?? '—')}</p>
+                          ) : null}
+                        </div>
+                        {badgeCol ? renderCell(badgeCol, row) : null}
+                      </div>
+                      {rest.length ? (
+                        <dl className="m-0 mt-3 grid grid-cols-2 gap-x-3 gap-y-2 rounded-rma bg-canvas px-3 py-2.5 text-xs">
+                          {rest.map((col) => (
+                            <div key={col.key} className={cx('min-w-0', LONG_TEXT_KEYS.has(col.key) && 'col-span-2')}>
+                              <dt className="text-ink-muted">{col.label}</dt>
+                              <dd className={cx('m-0 break-words font-semibold text-ink-heading', MONO_KEYS.has(col.key) && 'font-mono')}>
+                                {String(row[col.key] ?? '—')}
+                              </dd>
+                            </div>
+                          ))}
+                        </dl>
+                      ) : null}
+                      {actionCol && row.hasPdf ? (
+                        <div className="mt-3 flex gap-2">
+                          <button type="button" className={btn('secondary', 'sm', 'flex-1')} onClick={() => openFieldVisitPdfViewer(row)}>
+                            <Icon name="eye" /> View report
+                          </button>
+                          <button
+                            type="button"
+                            className={btn('secondary', 'sm', 'flex-1')}
+                            onClick={() => downloadFieldVisitPdf(row.visitId, row.reportFileName || 'geology-report.pdf')}
+                          >
+                            <Icon name="download" /> Download
+                          </button>
+                        </div>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+              {footerTotals ? (
+                <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 border-t-2 border-border-strong bg-canvas px-4 py-3 text-sm md:hidden">
+                  <span className="font-bold text-ink-heading">{isSupply ? 'Period total' : 'Total'}</span>
+                  {selected.columns.filter((c) => footerTotals[c.key]).map((c) => (
+                    <span key={c.key} className="text-ink-muted">
+                      {c.label}: <span className="font-bold tabular-nums text-ink-heading">{footerTotals[c.key]}</span>
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+            </>
+          )}
+        </section>
+      </div>
 
       {pdfViewer ? (
         <PdfViewerModal
@@ -2021,5 +2070,114 @@ export default function ReportsPage({ embedded = false, overview = {}, overviewL
         />
       ) : null}
     </main>
+  );
+}
+
+/* ---------- presentation helpers ---------- */
+
+const TAB_ICONS = {
+  supply: 'truck',
+  members: 'users',
+  expenses: 'receipt',
+  'my-expenses': 'receipt',
+  invoices: 'file',
+  'field-visits': 'pin',
+  'my-field-visits': 'pin',
+  'environmental-inspections': 'leaf',
+  'my-environmental-inspections': 'leaf',
+  'mining-incidents': 'shield',
+  'area-mining-incidents': 'shield',
+  'my-mining-incidents': 'shield',
+  'recovery-cases': 'refresh',
+  'my-recovery-cases': 'refresh',
+};
+
+/** Compact labels for the tab bar (full name stays in the tooltip, dropdown and exports). */
+const SHORT_TAB_LABELS = {
+  'environmental-inspections': 'Environment',
+  'my-environmental-inspections': 'My inspections',
+  'mining-incidents': 'Incidents',
+  'area-mining-incidents': 'Area incidents',
+  'my-mining-incidents': 'My incidents',
+  'recovery-cases': 'Recovery',
+  'my-recovery-cases': 'My recovery cases',
+};
+
+/** Columns shown right-aligned with tabular numbers. */
+const NUMERIC_KEYS = new Set([
+  'quantity', 'unitPrice', 'total', 'billable', 'balance', 'due', 'paid', 'amount',
+  'expected', 'recovered', 'outstanding', 'transactions', 'injured', 'fatalities',
+]);
+
+/** Free-text columns: truncated in the table (full text on hover). */
+const LONG_TEXT_KEYS = new Set([
+  'notes', 'feedback', 'summary', 'location', 'injuredNames', 'deceasedNames', 'minerals', 'email', 'roles',
+]);
+
+const MONO_KEYS = new Set(['tin', 'reference', 'miningLicense', 'traderLicense', 'coordinates']);
+
+/** First of these present in the columns is the row's headline (bold in table, title on mobile cards). */
+const TITLE_KEYS = ['company', 'trader', 'site', 'staff', 'reference', 'month'];
+
+function FilterField({ label, children, className = '' }) {
+  return (
+    <label className={cx('flex min-w-0 flex-col gap-1.5', className)}>
+      <span className="text-xs font-semibold text-ink-muted">{label}</span>
+      {children}
+    </label>
+  );
+}
+
+function CategoryChip({ label, count, active, onClick }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={cx(
+        'inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-semibold transition',
+        active ? 'border-primary bg-primary text-white' : 'border-border bg-surface text-ink-muted hover:border-border-strong hover:text-ink-heading'
+      )}
+    >
+      {label}
+      <span className={cx('rounded-full px-1.5 text-[10px] tabular-nums', active ? 'bg-white/20' : 'bg-canvas')}>
+        {Number(count || 0).toLocaleString()}
+      </span>
+    </button>
+  );
+}
+
+function KpiTile({ label, value, hint, icon, tone = 'default', accent = false }) {
+  if (accent) {
+    return (
+      <div className="col-span-2 flex items-center gap-3 rounded-rma bg-gradient-to-br from-primary to-primary-hover p-4 text-white shadow-rma-md md:col-span-1">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/15">
+          <Icon name={icon} className="h-5 w-5" />
+        </span>
+        <div className="min-w-0">
+          <p className="m-0 text-xs font-semibold uppercase tracking-wide text-white/75">{label}</p>
+          <p className="m-0 mt-0.5 truncate text-lg font-bold tabular-nums">{value}</p>
+          {hint ? <p className="m-0 truncate text-xs text-white/75">{hint}</p> : null}
+        </div>
+      </div>
+    );
+  }
+  const tones = {
+    default: { value: 'text-ink-heading', icon: 'bg-canvas text-ink-muted' },
+    success: { value: 'text-success', icon: 'bg-success-bg text-success' },
+    warning: { value: 'text-warning', icon: 'bg-warning-bg text-warning' },
+    danger: { value: 'text-danger', icon: 'bg-danger-bg text-danger' },
+  }[tone];
+  return (
+    <div className="flex min-w-0 items-center gap-3 rounded-rma border border-border bg-surface p-4 shadow-rma">
+      <span className={cx('hidden h-10 w-10 shrink-0 place-items-center rounded-xl sm:grid', tones.icon)}>
+        <Icon name={icon} className="h-5 w-5" />
+      </span>
+      <div className="min-w-0">
+        <p className="m-0 truncate text-xs font-semibold uppercase tracking-wide text-ink-muted">{label}</p>
+        <p className={cx('m-0 mt-0.5 truncate text-lg font-bold tabular-nums', tones.value)}>{value}</p>
+        {hint ? <p className="m-0 truncate text-xs text-ink-muted">{hint}</p> : null}
+      </div>
+    </div>
   );
 }

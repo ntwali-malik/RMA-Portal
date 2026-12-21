@@ -10,25 +10,99 @@ import { clearStoredToken } from '../auth/authStorage';
 import { ApiError } from '../services/userService';
 import { formatMemberRoles, memberRoles } from '../utils/memberRoles';
 import {
+  describeLicenseExpiry,
   formatLicenseExpiryDate,
   formatLicenseExpiryStatus,
   getMemberLicenseEntries,
   getMemberWorstLicenseStatus,
-  licenseExpiryStatusClass,
   memberMatchesLicenseFilter,
 } from '../utils/memberLicenseExpiry';
 import { canMutateMemberFor, canCreateMembersFor, getCurrentRole } from '../auth/authSession';
 import LocationCascade from '../components/LocationCascade';
 import FeedbackModal from '../components/FeedbackModal';
-import { VALIDATION_FEEDBACK_TITLE, REQUEST_FEEDBACK_TITLE } from '../hooks/useFeedbackModal';
+import { REQUEST_FEEDBACK_TITLE } from '../hooks/useFeedbackModal';
 import { formatLocationPath, findProvinceForDistrict, loadRwandaLocations } from '../services/locationService';
+import {
+  MINING_CATEGORIES,
+  MINING_CATEGORY_NOT_SET,
+  countMiningCategories,
+  memberMiningCategory,
+  miningCategoryLabel,
+} from '../utils/miningCategory';
+import {
+  Alert,
+  Badge,
+  ConfirmDialog,
+  EmptyState,
+  Field,
+  Icon,
+  IconButton,
+  Modal,
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
+  SkeletonRows,
+  Spinner,
+  btn,
+  cx,
+  inputBase,
+  inputMd,
+} from '../components/ui/tw';
+// LocationCascade renders .member-form-field / .member-form-label (defined here).
 import './membersPage.css';
+
+/* Styled with Tailwind — shared pieces live in components/ui/tw.js. */
+
+const TYPE_FILTERS = [
+  { id: 'ALL', label: 'All' },
+  { id: 'MINING_COMPANY', label: 'Mining companies' },
+  { id: 'MINERAL_TRADER', label: 'Mineral traders' },
+];
+
+const MEMBER_STATUSES = [
+  { value: 'ACTIVE', label: 'Active', tone: 'success' },
+  { value: 'PENDING', label: 'Pending', tone: 'warning' },
+  { value: 'INACTIVE', label: 'Inactive', tone: 'neutral' },
+];
+
+const LICENSE_TONES = {
+  VALID: { tone: 'success', text: 'text-ink-muted' },
+  EXPIRING_SOON: { tone: 'warning', text: 'text-warning' },
+  EXPIRED: { tone: 'danger', text: 'text-danger' },
+  MISSING: { tone: 'neutral', text: 'text-ink-muted' },
+};
+
+const MINING_PERSONNEL = [
+  { label: 'Mine manager', nameField: 'mineManager', contactField: 'mineManagerPhone' },
+  { label: 'Mine engineer', nameField: 'mineEngineer', contactField: 'mineEngineerPhone' },
+  { label: 'Environmentalist', nameField: 'environmentalist', contactField: 'environmentalistPhone' },
+  { label: 'Geologist', nameField: 'geologist', contactField: 'geologistPhone' },
+];
+
+const TRADER_PERSONNEL = [
+  { label: 'Operations manager', nameField: 'operationsManager', contactField: 'operationsManagerContact' },
+  { label: 'Chief finance officer', nameField: 'chiefFinanceOfficer', contactField: 'chiefFinanceOfficerContact' },
+];
+
+/**
+ * LocationCascade is shared with other (non-Tailwind) pages, so its selects are styled
+ * from the outside here to match the kit's inputs.
+ */
+const CASCADE_STYLES = cx(
+  '[&_.member-form-label]:text-sm [&_.member-form-label]:font-medium [&_.member-form-label]:text-ink-heading',
+  '[&_.required]:text-danger',
+  '[&_select]:block [&_select]:h-11 [&_select]:w-full [&_select]:cursor-pointer [&_select]:rounded-[10px] [&_select]:border',
+  '[&_select]:border-solid [&_select]:border-border [&_select]:bg-surface [&_select]:px-3 [&_select]:text-sm [&_select]:text-ink-heading',
+  '[&_select:focus]:border-primary [&_select:focus]:outline-none [&_select:focus]:ring-4 [&_select:focus]:ring-primary/15',
+  '[&_select:disabled]:cursor-not-allowed [&_select:disabled]:bg-canvas [&_select:disabled]:text-ink-faint'
+);
 
 const emptyForm = {
   companyName: '',
   tinNumber: '',
   miningLicenseNumber: '',
   miningLicenseExpiry: '',
+  miningCategory: '',
   traderLicenseNumber: '',
   traderLicenseExpiry: '',
   province: '',
@@ -127,12 +201,14 @@ function buildMemberPayload(form) {
   if (form.roleMiningCompany) {
     payload.miningLicenseNumber = form.miningLicenseNumber?.trim() || null;
     payload.miningLicenseExpiry = form.miningLicenseExpiry?.trim() || null;
+    payload.miningCategory = form.miningCategory || null;
     MINING_FIELD_KEYS.forEach((key) => {
       payload[key] = form[key]?.trim() || null;
     });
   } else {
     payload.miningLicenseNumber = null;
     payload.miningLicenseExpiry = null;
+    payload.miningCategory = null;
     MINING_FIELD_KEYS.forEach((key) => {
       payload[key] = null;
     });
@@ -160,43 +236,6 @@ function toDateInputValue(value) {
   return iso ? iso[1] : '';
 }
 
-function LicenseStatusPill({ status }) {
-  if (!status) return null;
-  return (
-    <span className={licenseExpiryStatusClass(status)}>
-      {formatLicenseExpiryStatus(status)}
-    </span>
-  );
-}
-
-function PersonnelContactRow({ nameLabel, nameField, contactLabel, contactField, form, onFieldChange }) {
-  return (
-    <div className="member-personnel-row">
-      <label className="member-form-field">
-        <span className="member-form-label">{nameLabel}</span>
-        <input
-          name={nameField}
-          value={form[nameField]}
-          onChange={onFieldChange}
-          maxLength={150}
-          placeholder="Full name"
-        />
-      </label>
-      <label className="member-form-field">
-        <span className="member-form-label">{contactLabel}</span>
-        <input
-          name={contactField}
-          type="tel"
-          value={form[contactField]}
-          onChange={onFieldChange}
-          maxLength={50}
-          placeholder="Phone number"
-        />
-      </label>
-    </div>
-  );
-}
-
 function normalizeError(error) {
   if (error instanceof ApiError) {
     if (error.status === 401) {
@@ -212,11 +251,313 @@ function normalizeError(error) {
   return 'Unexpected error. Please try again.';
 }
 
+/* ---------- small pieces ---------- */
+
+function initialsOf(name) {
+  return (
+    String(name || '')
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((w) => w[0].toUpperCase())
+      .join('') || '?'
+  );
+}
+
+function StatusBadge({ status }) {
+  const meta = MEMBER_STATUSES.find((s) => s.value === String(status || '').toUpperCase());
+  return <Badge tone={meta?.tone || 'neutral'} dot>{meta?.label || status || '—'}</Badge>;
+}
+
+function LicenseBadge({ status }) {
+  if (!status) return null;
+  return <Badge tone={LICENSE_TONES[status]?.tone || 'neutral'}>{formatLicenseExpiryStatus(status)}</Badge>;
+}
+
+/** Most urgent license of the member; the tooltip lists all of them. */
+function LicenseCell({ member }) {
+  const entries = getMemberLicenseEntries(member);
+  const worst = getMemberWorstLicenseStatus(member);
+  const entry = entries.find((e) => e.status === worst);
+  if (!entry) return <span className="text-ink-faint">—</span>;
+  return (
+    <div title={entries.map((e) => [e.label, e.number, describeLicenseExpiry(e)].filter(Boolean).join(' ')).join('\n')}>
+      <LicenseBadge status={worst} />
+      {worst !== 'MISSING' ? (
+        <p className={cx('m-0 mt-1 whitespace-nowrap text-xs tabular-nums', LICENSE_TONES[worst]?.text)}>
+          {formatLicenseExpiryDate(entry.expiry)}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function MemberType({ member }) {
+  const roles = memberRoles(member);
+  const category = memberMiningCategory(member);
+  return (
+    <div className="min-w-0">
+      {roles.length === 0 ? <span className="text-ink-faint">—</span> : null}
+      {roles.map((role) => (
+        <p key={role} className="m-0 truncate text-ink-heading">{formatMemberRoles({ roles: [role] })}</p>
+      ))}
+      {category ? (
+        <p className={cx('m-0 mt-0.5 truncate text-xs', category === MINING_CATEGORY_NOT_SET ? 'font-semibold text-warning' : 'text-ink-muted')}>
+          {category === MINING_CATEGORY_NOT_SET ? 'Category missing' : miningCategoryLabel(category)}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function StatTile({ label, value, hint, icon, tone = 'default', onClick, active = false }) {
+  const tones = {
+    default: { value: 'text-ink-heading', icon: 'bg-primary-soft text-primary' },
+    warning: { value: 'text-warning', icon: 'bg-warning-bg text-warning' },
+    danger: { value: 'text-danger', icon: 'bg-danger-bg text-danger' },
+  }[tone];
+  const Tag = onClick ? 'button' : 'div';
+  return (
+    <Tag
+      type={onClick ? 'button' : undefined}
+      onClick={onClick}
+      aria-pressed={onClick ? active : undefined}
+      className={cx(
+        'flex w-full min-w-0 items-center gap-3 rounded-rma border bg-surface p-4 text-left shadow-rma transition',
+        active ? 'border-primary ring-4 ring-primary/10' : 'border-border',
+        onClick && 'cursor-pointer hover:border-border-strong focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/20'
+      )}
+    >
+      <span className={cx('grid h-10 w-10 shrink-0 place-items-center rounded-xl', tones.icon)}>
+        <Icon name={icon} className="h-5 w-5" />
+      </span>
+      <span className="min-w-0">
+        <span className="block truncate text-xs font-semibold uppercase tracking-wide text-ink-muted">{label}</span>
+        <span className={cx('mt-0.5 block truncate text-lg font-bold tabular-nums', tones.value)}>{value}</span>
+        {hint ? <span className="block truncate text-xs text-ink-muted" title={hint}>{hint}</span> : null}
+      </span>
+    </Tag>
+  );
+}
+
+function SectionTitle({ icon, title, hint }) {
+  return (
+    <div className="mb-3 flex items-start gap-2.5">
+      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-primary-soft text-primary">
+        <Icon name={icon} className="h-4 w-4" />
+      </span>
+      <div className="min-w-0">
+        <h4 className="m-0 text-sm font-semibold text-ink-heading">{title}</h4>
+        {hint ? <p className="m-0 mt-0.5 text-xs text-ink-muted">{hint}</p> : null}
+      </div>
+    </div>
+  );
+}
+
+function RoleCard({ name, checked, onChange, icon, title, text }) {
+  return (
+    <label
+      className={cx(
+        'flex cursor-pointer items-start gap-3 rounded-rma border p-4 transition focus-within:ring-4 focus-within:ring-primary/15',
+        checked ? 'border-primary bg-primary-soft' : 'border-border bg-surface hover:border-border-strong'
+      )}
+    >
+      <Icon name={icon} className={cx('mt-0.5 h-5 w-5 shrink-0', checked ? 'text-primary' : 'text-ink-faint')} />
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-semibold text-ink-heading">{title}</span>
+        <span className="mt-0.5 block text-xs text-ink-muted">{text}</span>
+      </span>
+      <input
+        type="checkbox"
+        name={name}
+        checked={checked}
+        onChange={onChange}
+        className="m-0 mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-[rgb(var(--rma-primary-rgb))]"
+      />
+    </label>
+  );
+}
+
+function PersonnelFields({ people, form, onFieldChange }) {
+  return (
+    <div className="mt-4 overflow-hidden rounded-rma border border-border">
+      <p className="m-0 border-b border-border bg-canvas px-4 py-2 text-xs font-semibold text-ink-muted">Personnel (optional)</p>
+      <div className="divide-y divide-border">
+        {people.map(({ label, nameField, contactField }) => (
+          <div key={nameField} className="grid grid-cols-1 gap-2 px-4 py-3 sm:grid-cols-[150px_1fr_1fr] sm:items-center sm:gap-3">
+            <span className="text-sm font-medium text-ink-heading">{label}</span>
+            <input
+              name={nameField}
+              value={form[nameField]}
+              onChange={onFieldChange}
+              maxLength={150}
+              placeholder="Full name"
+              aria-label={`${label} name`}
+              className={cx(inputBase, 'h-10 px-3')}
+            />
+            <input
+              name={contactField}
+              type="tel"
+              value={form[contactField]}
+              onChange={onFieldChange}
+              maxLength={50}
+              placeholder="Phone number"
+              aria-label={`${label} phone`}
+              className={cx(inputBase, 'h-10 px-3')}
+            />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Detail({ label, children }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-xs text-ink-muted">{label}</dt>
+      <dd className="m-0 mt-0.5 break-words text-sm font-medium text-ink-heading">{children}</dd>
+    </div>
+  );
+}
+
+const viewHeading = 'm-0 mb-2 text-xs font-semibold uppercase tracking-wide text-ink-muted';
+
+function PersonnelList({ title, people, member }) {
+  return (
+    <section>
+      <h4 className={viewHeading}>{title}</h4>
+      <ul className="m-0 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-2">
+        {people.map(({ label, nameField, contactField }) => {
+          const name = member[nameField];
+          const phone = member[contactField];
+          return (
+            <li key={nameField} className="flex min-w-0 items-center gap-3 rounded-rma border border-border p-3">
+              <span
+                className={cx(
+                  'grid h-9 w-9 shrink-0 place-items-center rounded-full text-xs font-bold',
+                  name ? 'bg-primary-soft text-primary' : 'bg-canvas text-ink-faint'
+                )}
+                aria-hidden="true"
+              >
+                {name ? initialsOf(name) : '–'}
+              </span>
+              <span className="min-w-0">
+                <span className="block text-xs text-ink-muted">{label}</span>
+                <span className={cx('block truncate text-sm', name ? 'font-semibold text-ink-heading' : 'italic text-ink-faint')} title={name || undefined}>
+                  {name || 'Not recorded'}
+                </span>
+                {phone ? <span className="block truncate text-xs tabular-nums text-ink-muted">{phone}</span> : null}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function MemberViewModal({ member, canEdit, canDelete, onClose, onEdit, onDelete }) {
+  if (!member) return null;
+  const roles = memberRoles(member);
+  const category = memberMiningCategory(member);
+  const licenses = getMemberLicenseEntries(member);
+  const location = formatLocationPath([member.province, member.district, member.sector, member.cell, member.village]);
+  return (
+    <Modal open onClose={onClose} labelledBy="member-view-title" size="max-w-2xl">
+      <div className="relative bg-gradient-to-br from-primary to-primary-hover px-6 pb-5 pt-6 text-white">
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close"
+          className="absolute right-4 top-4 grid h-9 w-9 cursor-pointer place-items-center rounded-lg border-0 bg-white/10 text-white transition hover:bg-white/20"
+        >
+          <Icon name="close" className="h-5 w-5" />
+        </button>
+        <div className="flex items-center gap-4 pr-10">
+          <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-white/15 text-lg font-bold" aria-hidden="true">
+            {initialsOf(member.companyName)}
+          </span>
+          <div className="min-w-0">
+            <h3 id="member-view-title" className="m-0 break-words text-xl font-bold text-white">{member.companyName}</h3>
+            <p className="m-0 text-sm text-white/80">TIN {member.tinNumber || '—'}</p>
+          </div>
+        </div>
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <StatusBadge status={member.status} />
+          {roles.map((role) => (
+            <span key={role} className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold">{formatMemberRoles({ roles: [role] })}</span>
+          ))}
+          {category ? (
+            <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold">
+              {category === MINING_CATEGORY_NOT_SET ? 'Category not specified' : miningCategoryLabel(category)}
+            </span>
+          ) : null}
+        </div>
+      </div>
+
+      <ModalBody>
+        {licenses.length > 0 ? (
+          <section>
+            <h4 className={viewHeading}>{licenses.length === 1 ? 'License' : 'Licenses'}</h4>
+            <div className={cx('grid grid-cols-1 gap-3', licenses.length > 1 && 'sm:grid-cols-2')}>
+              {licenses.map((entry) => (
+                <div key={entry.kind} className="min-w-0 rounded-rma border border-border p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs text-ink-muted">{entry.label}</span>
+                    <LicenseBadge status={entry.status} />
+                  </div>
+                  <p className="m-0 mt-1 break-words text-base font-bold text-ink-heading">{entry.number || 'No number on file'}</p>
+                  <p className={cx('m-0 mt-0.5 text-xs first-letter:uppercase', LICENSE_TONES[entry.status]?.text)}>{describeLicenseExpiry(entry)}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+        ) : null}
+
+        <section>
+          <h4 className={viewHeading}>Contact & location</h4>
+          <dl className="m-0 grid grid-cols-1 gap-x-6 gap-y-3 rounded-rma border border-border p-4 sm:grid-cols-2">
+            <Detail label="Representative">{member.representativeName || '—'}</Detail>
+            <Detail label="Phone">{member.phone || '—'}</Detail>
+            <Detail label="Email">{member.email || '—'}</Detail>
+            <Detail label="Location">{location || '—'}</Detail>
+          </dl>
+        </section>
+
+        {roles.includes('MINING_COMPANY') ? <PersonnelList title="Mining company personnel" people={MINING_PERSONNEL} member={member} /> : null}
+        {roles.includes('MINERAL_TRADER') ? <PersonnelList title="Mineral trader personnel" people={TRADER_PERSONNEL} member={member} /> : null}
+      </ModalBody>
+
+      <ModalFooter className="sm:justify-between">
+        <button type="button" className={btn('secondary')} onClick={onClose}>Close</button>
+        {canEdit || canDelete ? (
+          <div className="flex flex-col-reverse gap-2 sm:flex-row">
+            {canDelete ? (
+              <button type="button" className={btn('dangerGhost')} onClick={onDelete}>
+                <Icon name="trash" /> Delete
+              </button>
+            ) : null}
+            {canEdit ? (
+              <button type="button" className={btn('primary')} onClick={onEdit}>
+                <Icon name="edit" /> Edit member
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+      </ModalFooter>
+    </Modal>
+  );
+}
+
+/* ---------- page ---------- */
+
 export default function MembersPage({
   embedded = false,
   userRole = getCurrentRole(),
   canCreateMembers = canCreateMembersFor(userRole),
   canMutateMember = (member) => canMutateMemberFor(userRole, member),
+  canDeleteMember = canMutateMember,
 }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -224,14 +565,20 @@ export default function MembersPage({
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [deleting, setDeleting] = useState(false);
   const [query, setQuery] = useState('');
   const [licenseFilter, setLicenseFilter] = useState(() => {
     const raw = String(searchParams.get('license') || '').trim().toUpperCase();
     return LICENSE_FILTERS.some((f) => f.value === raw) ? raw : '';
   });
+  const [categoryFilter, setCategoryFilter] = useState(() => {
+    const raw = String(searchParams.get('category') || '').trim().toUpperCase();
+    return raw === MINING_CATEGORY_NOT_SET || MINING_CATEGORIES.some((c) => c.value === raw) ? raw : '';
+  });
+  const [typeFilter, setTypeFilter] = useState('ALL');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingMember, setEditingMember] = useState(null);
-  const [actionMember, setActionMember] = useState(null);
   const [viewMember, setViewMember] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [form, setForm] = useState(emptyForm);
@@ -278,12 +625,12 @@ export default function MembersPage({
   function openCreateModal() {
     setEditingMember(null);
     setForm(emptyForm);
+    setFormError('');
     clearFeedback();
     setIsModalOpen(true);
   }
 
   async function openEditModal(member) {
-    setActionMember(null);
     setEditingMember(member);
     let province = member.province || '';
     if (!province && member.district) {
@@ -299,6 +646,7 @@ export default function MembersPage({
       tinNumber: member.tinNumber || '',
       miningLicenseNumber: member.miningLicenseNumber || '',
       miningLicenseExpiry: toDateInputValue(member.miningLicenseExpiry),
+      miningCategory: member.miningCategory || '',
       traderLicenseNumber: member.traderLicenseNumber || '',
       traderLicenseExpiry: toDateInputValue(member.traderLicenseExpiry),
       province,
@@ -325,6 +673,7 @@ export default function MembersPage({
       roleMineralTrader: memberRoles(member).includes('MINERAL_TRADER'),
       status: member.status || 'ACTIVE',
     });
+    setFormError('');
     clearFeedback();
     setIsModalOpen(true);
   }
@@ -345,6 +694,7 @@ export default function MembersPage({
         Object.assign(next, blankFields(MINING_FIELD_KEYS), {
           miningLicenseNumber: '',
           miningLicenseExpiry: '',
+          miningCategory: '',
         });
       }
       if (name === 'roleMineralTrader' && !checked) {
@@ -370,62 +720,54 @@ export default function MembersPage({
 
   async function onSubmit(e) {
     e.preventDefault();
-    setSaving(true);
-    clearFeedback();
+    setFormError('');
     const payload = buildMemberPayload(form);
     if (!payload.roles.length) {
-      showFeedback('Select at least one role (mining company and/or mineral trader).', VALIDATION_FEEDBACK_TITLE);
-      setSaving(false);
+      setFormError('Select at least one role (mining company and/or mineral trader).');
       return;
     }
     if (!payload.district?.trim()) {
-      showFeedback('District is required. Select the full company location.', VALIDATION_FEEDBACK_TITLE);
-      setSaving(false);
+      setFormError('District is required. Select the full company location.');
       return;
     }
     if (!payload.province?.trim()) {
-      showFeedback('Province is required. Select the full company location.', VALIDATION_FEEDBACK_TITLE);
-      setSaving(false);
+      setFormError('Province is required. Select the full company location.');
       return;
     }
     if (payload.roles.includes('MINING_COMPANY')) {
+      if (!payload.miningCategory) {
+        setFormError('Select the mining company category: cooperative or exploration.');
+        return;
+      }
       if (!payload.miningLicenseNumber?.trim()) {
-        showFeedback('Mining license number is required for mining companies.', VALIDATION_FEEDBACK_TITLE);
-        setSaving(false);
+        setFormError('Mining license number is required for mining companies.');
         return;
       }
       if (!payload.miningLicenseExpiry) {
-        showFeedback('Mining license expiry date is required for mining companies.', VALIDATION_FEEDBACK_TITLE);
-        setSaving(false);
+        setFormError('Mining license expiry date is required for mining companies.');
         return;
       }
       if (!payload.sector?.trim() || !payload.cell?.trim() || !payload.village?.trim()) {
-        showFeedback('Mining companies require the full site location down to village level.', VALIDATION_FEEDBACK_TITLE);
-        setSaving(false);
+        setFormError('Mining companies require the full site location down to village level.');
         return;
       }
       const locationConflict = findMiningLocationConflict(members, form, editingMember?.id);
       if (locationConflict) {
-        showFeedback(
-          `Another mining company (${locationConflict.companyName}) is already registered at this location.`,
-          VALIDATION_FEEDBACK_TITLE,
-        );
-        setSaving(false);
+        setFormError(`Another mining company (${locationConflict.companyName}) is already registered at this location.`);
         return;
       }
     }
     if (payload.roles.includes('MINERAL_TRADER')) {
       if (!payload.traderLicenseNumber?.trim()) {
-        showFeedback('Trader license number is required for mineral traders.', VALIDATION_FEEDBACK_TITLE);
-        setSaving(false);
+        setFormError('Trader license number is required for mineral traders.');
         return;
       }
       if (!payload.traderLicenseExpiry) {
-        showFeedback('Trader license expiry date is required for mineral traders.', VALIDATION_FEEDBACK_TITLE);
-        setSaving(false);
+        setFormError('Trader license expiry date is required for mineral traders.');
         return;
       }
     }
+    setSaving(true);
     try {
       if (editingMember?.id != null) {
         await updateMember(editingMember.id, payload);
@@ -440,14 +782,14 @@ export default function MembersPage({
         navigate('/login', { replace: true });
         return;
       }
-      showFeedback(normalizeError(err), editingMember ? 'Could not update member' : 'Could not create member');
+      setFormError(normalizeError(err));
     } finally {
       setSaving(false);
     }
   }
 
   async function onDelete(member) {
-    setActionMember(null);
+    setDeleting(true);
     try {
       await deleteMember(member.id);
       setDeleteTarget(null);
@@ -458,19 +800,19 @@ export default function MembersPage({
         navigate('/login', { replace: true });
         return;
       }
+      setDeleteTarget(null);
       showFeedback(normalizeError(e), 'Could not delete member');
+    } finally {
+      setDeleting(false);
     }
-  }
-
-  function requestDelete(member) {
-    setActionMember(null);
-    setDeleteTarget(member);
   }
 
   const filteredMembers = useMemo(() => {
     const q = query.trim().toLowerCase();
     return members.filter((m) => {
       if (!memberMatchesLicenseFilter(m, licenseFilter)) return false;
+      if (typeFilter !== 'ALL' && !memberRoles(m).includes(typeFilter)) return false;
+      if (categoryFilter && memberMiningCategory(m) !== categoryFilter) return false;
       if (!q) return true;
       const licenseStatusLabels = getMemberLicenseEntries(m)
         .map((e) => formatLicenseExpiryStatus(e.status))
@@ -483,6 +825,7 @@ export default function MembersPage({
         m.miningLicenseExpiry,
         m.traderLicenseExpiry,
         licenseStatusLabels,
+        memberMiningCategory(m) ? miningCategoryLabel(m.miningCategory) : null,
         m.district,
         m.representativeName,
         m.email,
@@ -507,7 +850,9 @@ export default function MembersPage({
         .filter(Boolean)
         .some((v) => String(v).toLowerCase().includes(q));
     });
-  }, [members, query, licenseFilter]);
+  }, [members, query, typeFilter, licenseFilter, categoryFilter]);
+
+  const categoryCounts = useMemo(() => countMiningCategories(members), [members]);
 
   const licenseAttention = useMemo(() => {
     let expired = 0;
@@ -523,559 +868,532 @@ export default function MembersPage({
     return { expired, soon, missing, total: expired + soon + missing };
   }, [members]);
 
+  const typeCounts = useMemo(() => {
+    const counts = { ALL: members.length, MINING_COMPANY: 0, MINERAL_TRADER: 0, active: 0 };
+    members.forEach((m) => {
+      memberRoles(m).forEach((role) => {
+        if (counts[role] != null) counts[role] += 1;
+      });
+      if (String(m.status || '').toUpperCase() === 'ACTIVE') counts.active += 1;
+    });
+    return counts;
+  }, [members]);
+
+  const hasFilters = query.trim() !== '' || typeFilter !== 'ALL' || licenseFilter !== '' || categoryFilter !== '';
+  const missingCategory = categoryCounts[MINING_CATEGORY_NOT_SET];
+  const thClass = 'whitespace-nowrap px-3 py-3 text-left text-xs font-semibold uppercase tracking-wide text-ink-muted';
+
+  function clearFilters() {
+    setQuery('');
+    setTypeFilter('ALL');
+    setLicenseFilter('');
+    setCategoryFilter('');
+  }
+
+  function renderActions(member) {
+    return (
+      <div className="flex items-center justify-end gap-0.5">
+        <IconButton icon="eye" label={`View ${member.companyName}`} onClick={() => setViewMember(member)} />
+        {canMutateMember(member) ? (
+          <IconButton icon="edit" label={`Edit ${member.companyName}`} onClick={() => openEditModal(member)} />
+        ) : null}
+        {canDeleteMember(member) ? (
+          <IconButton icon="trash" tone="danger" label={`Delete ${member.companyName}`} onClick={() => setDeleteTarget(member)} />
+        ) : null}
+      </div>
+    );
+  }
+
   return (
     <>
-      <main className={`members-page members-list-page${embedded ? ' members-embedded' : ''}`}>
-        <div className="members-shell">
-          <header className="members-header">
-            <div />
-            <div className="members-header-actions">
-              {canCreateMembers ? (
-                <button type="button" className="btn-primary" onClick={openCreateModal}>
-                  Add Member
-                </button>
-              ) : null}
+      <main
+        className={cx(
+          'tw w-full font-sans text-ink',
+          // Embedded: fill the dashboard column under the top bar and scroll on its own.
+          embedded ? 'min-h-0 min-w-0 flex-1 overflow-y-auto p-3 sm:p-5' : 'min-h-screen bg-canvas p-4 sm:p-7'
+        )}
+      >
+        <div className="mx-auto flex max-w-[1200px] flex-col gap-5">
+          <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+            <div className="min-w-0">
+              <h2 className="m-0 text-2xl font-bold tracking-tight text-ink-heading">Members</h2>
+              <p className="m-0 mt-1 max-w-2xl text-sm text-ink-muted">
+                Mining companies and mineral traders, with their licenses, locations and contacts.
+              </p>
             </div>
+            {canCreateMembers ? (
+              <button type="button" className={btn('primary', 'md', 'shrink-0')} onClick={openCreateModal}>
+                <Icon name="plus" /> Add member
+              </button>
+            ) : null}
           </header>
 
-          <section className="members-toolbar">
-            <input
-              type="search"
-              placeholder="Search by company, TIN, license, district, email..."
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
+          <section className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Member statistics">
+            <StatTile
+              icon="users"
+              label="Members"
+              value={loading ? '…' : typeCounts.ALL.toLocaleString()}
+              hint={loading ? '' : `${typeCounts.active.toLocaleString()} active`}
             />
-            <label className="members-license-filter">
-              <span className="sr-only">License status</span>
-              <select value={licenseFilter} onChange={(e) => setLicenseFilter(e.target.value)}>
-                {LICENSE_FILTERS.map((opt) => (
-                  <option key={opt.value || 'all'} value={opt.value}>{opt.label}</option>
-                ))}
-              </select>
-            </label>
-          </section>
-
-          {licenseAttention.total > 0 ? (
-            <section className="members-license-alert" aria-live="polite">
-              <div className="members-license-alert-text">
-                <strong>License follow-up</strong>
-                <span>
-                  {[
+            <StatTile
+              icon="tool"
+              label="Mining companies"
+              value={loading ? '…' : typeCounts.MINING_COMPANY.toLocaleString()}
+              hint={loading ? '' : MINING_CATEGORIES.map((c) => `${categoryCounts[c.value]} ${c.label.toLowerCase()}`).join(' · ')}
+            />
+            <StatTile icon="truck" label="Mineral traders" value={loading ? '…' : typeCounts.MINERAL_TRADER.toLocaleString()} />
+            <StatTile
+              icon="alert"
+              tone={licenseAttention.expired ? 'danger' : licenseAttention.total ? 'warning' : 'default'}
+              label="License follow-up"
+              value={loading ? '…' : licenseAttention.total.toLocaleString()}
+              hint={
+                loading
+                  ? ''
+                  : [
                     licenseAttention.expired ? `${licenseAttention.expired} expired` : null,
                     licenseAttention.soon ? `${licenseAttention.soon} expiring soon` : null,
                     licenseAttention.missing ? `${licenseAttention.missing} missing expiry` : null,
-                  ].filter(Boolean).join(' · ')}
+                  ].filter(Boolean).join(' · ') || 'Nothing to follow up'
+              }
+              onClick={() => setLicenseFilter((prev) => (prev === 'ATTENTION' ? '' : 'ATTENTION'))}
+              active={licenseFilter === 'ATTENTION'}
+            />
+          </section>
+
+          {!loading && missingCategory > 0 ? (
+            <section className="flex flex-col gap-3 rounded-rma border border-warning-border bg-warning-bg px-4 py-3 sm:flex-row sm:items-center" aria-live="polite">
+              <p className="m-0 flex flex-1 items-start gap-2.5 text-sm text-ink-heading">
+                <Icon name="alert" className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+                <span>
+                  {missingCategory === 1
+                    ? '1 mining company has no category yet. Edit it to choose cooperative or exploration.'
+                    : `${missingCategory} mining companies have no category yet. Edit them to choose cooperative or exploration.`}
                 </span>
-              </div>
-              {licenseFilter !== 'ATTENTION' ? (
-                <button type="button" className="btn-secondary members-license-alert-btn" onClick={() => setLicenseFilter('ATTENTION')}>
-                  Show needs attention
+              </p>
+              {categoryFilter !== MINING_CATEGORY_NOT_SET ? (
+                <button type="button" className={btn('secondary', 'sm', 'shrink-0')} onClick={() => setCategoryFilter(MINING_CATEGORY_NOT_SET)}>
+                  Show them
                 </button>
               ) : null}
             </section>
           ) : null}
 
-          <section className="members-table-card">
+          <section className="overflow-hidden rounded-rma-lg border border-border bg-surface shadow-rma">
+            <div className="flex flex-col gap-3 border-b border-border p-4">
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5" role="group" aria-label="Filter by member type">
+                  {TYPE_FILTERS.map((f) => {
+                    const active = typeFilter === f.id;
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setTypeFilter(f.id)}
+                        aria-pressed={active}
+                        className={cx(
+                          'inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-semibold transition',
+                          active ? 'border-primary bg-primary text-white' : 'border-border bg-surface text-ink-muted hover:border-border-strong hover:text-ink-heading'
+                        )}
+                      >
+                        {f.label}
+                        <span className={cx('rounded-full px-1.5 text-[10px] tabular-nums', active ? 'bg-white/20' : 'bg-canvas')}>
+                          {loading ? '·' : typeCounts[f.id]}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <select
+                    value={licenseFilter}
+                    onChange={(e) => setLicenseFilter(e.target.value)}
+                    aria-label="License status"
+                    className={cx(inputBase, 'h-10 cursor-pointer px-3 sm:w-44')}
+                  >
+                    {LICENSE_FILTERS.map((opt) => (
+                      <option key={opt.value || 'all'} value={opt.value}>{opt.label}</option>
+                    ))}
+                  </select>
+                  <select
+                    value={categoryFilter}
+                    onChange={(e) => setCategoryFilter(e.target.value)}
+                    aria-label="Mining category"
+                    className={cx(inputBase, 'h-10 cursor-pointer px-3 sm:w-52')}
+                  >
+                    <option value="">All categories</option>
+                    {MINING_CATEGORIES.map((cat) => (
+                      <option key={cat.value} value={cat.value}>{cat.label}</option>
+                    ))}
+                    <option value={MINING_CATEGORY_NOT_SET}>Category not specified</option>
+                  </select>
+                </div>
+              </div>
+              <div className="relative">
+                <span className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-ink-faint">
+                  <Icon name="search" />
+                </span>
+                <input
+                  type="search"
+                  placeholder="Search by company, TIN, license, district, personnel, email…"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  aria-label="Search members"
+                  className={cx(inputBase, 'h-10 pl-10 pr-3.5')}
+                />
+              </div>
+              {hasFilters && !loading ? (
+                <p className="m-0 flex items-center gap-2 text-xs text-ink-muted">
+                  Showing {filteredMembers.length.toLocaleString()} of {members.length.toLocaleString()}
+                  <button type="button" onClick={clearFilters} className="cursor-pointer border-0 bg-transparent p-0 text-xs font-semibold text-primary hover:underline">
+                    Clear filters
+                  </button>
+                </p>
+              ) : null}
+            </div>
+
             {loading ? (
-              <p className="members-loading">Loading members...</p>
+              <SkeletonRows rows={6} />
+            ) : filteredMembers.length === 0 ? (
+              <EmptyState
+                icon={hasFilters ? 'search' : 'users'}
+                title={hasFilters ? 'No members match your filters' : 'No members yet'}
+                text={hasFilters ? 'Try a different search or filter.' : 'Registered mining companies and mineral traders will appear here.'}
+                action={
+                  hasFilters ? (
+                    <button type="button" className={btn('secondary')} onClick={clearFilters}>Clear filters</button>
+                  ) : canCreateMembers ? (
+                    <button type="button" className={btn('primary')} onClick={openCreateModal}>
+                      <Icon name="plus" /> Add member
+                    </button>
+                  ) : null
+                }
+              />
             ) : (
-              <div className="members-table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th className="members-col-company">Company</th>
-                      <th className="members-col-type">Type</th>
-                      <th className="members-col-status">Status</th>
-                      <th className="members-col-actions" scope="col">
-                        <span className="sr-only">Actions</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredMembers.length === 0 ? (
-                      <tr>
-                        <td colSpan={4} className="members-empty">
-                          No members found.
-                        </td>
+              <>
+                {/* Fixed layout so long names truncate; below 1240px the sidebar leaves too little room for it. */}
+                <div className="hidden min-[1240px]:block">
+                  <table className="w-full table-fixed border-collapse text-sm">
+                    <colgroup>
+                      <col />
+                      <col className="w-[145px]" />
+                      <col className="w-[13%]" />
+                      <col className="w-[15%]" />
+                      <col className="w-[130px]" />
+                      <col className="w-[106px]" />
+                      <col className="w-[128px]" />
+                    </colgroup>
+                    <thead>
+                      <tr className="border-b border-border bg-canvas">
+                        <th className={cx(thClass, 'pl-5')}>Company</th>
+                        <th className={thClass}>Type</th>
+                        <th className={thClass}>Location</th>
+                        <th className={thClass}>Representative</th>
+                        <th className={thClass}>License</th>
+                        <th className={thClass}>Status</th>
+                        <th className={thClass}><span className="sr-only">Actions</span></th>
                       </tr>
-                    ) : (
-                      filteredMembers.map((member) => {
-                        const worstLicense = getMemberWorstLicenseStatus(member);
-                        return (
-                        <tr key={member.id}>
-                          <td data-label="Company">
-                            <div className="member-company-cell">
-                              <span className="member-company-name">{member.companyName}</span>
-                              {member.district ? (
-                                <span className="member-company-meta">{member.district}</span>
-                              ) : null}
-                              {worstLicense && worstLicense !== 'VALID' ? (
-                                <LicenseStatusPill status={worstLicense} />
-                              ) : null}
+                    </thead>
+                    <tbody>
+                      {filteredMembers.map((member) => (
+                        <tr
+                          key={member.id}
+                          onClick={() => setViewMember(member)}
+                          className="cursor-pointer border-b border-border transition-colors last:border-b-0 hover:bg-[#fbfaf8]"
+                        >
+                          <td className="py-3 pl-5 pr-3 align-middle">
+                            <div className="flex min-w-0 items-center gap-3">
+                              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-primary-soft text-xs font-bold text-primary" aria-hidden="true">
+                                {initialsOf(member.companyName)}
+                              </span>
+                              <div className="min-w-0">
+                                <p className="m-0 truncate font-semibold text-ink-heading" title={member.companyName}>{member.companyName}</p>
+                                <p className="m-0 truncate text-xs tabular-nums text-ink-muted">TIN {member.tinNumber || '—'}</p>
+                              </div>
                             </div>
                           </td>
-                          <td data-label="Type">
-                            <span className="member-type-badge">{formatMemberRoles(member) || '—'}</span>
+                          <td className="px-3 py-3 align-middle"><MemberType member={member} /></td>
+                          <td
+                            className="px-3 py-3 align-middle"
+                            title={formatLocationPath([member.province, member.district, member.sector, member.cell, member.village]) || undefined}
+                          >
+                            <p className="m-0 truncate text-ink-heading">{member.district || '—'}</p>
+                            {member.sector ? <p className="m-0 mt-0.5 truncate text-xs text-ink-muted">{member.sector}</p> : null}
                           </td>
-                          <td data-label="Status">
-                            <span className={`status-chip status-${String(member.status || '').toLowerCase()}`}>
-                              {member.status}
-                            </span>
+                          <td className="px-3 py-3 align-middle">
+                            <p className="m-0 truncate text-ink-heading" title={member.representativeName || undefined}>{member.representativeName || '—'}</p>
+                            {member.phone ? <p className="m-0 mt-0.5 truncate text-xs tabular-nums text-ink-muted">{member.phone}</p> : null}
                           </td>
-                          <td data-label="Actions" className="actions-cell">
-                            <button
-                              type="button"
-                              className="action-icon-btn"
-                              aria-label={`Open actions for ${member.companyName}`}
-                              onClick={() => setActionMember(member)}
-                            >
-                              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" aria-hidden="true">
-                                <circle cx="12" cy="5" r="1.8" fill="currentColor" />
-                                <circle cx="12" cy="12" r="1.8" fill="currentColor" />
-                                <circle cx="12" cy="19" r="1.8" fill="currentColor" />
-                              </svg>
-                            </button>
-                          </td>
+                          <td className="px-3 py-3 align-middle"><LicenseCell member={member} /></td>
+                          <td className="px-3 py-3 align-middle"><StatusBadge status={member.status} /></td>
+                          <td className="cursor-default py-3 pl-2 pr-4 align-middle" onClick={(e) => e.stopPropagation()}>{renderActions(member)}</td>
                         </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Cards on smaller screens */}
+                <ul className="m-0 list-none divide-y divide-border p-0 min-[1240px]:hidden">
+                  {filteredMembers.map((member) => (
+                    <li key={member.id} className="p-4">
+                      <div className="flex items-start gap-3">
+                        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-primary-soft text-xs font-bold text-primary" aria-hidden="true">
+                          {initialsOf(member.companyName)}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="m-0 truncate font-semibold text-ink-heading">{member.companyName}</p>
+                          <p className="m-0 truncate text-xs text-ink-muted">
+                            TIN {member.tinNumber || '—'}{member.district ? ` · ${member.district}` : ''}
+                          </p>
+                        </div>
+                        <StatusBadge status={member.status} />
+                      </div>
+                      <div className="mt-3 grid grid-cols-2 gap-3 rounded-rma bg-canvas px-3 py-2.5 text-sm">
+                        <MemberType member={member} />
+                        <LicenseCell member={member} />
+                      </div>
+                      <div className="mt-2 flex items-center justify-between gap-2">
+                        <span className="min-w-0 truncate text-xs text-ink-muted">
+                          {[member.representativeName, member.phone].filter(Boolean).join(' · ')}
+                        </span>
+                        {renderActions(member)}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </>
             )}
           </section>
         </div>
       </main>
 
-      {isModalOpen && (
-        <div className="member-modal-overlay" role="presentation" onClick={closeModal}>
-          <div className="member-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
-            <div className="member-modal-head">
-              <div>
-                <h2>{editingMember ? 'Update Member' : 'Create Member'}</h2>
-                <p>Provide company, role, personnel, and contact details.</p>
+      {/* ======================= Add / edit member ======================= */}
+      <Modal open={isModalOpen} onClose={closeModal} labelledBy="member-form-title" size="max-w-3xl">
+        <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col">
+          <ModalHeader
+            id="member-form-title"
+            icon={editingMember ? 'edit' : 'plus'}
+            title={editingMember ? 'Update member' : 'Add member'}
+            subtitle={editingMember ? editingMember.companyName : 'Provide company, role, license, personnel and contact details.'}
+            onClose={closeModal}
+          />
+          <ModalBody>
+            <section>
+              <SectionTitle icon="users" title="Member type" hint="Select one or both. This decides which license details are needed." />
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <RoleCard
+                  name="roleMiningCompany"
+                  checked={form.roleMiningCompany}
+                  onChange={onFieldChange}
+                  icon="tool"
+                  title="Mining company"
+                  text="Includes mine manager, engineer, environmentalist and geologist."
+                />
+                <RoleCard
+                  name="roleMineralTrader"
+                  checked={form.roleMineralTrader}
+                  onChange={onFieldChange}
+                  icon="truck"
+                  title="Mineral trader"
+                  text="Includes operations manager and finance officer details."
+                />
               </div>
-              <button
-                type="button"
-                className="member-modal-close"
-                onClick={closeModal}
-                aria-label="Close member form"
-                disabled={saving}
-              >
-                ×
-              </button>
-            </div>
-            <form onSubmit={onSubmit}>
-              <section className="member-form-section">
-                <h3>Company details</h3>
-                <div className="member-form-grid member-form-grid--two">
-                  <label className="member-form-field">
-                    <span className="member-form-label">Company Name</span>
-                    <input name="companyName" value={form.companyName} onChange={onFieldChange} required maxLength={200} />
-                  </label>
-                  <label className="member-form-field">
-                    <span className="member-form-label">TIN Number</span>
-                    <input name="tinNumber" value={form.tinNumber} onChange={onFieldChange} required maxLength={64} />
-                  </label>
-                  <label className="member-form-field member-form-field--full">
-                    <span className="member-form-label">Company location</span>
-                    <LocationCascade
+            </section>
+
+            <section>
+              <SectionTitle icon="file" title="Company details" />
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field label="Company name" required>
+                  <input name="companyName" value={form.companyName} onChange={onFieldChange} required maxLength={200} className={inputMd} />
+                </Field>
+                <Field label="TIN number" required>
+                  <input name="tinNumber" value={form.tinNumber} onChange={onFieldChange} required maxLength={64} className={inputMd} />
+                </Field>
+                <Field label="Representative name" required>
+                  <input name="representativeName" value={form.representativeName} onChange={onFieldChange} required maxLength={150} className={inputMd} />
+                </Field>
+                <Field label="Phone" required>
+                  <input name="phone" type="tel" value={form.phone} onChange={onFieldChange} required maxLength={50} className={inputMd} />
+                </Field>
+                <Field label="Email" required className="sm:col-span-2">
+                  <input name="email" type="email" value={form.email} onChange={onFieldChange} required maxLength={255} className={inputMd} />
+                </Field>
+              </div>
+            </section>
+
+            <section>
+              <SectionTitle
+                icon="pin"
+                title="Company location"
+                hint={
+                  form.roleMiningCompany
+                    ? 'Mining companies need a full address down to the village, and no two can share the same one.'
+                    : 'Province and district are required.'
+                }
+              />
+              <div className={cx('rounded-rma border border-border bg-canvas p-4', CASCADE_STYLES)}>
+                <LocationCascade
+                  required
+                  requireFullLocation={form.roleMiningCompany}
+                  disabled={saving}
+                  value={{
+                    province: form.province,
+                    district: form.district,
+                    sector: form.sector,
+                    cell: form.cell,
+                    village: form.village,
+                  }}
+                  onChange={onLocationChange}
+                />
+              </div>
+            </section>
+
+            {form.roleMiningCompany ? (
+              <section>
+                <SectionTitle icon="tool" title="Mining license & personnel" />
+                <p className="m-0 mb-1.5 text-sm font-medium text-ink-heading">Category <span className="text-danger">*</span></p>
+                <div role="radiogroup" aria-label="Mining category" className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {MINING_CATEGORIES.map((cat) => {
+                    const selected = form.miningCategory === cat.value;
+                    return (
+                      <label
+                        key={cat.value}
+                        className={cx(
+                          'flex cursor-pointer items-center gap-3 rounded-rma border px-4 py-3 transition focus-within:ring-4 focus-within:ring-primary/15',
+                          selected ? 'border-primary bg-primary-soft' : 'border-border bg-surface hover:border-border-strong'
+                        )}
+                      >
+                        <input
+                          type="radio"
+                          name="miningCategory"
+                          value={cat.value}
+                          checked={selected}
+                          onChange={onFieldChange}
+                          required
+                          className="m-0 h-4 w-4 shrink-0 cursor-pointer accent-[rgb(var(--rma-primary-rgb))]"
+                        />
+                        <span className="min-w-0">
+                          <span className="block text-sm font-semibold text-ink-heading">{cat.label}</span>
+                          <span className="block text-xs text-ink-muted">{cat.description}</span>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_200px]">
+                  <Field label="Mining license number" required>
+                    <input
+                      name="miningLicenseNumber"
+                      value={form.miningLicenseNumber}
+                      onChange={onFieldChange}
                       required
-                      requireFullLocation={form.roleMiningCompany}
-                      value={{
-                        province: form.province,
-                        district: form.district,
-                        sector: form.sector,
-                        cell: form.cell,
-                        village: form.village,
-                      }}
-                      onChange={onLocationChange}
+                      maxLength={64}
+                      placeholder="Unique mining company license"
+                      className={inputMd}
                     />
-                    {form.roleMiningCompany ? (
-                      <p className="member-form-hint">
-                        Mining companies must have a unique site address. No two mining companies can share the same province, district, sector, cell, and village.
-                      </p>
-                    ) : null}
-                  </label>
-                  <label className="member-form-field">
-                    <span className="member-form-label">Representative Name</span>
-                    <input name="representativeName" value={form.representativeName} onChange={onFieldChange} required maxLength={150} />
-                  </label>
+                  </Field>
+                  <Field label="License expiry" required>
+                    <input type="date" name="miningLicenseExpiry" value={form.miningLicenseExpiry} onChange={onFieldChange} required className={inputMd} />
+                  </Field>
                 </div>
+                <PersonnelFields people={MINING_PERSONNEL} form={form} onFieldChange={onFieldChange} />
               </section>
+            ) : null}
 
-              <fieldset className="member-roles-fieldset">
-                <legend>Roles</legend>
-                <p className="member-roles-hint">Select one or both roles for this member.</p>
-                <div className="member-roles-grid">
-                  <label className={`member-role-card${form.roleMiningCompany ? ' is-selected' : ''}`}>
+            {form.roleMineralTrader ? (
+              <section>
+                <SectionTitle icon="truck" title="Trader license & personnel" />
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_200px]">
+                  <Field label="Trader license number" required>
                     <input
-                      type="checkbox"
-                      name="roleMiningCompany"
-                      checked={form.roleMiningCompany}
+                      name="traderLicenseNumber"
+                      value={form.traderLicenseNumber}
                       onChange={onFieldChange}
+                      required
+                      maxLength={64}
+                      placeholder="Unique mineral trader license"
+                      className={inputMd}
                     />
-                    <span className="member-role-card-content">
-                      <span className="member-role-card-title">Mining company</span>
-                      <span className="member-role-card-sub">Includes mine manager, engineer, environmentalist, and geologist.</span>
-                    </span>
-                  </label>
-                  <label className={`member-role-card${form.roleMineralTrader ? ' is-selected' : ''}`}>
-                    <input
-                      type="checkbox"
-                      name="roleMineralTrader"
-                      checked={form.roleMineralTrader}
-                      onChange={onFieldChange}
-                    />
-                    <span className="member-role-card-content">
-                      <span className="member-role-card-title">Mineral trader</span>
-                      <span className="member-role-card-sub">Includes operations manager and finance officer details.</span>
-                    </span>
-                  </label>
+                  </Field>
+                  <Field label="License expiry" required>
+                    <input type="date" name="traderLicenseExpiry" value={form.traderLicenseExpiry} onChange={onFieldChange} required className={inputMd} />
+                  </Field>
                 </div>
-              </fieldset>
-
-              {form.roleMiningCompany ? (
-                <section className="member-form-section">
-                  <h3>Mining company license & personnel</h3>
-                  <div className="member-form-grid member-form-grid--two">
-                    <label className="member-form-field">
-                      <span className="member-form-label">Mining license number</span>
-                      <input
-                        name="miningLicenseNumber"
-                        value={form.miningLicenseNumber}
-                        onChange={onFieldChange}
-                        required
-                        maxLength={64}
-                        placeholder="Unique mining company license"
-                      />
-                    </label>
-                    <label className="member-form-field">
-                      <span className="member-form-label">Mining license expiry</span>
-                      <input
-                        type="date"
-                        name="miningLicenseExpiry"
-                        value={form.miningLicenseExpiry}
-                        onChange={onFieldChange}
-                        required
-                      />
-                    </label>
-                  </div>
-                  <div className="member-personnel-grid">
-                    <PersonnelContactRow
-                      nameLabel="Mine Manager"
-                      nameField="mineManager"
-                      contactLabel="Phone"
-                      contactField="mineManagerPhone"
-                      form={form}
-                      onFieldChange={onFieldChange}
-                    />
-                    <PersonnelContactRow
-                      nameLabel="Mine Engineer"
-                      nameField="mineEngineer"
-                      contactLabel="Phone"
-                      contactField="mineEngineerPhone"
-                      form={form}
-                      onFieldChange={onFieldChange}
-                    />
-                    <PersonnelContactRow
-                      nameLabel="Environmentalist"
-                      nameField="environmentalist"
-                      contactLabel="Phone"
-                      contactField="environmentalistPhone"
-                      form={form}
-                      onFieldChange={onFieldChange}
-                    />
-                    <PersonnelContactRow
-                      nameLabel="Geologist"
-                      nameField="geologist"
-                      contactLabel="Phone"
-                      contactField="geologistPhone"
-                      form={form}
-                      onFieldChange={onFieldChange}
-                    />
-                  </div>
-                </section>
-              ) : null}
-
-              {form.roleMineralTrader ? (
-                <section className="member-form-section">
-                  <h3>Mineral trader license & personnel</h3>
-                  <div className="member-form-grid member-form-grid--two">
-                    <label className="member-form-field">
-                      <span className="member-form-label">Trader license number</span>
-                      <input
-                        name="traderLicenseNumber"
-                        value={form.traderLicenseNumber}
-                        onChange={onFieldChange}
-                        required
-                        maxLength={64}
-                        placeholder="Unique mineral trader license"
-                      />
-                    </label>
-                    <label className="member-form-field">
-                      <span className="member-form-label">Trader license expiry</span>
-                      <input
-                        type="date"
-                        name="traderLicenseExpiry"
-                        value={form.traderLicenseExpiry}
-                        onChange={onFieldChange}
-                        required
-                      />
-                    </label>
-                  </div>
-                  <div className="member-personnel-grid">
-                    <PersonnelContactRow
-                      nameLabel="Operations Manager"
-                      nameField="operationsManager"
-                      contactLabel="Phone"
-                      contactField="operationsManagerContact"
-                      form={form}
-                      onFieldChange={onFieldChange}
-                    />
-                    <PersonnelContactRow
-                      nameLabel="Chief Finance Officer"
-                      nameField="chiefFinanceOfficer"
-                      contactLabel="Phone"
-                      contactField="chiefFinanceOfficerContact"
-                      form={form}
-                      onFieldChange={onFieldChange}
-                    />
-                  </div>
-                </section>
-              ) : null}
-
-              <section className="member-form-section">
-                <h3>Contact and status</h3>
-                <div className="member-form-grid member-form-grid--two">
-                  <label className="member-form-field">
-                    <span className="member-form-label">Phone</span>
-                    <input name="phone" value={form.phone} onChange={onFieldChange} required maxLength={50} />
-                  </label>
-                  <label className="member-form-field">
-                    <span className="member-form-label">Email</span>
-                    <input name="email" type="email" value={form.email} onChange={onFieldChange} required maxLength={255} />
-                  </label>
-                  <label className="member-form-field">
-                    <span className="member-form-label">Status</span>
-                    <select name="status" value={form.status} onChange={onFieldChange} required>
-                      <option value="ACTIVE">ACTIVE</option>
-                      <option value="PENDING">PENDING</option>
-                      <option value="INACTIVE">INACTIVE</option>
-                    </select>
-                  </label>
-                </div>
+                <PersonnelFields people={TRADER_PERSONNEL} form={form} onFieldChange={onFieldChange} />
               </section>
+            ) : null}
 
-              <div className="member-modal-actions">
-                <button type="button" className="btn-secondary" onClick={closeModal} disabled={saving}>
-                  Cancel
-                </button>
-                <button type="submit" className="btn-primary" disabled={saving}>
-                  {saving ? 'Saving...' : editingMember ? 'Update Member' : 'Create Member'}
-                </button>
+            <section>
+              <SectionTitle icon="check" title="Member status" />
+              <div role="radiogroup" aria-label="Member status" className="grid grid-cols-3 gap-1 rounded-[10px] bg-canvas p-1">
+                {MEMBER_STATUSES.map((s) => {
+                  const selected = form.status === s.value;
+                  return (
+                    <button
+                      key={s.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => setForm((prev) => ({ ...prev, status: s.value }))}
+                      className={cx(
+                        'h-9 cursor-pointer rounded-lg border-0 text-sm font-semibold transition focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/20',
+                        selected ? 'bg-surface text-ink-heading shadow-sm' : 'bg-transparent text-ink-muted hover:text-ink-heading'
+                      )}
+                    >
+                      {s.label}
+                    </button>
+                  );
+                })}
               </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {actionMember && (
-        <div className="row-action-overlay" role="presentation" onClick={() => setActionMember(null)}>
-          <div className="row-action-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
-            <h3>Choose action</h3>
-            <p>{actionMember.companyName}</p>
-            <div className="row-action-buttons">
-              <button
-                type="button"
-                className="btn-view"
-                onClick={() => { setViewMember(actionMember); setActionMember(null); }}
-              >
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" aria-hidden="true" style={{ marginRight: 6, verticalAlign: 'middle' }}>
-                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-                  <circle cx="12" cy="12" r="3" stroke="currentColor" strokeWidth="1.8" />
-                </svg>
-                View Details
-              </button>
-              {canMutateMember(actionMember) ? (
-                <button type="button" className="btn-edit" onClick={() => openEditModal(actionMember)}>
-                  Edit
-                </button>
-              ) : null}
-              {canMutateMember(actionMember) ? (
-                <button type="button" className="btn-delete" onClick={() => requestDelete(actionMember)}>
-                  Delete
-                </button>
-              ) : null}
+            </section>
+          </ModalBody>
+          {/* Outside the scrolling body so it is always visible next to the Save button. */}
+          {formError ? (
+            <div className="border-t border-border px-6 py-3">
+              <Alert onDismiss={() => setFormError('')}>{formError}</Alert>
             </div>
-          </div>
-        </div>
-      )}
-
-      {viewMember && (
-        <div className="member-view-overlay" role="presentation" onClick={() => setViewMember(null)}>
-          <div className="member-view-dialog" role="dialog" aria-modal="true" aria-label={`Details for ${viewMember.companyName}`} onClick={(e) => e.stopPropagation()}>
-            <button type="button" className="member-view-close" aria-label="Close" onClick={() => setViewMember(null)}>
-              ×
+          ) : null}
+          <ModalFooter>
+            <button type="button" className={btn('secondary')} onClick={closeModal} disabled={saving}>Cancel</button>
+            <button type="submit" className={btn('primary')} disabled={saving}>
+              {saving ? <Spinner /> : <Icon name="tick" />}
+              {saving ? 'Saving…' : editingMember ? 'Save changes' : 'Create member'}
             </button>
+          </ModalFooter>
+        </form>
+      </Modal>
 
-            <div className="member-view-head">
-              <div className="member-view-avatar" aria-hidden="true">
-                {String(viewMember.companyName || 'M').charAt(0).toUpperCase()}
-              </div>
-              <div className="member-view-head-info">
-                <h2>{viewMember.companyName}</h2>
-                <div className="member-view-head-meta">
-                  <span className="member-view-tin">{viewMember.tinNumber}</span>
-                  <span className="member-view-sep" aria-hidden="true">·</span>
-                  <span className={`status-chip status-${String(viewMember.status || '').toLowerCase()}`}>
-                    {viewMember.status}
-                  </span>
-                  <span className="member-view-sep" aria-hidden="true">·</span>
-                  <span className="member-view-type-badge">{formatMemberRoles(viewMember)}</span>
-                </div>
-              </div>
-            </div>
+      <MemberViewModal
+        member={viewMember}
+        canEdit={viewMember ? canMutateMember(viewMember) : false}
+        canDelete={viewMember ? canDeleteMember(viewMember) : false}
+        onClose={() => setViewMember(null)}
+        onEdit={() => {
+          openEditModal(viewMember);
+          setViewMember(null);
+        }}
+        onDelete={() => {
+          setDeleteTarget(viewMember);
+          setViewMember(null);
+        }}
+      />
 
-            <div className="member-view-body">
-              <div className="member-view-section">
-                <h3>
-                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" aria-hidden="true"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/><polyline points="9 22 9 12 15 12 15 22" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>
-                  Company Info
-                </h3>
-                <dl className="member-view-dl">
-                  <dt>Company Name</dt><dd>{viewMember.companyName || '—'}</dd>
-                  <dt>TIN Number</dt><dd>{viewMember.tinNumber || '—'}</dd>
-                  {memberRoles(viewMember).includes('MINING_COMPANY') ? (
-                    <>
-                      <dt>Mining license</dt><dd>{viewMember.miningLicenseNumber || '—'}</dd>
-                      <dt>Mining license expiry</dt>
-                      <dd className="member-license-expiry-dd">
-                        <span>{formatLicenseExpiryDate(viewMember.miningLicenseExpiry)}</span>
-                        <LicenseStatusPill status={getMemberLicenseEntries(viewMember).find((e) => e.kind === 'mining')?.status} />
-                      </dd>
-                    </>
-                  ) : null}
-                  {memberRoles(viewMember).includes('MINERAL_TRADER') ? (
-                    <>
-                      <dt>Trader license</dt><dd>{viewMember.traderLicenseNumber || '—'}</dd>
-                      <dt>Trader license expiry</dt>
-                      <dd className="member-license-expiry-dd">
-                        <span>{formatLicenseExpiryDate(viewMember.traderLicenseExpiry)}</span>
-                        <LicenseStatusPill status={getMemberLicenseEntries(viewMember).find((e) => e.kind === 'trader')?.status} />
-                      </dd>
-                    </>
-                  ) : null}
-                  <dt>Location</dt>
-                  <dd>
-                    {formatLocationPath([
-                      viewMember.province,
-                      viewMember.district,
-                      viewMember.sector,
-                      viewMember.cell,
-                      viewMember.village,
-                    ]) || viewMember.district || '—'}
-                  </dd>
-                  <dt>Roles</dt><dd>{formatMemberRoles(viewMember) || '—'}</dd>
-                </dl>
-              </div>
-
-              <div className="member-view-section">
-                <h3>
-                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" aria-hidden="true"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/><circle cx="9" cy="7" r="4" stroke="currentColor" strokeWidth="1.8"/><path d="M23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>
-                  Representative
-                </h3>
-                <p className="member-view-person-name">{viewMember.representativeName || '—'}</p>
-              </div>
-
-              {memberRoles(viewMember).includes('MINING_COMPANY') ? (
-                <div className="member-view-section">
-                  <h3>Mining company personnel</h3>
-                  <div className="member-view-team-grid">
-                    {[
-                      { role: 'Mine Manager', name: viewMember.mineManager, contact: viewMember.mineManagerPhone },
-                      { role: 'Mine Engineer', name: viewMember.mineEngineer, contact: viewMember.mineEngineerPhone },
-                      { role: 'Environmentalist', name: viewMember.environmentalist, contact: viewMember.environmentalistPhone },
-                      { role: 'Geologist', name: viewMember.geologist, contact: viewMember.geologistPhone },
-                    ].map(({ role, name, contact }) => (
-                      <div key={role} className="member-view-team-card">
-                        <span className="member-view-team-role">{role}</span>
-                        <span className="member-view-team-name">{name || '—'}</span>
-                        <span className="member-view-person-contact">{contact || '—'}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-
-              {memberRoles(viewMember).includes('MINERAL_TRADER') ? (
-                <div className="member-view-section">
-                  <h3>Mineral trader personnel</h3>
-                  <div className="member-view-team-grid">
-                    {[
-                      { role: 'Operations Manager', name: viewMember.operationsManager, contact: viewMember.operationsManagerContact },
-                      { role: 'Accountant / CFO', name: viewMember.chiefFinanceOfficer, contact: viewMember.chiefFinanceOfficerContact },
-                    ].map(({ role, name, contact }) => (
-                      <div key={role} className="member-view-team-card">
-                        <span className="member-view-team-role">{role}</span>
-                        <span className="member-view-team-name">{name || '—'}</span>
-                        <span className="member-view-person-contact">{contact || '—'}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-
-              <div className="member-view-section">
-                <h3>
-                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" aria-hidden="true"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6A19.79 19.79 0 012.12 4.18 2 2 0 014.11 2h3a2 2 0 012 1.72c.127.96.361 1.903.7 2.81a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0122 16.92z" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>
-                  Contact
-                </h3>
-                <dl className="member-view-dl">
-                  <dt>Phone</dt><dd>{viewMember.phone || '—'}</dd>
-                  <dt>Email</dt><dd>{viewMember.email || '—'}</dd>
-                </dl>
-              </div>
-            </div>
-
-            <div className="member-view-footer">
-              <button type="button" className="btn-secondary" onClick={() => setViewMember(null)}>
-                Close
-              </button>
-              {canMutateMember(viewMember) ? (
-                <button type="button" className="btn-primary" onClick={() => { setViewMember(null); openEditModal(viewMember); }}>
-                  Edit Member
-                </button>
-              ) : null}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {deleteTarget && (
-        <div className="delete-modal-overlay" role="presentation" onClick={() => setDeleteTarget(null)}>
-          <div className="delete-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
-            <div className="delete-modal-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="20" height="20" fill="none">
-                <path d="M3 6h18M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2m-1 0v13a1 1 0 01-1 1H10a1 1 0 01-1-1V6m3 4v6m4-6v6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </div>
-            <h3>Delete Member</h3>
-            <p>
-              Are you sure you want to delete <strong>{deleteTarget.companyName}</strong>? This action cannot be undone.
-            </p>
-            <div className="delete-modal-actions">
-              <button type="button" className="btn-secondary" onClick={() => setDeleteTarget(null)}>
-                Cancel
-              </button>
-              <button type="button" className="btn-delete" onClick={() => onDelete(deleteTarget)}>
-                Yes, Delete
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        busy={deleting}
+        title="Delete member?"
+        message={
+          deleteTarget ? (
+            <>
+              <span className="font-semibold text-ink-heading">{deleteTarget.companyName}</span> will be permanently removed. This cannot be undone.
+            </>
+          ) : ''
+        }
+        confirmLabel="Yes, delete"
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => onDelete(deleteTarget)}
+      />
 
       <FeedbackModal
         open={!!feedback?.message}
@@ -1087,4 +1405,3 @@ export default function MembersPage({
     </>
   );
 }
-

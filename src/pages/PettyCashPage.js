@@ -12,7 +12,44 @@ import {
 } from '../services/pettyCashService';
 import { formatExpenseAmount, formatRwf } from '../utils/currencyFormat';
 import { ES_LABEL } from '../utils/roleLabels';
-import './pettyCashPage.css';
+import {
+  Alert,
+  Badge,
+  ConfirmDialog,
+  EmptyState,
+  Field,
+  Icon,
+  IconButton,
+  Modal,
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
+  MoneyInput,
+  SectionLabel,
+  SkeletonRows,
+  Spinner,
+  SummaryRow,
+  btn,
+  cx,
+  inputBase,
+  inputMd,
+  textareaMd,
+} from '../components/ui/tw';
+
+/* Styled with Tailwind — shared pieces live in components/ui/tw.js. */
+
+/* ---------- helpers (unchanged behaviour) ---------- */
+
+function rwf(value) {
+  return formatRwf(value, { maximumFractionDigits: 0 });
+}
+
+/** Today as yyyy-mm-dd in the user's local time zone (toISOString would use UTC). */
+function todayIso() {
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
 
 function formatDateShort(input) {
   if (!input) return '—';
@@ -55,6 +92,22 @@ function isLedgerExpensePayment(entry) {
   return entry?.entryType === 'DISBURSEMENT' && entry?.expenseId;
 }
 
+function emptySpendingLine() {
+  return { label: '', amount: '' };
+}
+
+function newSpendingForm() {
+  return {
+    spendingDate: todayIso(),
+    description: '',
+    notes: '',
+    paidTo: '',
+    momoCode: '',
+    mtnCharges: '',
+    items: [emptySpendingLine()],
+  };
+}
+
 function spendingFormFromLedgerEntry(entry) {
   const items = Array.isArray(entry?.items) && entry.items.length > 0
     ? entry.items.map((line) => ({
@@ -66,7 +119,7 @@ function spendingFormFromLedgerEntry(entry) {
     ? String(entry.spendingDate).slice(0, 10)
     : entry?.createdAt
       ? new Date(entry.createdAt).toISOString().slice(0, 10)
-      : new Date().toISOString().slice(0, 10);
+      : todayIso();
   const mtn = entryMtnCharges(entry);
   return {
     spendingDate,
@@ -92,7 +145,7 @@ function entryMtnCharges(entry) {
 function ledgerSummary(entry) {
   const kind = ledgerEntryKind(entry);
   const mtn = entryMtnCharges(entry);
-  const mtnNote = mtn > 0 ? ` · MTN ${formatRwf(mtn, { maximumFractionDigits: 0 })}` : '';
+  const mtnNote = mtn > 0 ? ` · MTN ${rwf(mtn)}` : '';
   const payeeNote = entry?.paidTo ? ` · Paid to ${entry.paidTo}` : '';
   const momoNote = entry?.momoCode ? ` · MoMo ${entry.momoCode}` : '';
   if (kind.label === 'Top-up') {
@@ -110,11 +163,6 @@ function ledgerSummary(entry) {
     return `${items.length} items${entry.description ? ` · ${entry.description}` : ''}${payeeNote}${momoNote}${mtnNote}`;
   }
   return (entry.description || 'Direct spending') + payeeNote + momoNote + mtnNote;
-}
-
-function queueRequestLabel(row) {
-  const name = row.staffName || 'Staff';
-  return `#${row.id} · ${name}`;
 }
 
 function queueSummary(row) {
@@ -145,20 +193,6 @@ function isInsufficientFundsError(error) {
   return normalizeError(error).toLowerCase().includes('insufficient petty cash');
 }
 
-function emptySpendingLine() {
-  return { label: '', amount: '' };
-}
-
-const emptySpendingForm = {
-  spendingDate: new Date().toISOString().slice(0, 10),
-  description: '',
-  notes: '',
-  paidTo: '',
-  momoCode: '',
-  mtnCharges: '',
-  items: [emptySpendingLine()],
-};
-
 function buildSpendingPayload(form) {
   const items = form.items
     .map((line) => ({
@@ -181,6 +215,168 @@ function buildSpendingPayload(form) {
   };
 }
 
+const QUICK_TOP_UPS = [20000, 50000, 100000, 200000];
+
+const LEDGER_FILTERS = [
+  { value: 'all', label: 'All' },
+  { value: 'Top-up', label: 'Top-ups' },
+  { value: 'Spending', label: 'Spending' },
+  { value: 'Payment', label: 'Payments' },
+];
+
+/* ---------- small presentational pieces ---------- */
+
+function KindBadge({ entry }) {
+  const kind = ledgerEntryKind(entry);
+  if (kind.key === 'in') return <Badge tone="success" icon="arrowDown">{kind.label}</Badge>;
+  if (kind.label === 'Spending') return <Badge tone="warning" icon="cart">{kind.label}</Badge>;
+  return <Badge tone="danger" icon="arrowUp">{kind.label}</Badge>;
+}
+
+function SignedAmount({ entry, className = '' }) {
+  const isFunding = entry.entryType === 'FUNDING';
+  return (
+    <span className={cx('font-semibold tabular-nums', isFunding ? 'text-success' : 'text-danger', className)}>
+      {isFunding ? '+' : '−'}
+      {rwf(entry.amount)}
+    </span>
+  );
+}
+
+function DetailGrid({ children }) {
+  return <dl className="m-0 grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">{children}</dl>;
+}
+
+function DetailItem({ label, children }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-xs font-semibold uppercase tracking-wide text-ink-muted">{label}</dt>
+      <dd className="m-0 mt-1 break-words text-sm font-medium text-ink-heading">{children}</dd>
+    </div>
+  );
+}
+
+/** Read-only line items table with footer rows: [{ label, value, strong }]. */
+function ItemsTable({ items, footer }) {
+  return (
+    <div className="overflow-hidden rounded-rma border border-border">
+      <table className="w-full border-collapse text-sm">
+        <thead>
+          <tr className="border-b border-border bg-canvas">
+            <th className="w-10 px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-ink-muted">#</th>
+            <th className="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-ink-muted">Item</th>
+            <th className="px-4 py-2.5 text-right text-xs font-semibold uppercase tracking-wide text-ink-muted">Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((item, index) => (
+            <tr key={`item-${index}`} className="border-b border-border">
+              <td className="px-4 py-2.5 text-ink-faint">{index + 1}</td>
+              <td className="whitespace-normal px-4 py-2.5 text-ink-heading">{item.label}</td>
+              <td className="px-4 py-2.5 text-right tabular-nums">{rwf(item.amount)}</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          {footer.map((row) => (
+            <tr key={row.label} className={row.strong ? 'bg-canvas' : ''}>
+              <td colSpan={2} className={cx('px-4 py-2 text-right', row.strong ? 'font-semibold text-ink-heading' : 'text-ink-muted')}>
+                {row.label}
+              </td>
+              <td className={cx('px-4 py-2 text-right tabular-nums', row.strong ? 'font-bold text-ink-heading' : 'text-ink')}>
+                {row.value}
+              </td>
+            </tr>
+          ))}
+        </tfoot>
+      </table>
+    </div>
+  );
+}
+
+/** Balance → payment → balance-after summary box used in payment / spending dialogs. */
+function BalanceImpact({ balance, deduction, rows = [] }) {
+  const after = balance - deduction;
+  return (
+    <div className="rounded-rma border border-border bg-canvas px-4 py-2">
+      {rows.map((r) => (
+        <SummaryRow key={r.label} label={r.label} value={r.value} />
+      ))}
+      <SummaryRow label="Total deducted" value={rwf(deduction)} strong />
+      <div className="my-1 border-t border-dashed border-border-strong" />
+      <SummaryRow label="Current balance" value={rwf(balance)} />
+      <SummaryRow label="Balance after" value={rwf(after)} strong tone={after < 0 ? 'danger' : 'success'} />
+    </div>
+  );
+}
+
+/** Shared body for the two "insufficient balance" dialogs. */
+function ShortfallDialog({ open, title, subtitle, rows, onClose, onTopUp, busy }) {
+  return (
+    <Modal open={open} onClose={() => !busy && onClose()} labelledBy="pc-shortfall-title" size="max-w-md" role="alertdialog">
+      <ModalHeader id="pc-shortfall-title" icon="alert" tone="warning" title={title} subtitle={subtitle} onClose={onClose} />
+      <ModalBody>
+        <div className="rounded-rma border border-warning-border bg-warning-bg px-4 py-2">
+          {rows.map((r) => (
+            <SummaryRow key={r.label} label={r.label} value={r.value} strong={r.strong} tone={r.tone} />
+          ))}
+        </div>
+      </ModalBody>
+      <ModalFooter>
+        <button type="button" className={btn('secondary')} onClick={onClose} disabled={busy}>Close</button>
+        <button type="button" className={btn('primary')} onClick={onTopUp} disabled={busy}>
+          <Icon name="plus" /> Top up balance
+        </button>
+      </ModalFooter>
+    </Modal>
+  );
+}
+
+/** Paid to / MoMo code / MTN charges / notes — shared by the pay and edit-payment dialogs. */
+function PaymentFields({ paidTo, momoCode, mtnCharges, notes, onChange, paidToPlaceholder }) {
+  return (
+    <>
+      <Field label="Paid to" required>
+        <input
+          type="text"
+          value={paidTo}
+          onChange={(e) => onChange('paidTo', e.target.value)}
+          placeholder={paidToPlaceholder}
+          maxLength={200}
+          required
+          className={inputMd}
+        />
+      </Field>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <Field label="MTN MoMo code">
+          <input
+            type="text"
+            value={momoCode}
+            onChange={(e) => onChange('momoCode', e.target.value)}
+            placeholder="Merchant or payment code"
+            maxLength={64}
+            className={inputMd}
+          />
+        </Field>
+        <Field label="MTN transaction charges">
+          <MoneyInput min="0" step="1" value={mtnCharges} onChange={(e) => onChange('mtnCharges', e.target.value)} />
+        </Field>
+      </div>
+      <Field label="Notes (optional)">
+        <textarea
+          rows={3}
+          value={notes}
+          onChange={(e) => onChange('notes', e.target.value)}
+          placeholder="Any extra payment details"
+          className={textareaMd}
+        />
+      </Field>
+    </>
+  );
+}
+
+/* ---------- page ---------- */
+
 export default function PettyCashPage({ embedded = false }) {
   const [activeTab, setActiveTab] = useState('queue');
   const [wallet, setWallet] = useState(null);
@@ -188,6 +384,7 @@ export default function PettyCashPage({ embedded = false }) {
   const [ledger, setLedger] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [dialogError, setDialogError] = useState('');
   const [saving, setSaving] = useState(false);
   const [fundOpen, setFundOpen] = useState(false);
   const [fundAmount, setFundAmount] = useState('');
@@ -199,13 +396,15 @@ export default function PettyCashPage({ embedded = false }) {
   const [disburseMtnCharges, setDisburseMtnCharges] = useState('');
   const [insufficientFundsTarget, setInsufficientFundsTarget] = useState(null);
   const [spendingOpen, setSpendingOpen] = useState(false);
-  const [spendingForm, setSpendingForm] = useState(emptySpendingForm);
+  const [spendingForm, setSpendingForm] = useState(newSpendingForm);
   const [spendingShortfall, setSpendingShortfall] = useState(null);
   const [ledgerDetail, setLedgerDetail] = useState(null);
   const [queueDetail, setQueueDetail] = useState(null);
   const [spendingError, setSpendingError] = useState('');
   const [editingLedgerEntry, setEditingLedgerEntry] = useState(null);
   const [ledgerPaymentEdit, setLedgerPaymentEdit] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [ledgerFilter, setLedgerFilter] = useState('all');
   const ledgerPanelRef = useRef(null);
 
   const fetchPageData = useCallback(async () => {
@@ -236,15 +435,29 @@ export default function PettyCashPage({ embedded = false }) {
     [queue]
   );
 
+  const filteredLedger = useMemo(
+    () => (ledgerFilter === 'all' ? ledger : ledger.filter((e) => ledgerEntryKind(e).label === ledgerFilter)),
+    [ledger, ledgerFilter]
+  );
+
+  const balance = Number(wallet?.balance) || 0;
+
+  function closeFund() {
+    if (saving) return;
+    setFundOpen(false);
+    setEditingLedgerEntry(null);
+    setDialogError('');
+  }
+
   async function onFundSubmit(e) {
     e.preventDefault();
     const amount = Number(fundAmount);
     if (!Number.isFinite(amount) || amount <= 0) {
-      setError('Enter a valid top-up amount.');
+      setDialogError('Enter a valid top-up amount.');
       return;
     }
     setSaving(true);
-    setError('');
+    setDialogError('');
     try {
       if (editingLedgerEntry) {
         await updatePettyCashLedgerEntry(editingLedgerEntry.id, {
@@ -263,10 +476,17 @@ export default function PettyCashPage({ embedded = false }) {
       setFundNotes('');
       await fetchPageData();
     } catch (err) {
-      setError(normalizeError(err));
+      setDialogError(normalizeError(err));
     } finally {
       setSaving(false);
     }
+  }
+
+  function resetDisburseFields() {
+    setDisburseNotes('');
+    setDisbursePaidTo('');
+    setDisburseMomoCode('');
+    setDisburseMtnCharges('');
   }
 
   async function onDisburseConfirm() {
@@ -277,20 +497,17 @@ export default function PettyCashPage({ embedded = false }) {
     const totalDeduction = paymentAmount + mtnCharges;
     if (balance < totalDeduction) {
       setDisburseTarget(null);
-      setDisburseNotes('');
-      setDisbursePaidTo('');
-      setDisburseMomoCode('');
-      setDisburseMtnCharges('');
+      resetDisburseFields();
       setInsufficientFundsTarget({ ...target, mtnCharges, totalDeduction });
       return;
     }
     const paidTo = disbursePaidTo.trim();
     if (!paidTo) {
-      setError('Enter who received the payment (e.g. supermarket, supplier, or staff name).');
+      setDialogError('Enter who received the payment (e.g. supermarket, supplier, or staff name).');
       return;
     }
     setSaving(true);
-    setError('');
+    setDialogError('');
     try {
       await disburseFromRequest(target.id, {
         notes: disburseNotes.trim() || null,
@@ -299,28 +516,20 @@ export default function PettyCashPage({ embedded = false }) {
         mtnCharges: mtnCharges > 0 ? mtnCharges : null,
       });
       setDisburseTarget(null);
-      setDisburseNotes('');
-      setDisbursePaidTo('');
-      setDisburseMomoCode('');
-      setDisburseMtnCharges('');
+      resetDisburseFields();
       await fetchPageData();
     } catch (err) {
       if (isInsufficientFundsError(err)) {
         setDisburseTarget(null);
-        setDisburseNotes('');
-        setDisbursePaidTo('');
-        setDisburseMomoCode('');
-        setDisburseMtnCharges('');
+        resetDisburseFields();
         setInsufficientFundsTarget({ ...target, mtnCharges, totalDeduction });
       } else {
-        setError(normalizeError(err));
+        setDialogError(normalizeError(err));
       }
     } finally {
       setSaving(false);
     }
   }
-
-  const balance = Number(wallet?.balance) || 0;
 
   function tryRecordPayment(row) {
     const paymentAmount = Number(row.amount) || 0;
@@ -328,11 +537,9 @@ export default function PettyCashPage({ embedded = false }) {
       setInsufficientFundsTarget(row);
       return;
     }
+    setDialogError('');
     setDisburseTarget(row);
-    setDisburseNotes('');
-    setDisbursePaidTo('');
-    setDisburseMomoCode('');
-    setDisburseMtnCharges('');
+    resetDisburseFields();
   }
 
   function openTopUpForShortfall() {
@@ -340,6 +547,8 @@ export default function PettyCashPage({ embedded = false }) {
     const paymentAmount = Number(row?.amount) || 0;
     const shortfall = Math.max(0, Math.ceil(paymentAmount - balance));
     setInsufficientFundsTarget(null);
+    setEditingLedgerEntry(null);
+    setDialogError('');
     setFundAmount(shortfall > 0 ? String(shortfall) : '');
     setFundNotes(row?.id ? `Top-up to pay request #${row.id}` : 'Daily expenses top-up');
     setFundOpen(true);
@@ -365,21 +574,29 @@ export default function PettyCashPage({ embedded = false }) {
 
   function openSpendingForm() {
     setEditingLedgerEntry(null);
-    setSpendingForm({ ...emptySpendingForm, items: [emptySpendingLine()] });
+    setSpendingForm(newSpendingForm());
     setSpendingError('');
     setSpendingOpen(true);
+  }
+
+  function closeSpending() {
+    if (saving) return;
+    setSpendingOpen(false);
+    setEditingLedgerEntry(null);
   }
 
   function openNewFundModal() {
     setEditingLedgerEntry(null);
     setFundAmount('');
     setFundNotes('');
+    setDialogError('');
     setFundOpen(true);
   }
 
   function openLedgerEdit(entry) {
     setLedgerDetail(null);
     setError('');
+    setDialogError('');
     if (isLedgerFunding(entry)) {
       setEditingLedgerEntry(entry);
       setFundAmount(String(entry.amount ?? ''));
@@ -408,11 +625,11 @@ export default function PettyCashPage({ embedded = false }) {
     const mtnCharges = parseMtnCharges(ledgerPaymentEdit.mtnCharges);
     const paidTo = String(ledgerPaymentEdit.paidTo || '').trim();
     if (!paidTo) {
-      setError('Enter who received the payment.');
+      setDialogError('Enter who received the payment.');
       return;
     }
     setSaving(true);
-    setError('');
+    setDialogError('');
     try {
       await updatePettyCashLedgerEntry(ledgerPaymentEdit.entry.id, {
         notes: ledgerPaymentEdit.notes.trim() || null,
@@ -423,25 +640,24 @@ export default function PettyCashPage({ embedded = false }) {
       setLedgerPaymentEdit(null);
       await fetchPageData();
     } catch (err) {
-      setError(normalizeError(err));
+      setDialogError(normalizeError(err));
     } finally {
       setSaving(false);
     }
   }
 
-  async function onDeleteLedgerEntry(entry) {
-    const kind = ledgerEntryKind(entry);
-    const message = entry.expenseId
-      ? `Delete this ${kind.label.toLowerCase()}? Expense request #${entry.expenseId} will return to awaiting payment.`
-      : `Delete this ${kind.label.toLowerCase()}? The daily expenses balance will be recalculated.`;
-    if (!window.confirm(message)) return;
+  async function confirmDeleteLedgerEntry() {
+    const entry = deleteTarget;
+    if (!entry) return;
     setSaving(true);
     setError('');
     try {
       await deletePettyCashLedgerEntry(entry.id);
       if (ledgerDetail?.id === entry.id) setLedgerDetail(null);
+      setDeleteTarget(null);
       await fetchPageData();
     } catch (err) {
+      setDeleteTarget(null);
       setError(normalizeError(err));
     } finally {
       setSaving(false);
@@ -501,7 +717,7 @@ export default function PettyCashPage({ embedded = false }) {
         });
       }
       setSpendingOpen(false);
-      setSpendingForm({ ...emptySpendingForm, items: [emptySpendingLine()] });
+      setSpendingForm(newSpendingForm());
       await fetchPageData();
     } catch (err) {
       if (!editingLedgerEntry && isInsufficientFundsError(err)) {
@@ -517,1110 +733,877 @@ export default function PettyCashPage({ embedded = false }) {
   function openTopUpForSpendingShortfall() {
     const shortfall = Math.max(0, Math.ceil((spendingShortfall?.total || 0) - balance));
     setSpendingShortfall(null);
+    setEditingLedgerEntry(null);
+    setDialogError('');
     setFundAmount(shortfall > 0 ? String(shortfall) : '');
     setFundNotes('Top-up before recording daily spending');
     setFundOpen(true);
   }
 
+  /* ---------- derived values for dialogs ---------- */
+
+  const balanceToneStyles = {
+    ok: { text: 'text-white', badge: 'Healthy', badgeClass: 'bg-white/15 text-white' },
+    low: { text: 'text-amber-200', badge: 'Not enough for all requests', badgeClass: 'bg-amber-300/20 text-amber-100' },
+    empty: { text: 'text-rose-200', badge: 'Empty — top up needed', badgeClass: 'bg-rose-300/20 text-rose-100' },
+  }[balanceTone];
+
+  const afterAllRequests = balance - queueTotal;
+  const fundPreview = Number(fundAmount) > 0 ? Number(fundAmount) : 0;
+  const fundBalanceAfter = editingLedgerEntry
+    ? balance - (Number(editingLedgerEntry.amount) || 0) + fundPreview
+    : balance + fundPreview;
+
+  const disbursePayment = Number(disburseTarget?.amount) || 0;
+  const disburseMtn = parseMtnCharges(disburseMtnCharges);
+  const disburseTotal = disbursePayment + disburseMtn;
+
+  const tabs = [
+    { id: 'queue', label: 'Approved requests', count: queue.length, icon: 'clock' },
+    { id: 'ledger', label: 'Ledger', count: ledger.length, icon: 'list' },
+  ];
+
+  const thClass = 'px-4 py-3 text-xs font-semibold uppercase tracking-wide text-ink-muted';
+
   return (
-    <main className={`petty-cash-page${embedded ? ' petty-cash-embedded' : ''}`}>
-      <section className="pc-shell">
-        {error ? <p className="pc-error">{error}</p> : null}
+    <main
+      className={cx(
+        'tw w-full font-sans text-ink',
+        // Embedded: fill the dashboard column under the top bar and scroll on its own.
+        embedded ? 'min-h-0 min-w-0 flex-1 overflow-y-auto p-3 sm:p-5' : 'min-h-screen bg-canvas p-4 sm:p-7'
+      )}
+    >
+      <div className="mx-auto flex max-w-[1200px] flex-col gap-5">
+        {error ? <Alert onDismiss={() => setError('')}>{error}</Alert> : null}
 
-        <header className="pc-wallet-card">
-          <div className="pc-wallet-main">
-            <span className="pc-wallet-kicker">Daily expenses balance</span>
-            <h2 className={`pc-wallet-balance pc-wallet-balance--${balanceTone}`}>
-              {formatRwf(balance, { maximumFractionDigits: 0 })}
-            </h2>
-            <p className="pc-wallet-meta">
-              {wallet?.name || 'Office daily expenses'}
-              {' · '}
-              {queue.length} request{queue.length === 1 ? '' : 's'} awaiting payment
-              {queueTotal > 0 ? ` (${formatRwf(queueTotal, { maximumFractionDigits: 0 })} total)` : ''}
-            </p>
-          </div>
-          <div className="pc-wallet-actions">
-            <button type="button" className="btn-secondary" onClick={openSpendingForm}>
-              Record spending
-            </button>
-            <button type="button" className="btn-primary" onClick={openNewFundModal}>
-              Top up balance
-            </button>
-          </div>
-        </header>
-
-        <section className="pc-tabs-shell">
-          <div className="pc-tabs" role="tablist" aria-label="Daily expenses sections">
-            <button
-              type="button"
-              id="pc-tab-queue"
-              className={`pc-tab${activeTab === 'queue' ? ' pc-tab--active' : ''}`}
-              role="tab"
-              aria-selected={activeTab === 'queue'}
-              aria-controls="pc-tabpanel-queue"
-              onClick={() => setActiveTab('queue')}
-            >
-              <span className="pc-tab-label">Approved requests</span>
-              <span className="pc-tab-badge">{queue.length}</span>
-            </button>
-            <button
-              type="button"
-              id="pc-tab-ledger"
-              className={`pc-tab${activeTab === 'ledger' ? ' pc-tab--active' : ''}`}
-              role="tab"
-              aria-selected={activeTab === 'ledger'}
-              aria-controls="pc-tabpanel-ledger"
-              onClick={() => setActiveTab('ledger')}
-            >
-              <span className="pc-tab-label">Ledger</span>
-              <span className="pc-tab-badge">{ledger.length}</span>
-            </button>
-          </div>
-        </section>
-
-        {activeTab === 'queue' ? (
-        <section
-          className="pc-panel pc-panel--queue"
-          id="pc-tabpanel-queue"
-          role="tabpanel"
-          aria-labelledby="pc-tab-queue"
-        >
-          <div className="pc-panel-head">
-            <div className="pc-panel-head-text">
-              <h3>Approved requests awaiting payment</h3>
-              <p>Record payment from daily expenses once cash has been handed to the requester.</p>
-            </div>
-            {!loading && queue.length > 0 ? (
-              <div className="pc-queue-stats" aria-label="Awaiting payment summary">
-                <span className="pc-queue-stat">
-                  {queue.length} request{queue.length === 1 ? '' : 's'}
-                </span>
-                <span className="pc-queue-stat pc-queue-stat--amount">
-                  {formatRwf(queueTotal, { maximumFractionDigits: 0 })} due
-                </span>
-              </div>
-            ) : null}
-          </div>
-          <div className="pc-panel-body">
-          {loading ? (
-            <p className="pc-loading">Loading…</p>
-          ) : queue.length === 0 ? (
-            <div className="pc-queue-empty">
-              <span className="pc-queue-empty-icon" aria-hidden="true">✓</span>
-              <p>No approved requests waiting for daily expenses payment.</p>
-            </div>
-          ) : (
-            <div className="pc-table-wrap pc-table-wrap--queue pc-table-wrap--scroll">
-              <table className="pc-table pc-table--queue">
-                <thead>
-                  <tr>
-                    <th>Request</th>
-                    <th>Amount</th>
-                    <th aria-label="Actions"> </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {queue.map((row) => (
-                    <tr key={row.id}>
-                      <td className="pc-queue-request" data-label="Request">
-                        <span className="pc-queue-request-title">{queueRequestLabel(row)}</span>
-                        <span className="pc-queue-request-meta" title={queueSummary(row)}>
-                          {row.category ? (
-                            <span className="pc-category-pill">{categoryLabel(row.category)}</span>
-                          ) : null}
-                          <span className="pc-queue-request-summary">{queueSummary(row)}</span>
-                        </span>
-                      </td>
-                      <td className="pc-cell-amount pc-cell-amount--due" data-label="Amount">
-                        {formatExpenseAmount(row.amount, row.currency)}
-                      </td>
-                      <td className="pc-cell-actions pc-cell-actions--queue" data-label="Actions">
-                        <div className="pc-cell-actions-inner">
-                          <button
-                            type="button"
-                            className="pc-ledger-view-btn"
-                            onClick={() => setQueueDetail(row)}
-                          >
-                            View
-                          </button>
-                          <button
-                            type="button"
-                            className="pc-queue-pay-btn"
-                            disabled={saving}
-                            onClick={() => tryRecordPayment(row)}
-                          >
-                            Pay
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-          </div>
-        </section>
-        ) : null}
-
-        {activeTab === 'ledger' ? (
-        <section
-          className="pc-panel pc-panel--ledger"
-          id="pc-tabpanel-ledger"
-          role="tabpanel"
-          aria-labelledby="pc-tab-ledger"
-          ref={ledgerPanelRef}
-        >
-          <div className="pc-panel-head">
-            <div className="pc-panel-head-text">
-              <h3>Ledger</h3>
-              <p>Top-ups and payments recorded against the daily expenses float.</p>
-            </div>
-          </div>
-          <div className="pc-panel-body">
-          {loading ? (
-            <p className="pc-loading">Loading…</p>
-          ) : ledger.length === 0 ? (
-            <p className="pc-empty">No daily expenses activity yet.</p>
-          ) : (
-            <div className="pc-table-wrap pc-table-wrap--ledger pc-table-wrap--scroll">
-              <table className="pc-table pc-table--ledger">
-                <thead>
-                  <tr>
-                    <th>Date</th>
-                    <th>Type</th>
-                    <th>Summary</th>
-                    <th>Amount</th>
-                    <th aria-label="Actions"> </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {ledger.map((entry) => {
-                    const isFunding = entry.entryType === 'FUNDING';
-                    const kind = ledgerEntryKind(entry);
-                    return (
-                      <tr key={entry.id}>
-                        <td className="pc-cell-date" data-label="Date">{formatDateShort(entry.createdAt)}</td>
-                        <td data-label="Type">
-                          <span className={`pc-entry-pill pc-entry-pill--${kind.key}`}>
-                            {kind.label}
-                          </span>
-                        </td>
-                        <td className="pc-cell-summary" data-label="Summary" title={ledgerSummary(entry)}>
-                          {ledgerSummary(entry)}
-                        </td>
-                        <td
-                          className={`pc-cell-amount${isFunding ? ' pc-cell-amount--in' : ' pc-cell-amount--out'}`}
-                          data-label="Amount"
-                        >
-                          {isFunding ? '+' : '−'}
-                          {formatRwf(entry.amount, { maximumFractionDigits: 0 })}
-                        </td>
-                        <td className="pc-cell-actions" data-label="Actions">
-                          <div className="pc-cell-actions-inner">
-                            <button
-                              type="button"
-                              className="pc-ledger-view-btn"
-                              onClick={() => setLedgerDetail(entry)}
-                            >
-                              View
-                            </button>
-                            <button
-                              type="button"
-                              className="pc-ledger-edit-btn"
-                              disabled={saving}
-                              onClick={() => openLedgerEdit(entry)}
-                            >
-                              Edit
-                            </button>
-                            <button
-                              type="button"
-                              className="pc-ledger-delete-btn"
-                              disabled={saving}
-                              onClick={() => onDeleteLedgerEntry(entry)}
-                            >
-                              Delete
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-          </div>
-        </section>
-        ) : null}
-      </section>
-
-      {fundOpen ? (
-        <div className="pc-modal-overlay" role="presentation" onClick={() => !saving && setFundOpen(false)}>
-          <div className="pc-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
-            <header className="pc-modal-head">
-              <h3>{editingLedgerEntry ? 'Edit top-up' : 'Top up daily expenses'}</h3>
-              <p>{editingLedgerEntry ? 'Update this ledger top-up entry.' : 'Add money to the office daily expenses float.'}</p>
-            </header>
-            <form onSubmit={onFundSubmit}>
-              <div className="pc-modal-body">
-                <label className="pc-field">
-                  <span>Amount (Rwf)</span>
-                  <input
-                    type="number"
-                    min="1"
-                    step="1"
-                    value={fundAmount}
-                    onChange={(e) => setFundAmount(e.target.value)}
-                    required
-                    autoFocus
-                  />
-                </label>
-                <label className="pc-field">
-                  <span>Notes (optional)</span>
-                  <textarea
-                    rows={3}
-                    value={fundNotes}
-                    onChange={(e) => setFundNotes(e.target.value)}
-                    placeholder="e.g. Withdrawn from main account"
-                  />
-                </label>
-              </div>
-              <footer className="pc-modal-foot">
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={() => {
-                    setFundOpen(false);
-                    setEditingLedgerEntry(null);
-                  }}
-                  disabled={saving}
-                >
-                  Cancel
-                </button>
-                <button type="submit" className="btn-primary" disabled={saving}>
-                  {saving ? 'Saving…' : editingLedgerEntry ? 'Save changes' : 'Add to balance'}
-                </button>
-              </footer>
-            </form>
-          </div>
-        </div>
-      ) : null}
-
-      {insufficientFundsTarget ? (() => {
-        const paymentAmount = Number(insufficientFundsTarget.amount) || 0;
-        const mtnCharges = parseMtnCharges(insufficientFundsTarget.mtnCharges);
-        const totalRequired = insufficientFundsTarget.totalDeduction || paymentAmount + mtnCharges;
-        const shortfall = Math.max(0, totalRequired - balance);
-        return (
-          <div
-            className="pc-modal-overlay"
-            role="presentation"
-            onClick={() => !saving && setInsufficientFundsTarget(null)}
-          >
-            <div
-              className="pc-modal pc-modal--warning"
-              role="alertdialog"
-              aria-modal="true"
-              aria-labelledby="pc-insufficient-title"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <header className="pc-modal-head pc-modal-head--warning">
-                <span className="pc-warning-icon" aria-hidden="true">!</span>
-                <div>
-                  <h3 id="pc-insufficient-title">Insufficient daily expenses balance</h3>
-                  <p>
-                    Request #{insufficientFundsTarget.id} cannot be paid until more funds are added.
-                  </p>
-                </div>
-              </header>
-              <div className="pc-modal-body">
-                <p className="pc-insufficient-lead">
-                  The current balance is lower than the approved payment amount.
-                  Top up the float before recording this payment.
-                </p>
-                <dl className="pc-insufficient-stats">
-                  <div>
-                    <dt>Current balance</dt>
-                    <dd>{formatRwf(balance, { maximumFractionDigits: 0 })}</dd>
-                  </div>
-                  <div>
-                    <dt>Payment required</dt>
-                    <dd>{formatExpenseAmount(insufficientFundsTarget.amount, insufficientFundsTarget.currency)}</dd>
-                  </div>
-                  {mtnCharges > 0 ? (
-                    <div>
-                      <dt>MTN charges</dt>
-                      <dd>{formatRwf(mtnCharges, { maximumFractionDigits: 0 })}</dd>
-                    </div>
-                  ) : null}
-                  <div className="pc-insufficient-stats-highlight">
-                    <dt>Total required</dt>
-                    <dd>{formatRwf(totalRequired, { maximumFractionDigits: 0 })}</dd>
-                  </div>
-                  <div className="pc-insufficient-stats-highlight">
-                    <dt>Additional funds needed</dt>
-                    <dd>{formatRwf(shortfall, { maximumFractionDigits: 0 })}</dd>
-                  </div>
-                </dl>
-              </div>
-              <footer className="pc-modal-foot">
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={() => setInsufficientFundsTarget(null)}
-                  disabled={saving}
-                >
-                  Close
-                </button>
-                <button
-                  type="button"
-                  className="btn-primary"
-                  onClick={openTopUpForShortfall}
-                  disabled={saving}
-                >
-                  Top up balance
-                </button>
-              </footer>
-            </div>
-          </div>
-        );
-      })() : null}
-
-      {disburseTarget ? (() => {
-        const paymentAmount = Number(disburseTarget.amount) || 0;
-        const mtnCharges = parseMtnCharges(disburseMtnCharges);
-        const totalDeduction = paymentAmount + mtnCharges;
-        return (
-        <div className="pc-modal-overlay" role="presentation" onClick={() => !saving && setDisburseTarget(null)}>
-          <div className="pc-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
-            <header className="pc-modal-head">
-              <h3>Record payment from daily expenses</h3>
-              <p>
-                Request #{disburseTarget.id} · {disburseTarget.staffName || 'Staff'}
-                {' · '}
-                {formatExpenseAmount(disburseTarget.amount, disburseTarget.currency)}
-              </p>
-            </header>
-            <div className="pc-modal-body">
-              <p className="pc-disburse-summary">
-                Payment amount:{' '}
-                <strong>{formatExpenseAmount(disburseTarget.amount, disburseTarget.currency)}</strong>
-                {mtnCharges > 0 ? (
-                  <>
-                    {' · '}MTN charges: <strong>{formatRwf(mtnCharges, { maximumFractionDigits: 0 })}</strong>
-                  </>
+        {/* Balance hero */}
+        <section className="relative overflow-hidden rounded-rma-lg bg-gradient-to-br from-[#1f5f54] via-primary to-[#3a9a87] p-5 text-white shadow-lg sm:p-6">
+          <div className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full bg-white/10 blur-2xl" />
+          <div className="relative flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold uppercase tracking-[0.08em] text-white/75">Daily expenses balance</span>
+                {!loading ? (
+                  <span className={cx('rounded-full px-2.5 py-0.5 text-[11px] font-semibold', balanceToneStyles.badgeClass)}>
+                    {balanceToneStyles.badge}
+                  </span>
                 ) : null}
-              </p>
-              <p className="pc-disburse-summary">
-                Total deducted from daily expenses:{' '}
-                <strong>{formatRwf(totalDeduction, { maximumFractionDigits: 0 })}</strong>
-              </p>
-              <p className="pc-disburse-balance">
-                Balance after payment:{' '}
-                <strong>
-                  {formatRwf(balance - totalDeduction, { maximumFractionDigits: 0 })}
-                </strong>
-              </p>
-              {balance < totalDeduction ? (
-                <p className="pc-disburse-warning">
-                  Current balance is too low. Close this dialog and top up first.
-                </p>
-              ) : null}
-              <label className="pc-field">
-                <span>Paid to <span className="pc-field-required">*</span></span>
-                <input
-                  type="text"
-                  value={disbursePaidTo}
-                  onChange={(e) => setDisbursePaidTo(e.target.value)}
-                  placeholder="e.g. Nakumatt supermarket, John Doe"
-                  maxLength={200}
-                  required
-                />
-              </label>
-              <label className="pc-field">
-                <span>MTN MoMo code</span>
-                <input
-                  type="text"
-                  value={disburseMomoCode}
-                  onChange={(e) => setDisburseMomoCode(e.target.value)}
-                  placeholder="Merchant or payment code used"
-                  maxLength={64}
-                />
-              </label>
-              <label className="pc-field">
-                <span>MTN transaction charges (Rwf)</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="1"
-                  value={disburseMtnCharges}
-                  onChange={(e) => setDisburseMtnCharges(e.target.value)}
-                  placeholder="0"
-                />
-              </label>
-              <label className="pc-field">
-                <span>Notes (optional)</span>
-                <textarea
-                  rows={3}
-                  value={disburseNotes}
-                  onChange={(e) => setDisburseNotes(e.target.value)}
-                  placeholder="Any extra payment details"
-                />
-              </label>
+              </div>
+              <h2 className={cx('m-0 mt-1 text-4xl font-bold tracking-tight tabular-nums sm:text-[2.6rem]', balanceToneStyles.text)}>
+                {loading ? <span className="inline-block h-10 w-48 animate-pulse rounded-lg bg-white/20 align-middle" /> : rwf(balance)}
+              </h2>
+              <p className="m-0 mt-1 text-sm text-white/80">{wallet?.name || 'Office daily expenses'}</p>
             </div>
-            <footer className="pc-modal-foot">
-              <button type="button" className="btn-secondary" onClick={() => setDisburseTarget(null)} disabled={saving}>
-                Cancel
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <button
+                type="button"
+                onClick={openSpendingForm}
+                className={btn('custom', 'lg', 'border-white/30 bg-white/10 text-white hover:border-white/50 hover:bg-white/20')}
+              >
+                <Icon name="cart" /> Record spending
               </button>
               <button
                 type="button"
-                className="btn-primary"
-                onClick={onDisburseConfirm}
-                disabled={saving || balance < totalDeduction}
+                onClick={openNewFundModal}
+                className={btn('custom', 'lg', 'border-white bg-white text-primary-hover hover:bg-primary-soft')}
               >
-                {saving ? 'Recording…' : 'Confirm payment'}
+                <Icon name="plus" /> Top up balance
               </button>
-            </footer>
+            </div>
           </div>
-        </div>
-        );
-      })() : null}
 
-      {spendingOpen ? (
-        <div
-          className="pc-modal-overlay"
-          role="presentation"
-          onClick={() => {
-            if (!saving) {
-              setSpendingOpen(false);
-              setEditingLedgerEntry(null);
-            }
-          }}
-        >
-          <div
-            className="pc-modal pc-modal--wide"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="pc-spending-title"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <header className="pc-modal-head">
-              <h3 id="pc-spending-title">{editingLedgerEntry ? 'Edit spending' : 'Record daily spending'}</h3>
-              <p>
-                {editingLedgerEntry
-                  ? 'Update this direct spending ledger entry.'
-                  : 'Log what was purchased directly from the daily expenses float.'}
-              </p>
-            </header>
-            <form onSubmit={onSpendingSubmit}>
-              <div className="pc-modal-body">
-                <label className="pc-field">
-                  <span>Purchase date</span>
-                  <input
-                    type="date"
-                    value={spendingForm.spendingDate}
-                    onChange={(e) => setSpendingField('spendingDate', e.target.value)}
-                    required
-                  />
-                </label>
+          <dl className="relative m-0 mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {[
+              { label: 'Awaiting payment', value: loading ? '…' : `${queue.length} request${queue.length === 1 ? '' : 's'}` },
+              { label: 'Amount due', value: loading ? '…' : rwf(queueTotal) },
+              {
+                label: 'Balance after paying all',
+                value: loading ? '…' : rwf(afterAllRequests),
+                warn: !loading && afterAllRequests < 0,
+              },
+            ].map((s) => (
+              <div key={s.label} className="rounded-xl border border-white/15 bg-white/10 px-4 py-3 backdrop-blur-sm">
+                <dt className="text-[11px] font-semibold uppercase tracking-wide text-white/70">{s.label}</dt>
+                <dd className={cx('m-0 mt-0.5 text-lg font-bold tabular-nums', s.warn ? 'text-rose-200' : 'text-white')}>{s.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
 
-                <div className="pc-spending-items">
-                  <div className="pc-spending-items-head">
-                    <span className="pc-spending-items-label">Line items</span>
-                    <button type="button" className="pc-spending-add-btn" onClick={addSpendingLine} disabled={saving}>
-                      Add line
-                    </button>
-                  </div>
-                  <div className="pc-spending-table-wrap">
-                    <table className="pc-spending-table">
+        {/* Tabs + panels */}
+        <section className="overflow-hidden rounded-rma-lg border border-border bg-surface shadow-rma">
+          <div className="flex gap-1 border-b border-border px-3 pt-2" role="tablist" aria-label="Daily expenses sections">
+            {tabs.map((t) => {
+              const active = activeTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  id={`pc-tab-${t.id}`}
+                  role="tab"
+                  aria-selected={active}
+                  aria-controls={`pc-tabpanel-${t.id}`}
+                  onClick={() => setActiveTab(t.id)}
+                  className={cx(
+                    '-mb-px inline-flex cursor-pointer items-center gap-2 border-0 border-b-2 bg-transparent px-3 py-3 text-sm font-semibold transition',
+                    active ? 'border-primary text-primary' : 'border-transparent text-ink-muted hover:text-ink-heading'
+                  )}
+                >
+                  <Icon name={t.icon} />
+                  {t.label}
+                  <span
+                    className={cx(
+                      'rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums',
+                      active ? 'bg-primary text-white' : 'bg-canvas text-ink-muted'
+                    )}
+                  >
+                    {t.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {activeTab === 'queue' ? (
+            <div id="pc-tabpanel-queue" role="tabpanel" aria-labelledby="pc-tab-queue">
+              <div className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h3 className="m-0 text-base font-bold text-ink-heading">Approved requests awaiting payment</h3>
+                  <p className="m-0 mt-0.5 text-sm text-ink-muted">
+                    Record payment once cash has been handed to the requester.
+                  </p>
+                </div>
+                {!loading && queue.length > 0 ? (
+                  <Badge tone="warning" className="self-start sm:self-auto">{rwf(queueTotal)} due</Badge>
+                ) : null}
+              </div>
+
+              {loading ? (
+                <SkeletonRows rows={4} />
+              ) : queue.length === 0 ? (
+                <EmptyState icon="tick" title="All caught up" text="No approved requests are waiting for payment from daily expenses." />
+              ) : (
+                <>
+                  <div className="hidden overflow-x-auto md:block">
+                    <table className="w-full border-collapse text-sm">
                       <thead>
-                        <tr>
-                          <th>#</th>
-                          <th>Item</th>
-                          <th>Amount (Rwf)</th>
-                          <th aria-label="Remove" />
+                        <tr className="border-y border-border bg-canvas">
+                          <th className={cx(thClass, 'pl-5 text-left')}>Request</th>
+                          <th className={cx(thClass, 'text-left')}>Category</th>
+                          <th className={cx(thClass, 'text-right')}>Amount</th>
+                          <th className={cx(thClass, 'pr-5 text-right')}><span className="sr-only">Actions</span></th>
                         </tr>
                       </thead>
                       <tbody>
-                        {spendingForm.items.map((line, index) => (
-                          <tr key={`spending-line-${index}`}>
-                            <td>{index + 1}</td>
-                            <td>
-                              <input
-                                value={line.label}
-                                onChange={(e) => setSpendingLineField(index, 'label', e.target.value)}
-                                placeholder="e.g. Water, Milk, Pens"
-                                maxLength={200}
-                                required
-                              />
+                        {queue.map((row) => (
+                          <tr key={row.id} className="border-b border-border transition-colors last:border-b-0 hover:bg-[#fbfaf8]">
+                            <td className="max-w-0 py-3.5 pl-5 pr-4">
+                              <p className="m-0 font-semibold text-ink-heading">
+                                <span className="text-ink-faint">#{row.id}</span> · {row.staffName || 'Staff'}
+                              </p>
+                              <p className="m-0 truncate text-xs text-ink-muted" title={queueSummary(row)}>{queueSummary(row)}</p>
                             </td>
-                            <td>
-                              <input
-                                type="number"
-                                min="0.01"
-                                step="0.01"
-                                value={line.amount}
-                                onChange={(e) => setSpendingLineField(index, 'amount', e.target.value)}
-                                required
-                              />
+                            <td className="px-4 py-3.5">
+                              {row.category ? <Badge tone="primary" className="capitalize">{categoryLabel(row.category).toLowerCase()}</Badge> : '—'}
                             </td>
-                            <td>
-                              <button
-                                type="button"
-                                className="pc-spending-remove-btn"
-                                onClick={() => removeSpendingLine(index)}
-                                disabled={spendingForm.items.length <= 1 || saving}
-                                aria-label="Remove line"
-                              >
-                                ×
-                              </button>
+                            <td className="px-4 py-3.5 text-right font-semibold tabular-nums text-ink-heading">
+                              {formatExpenseAmount(row.amount, row.currency)}
+                            </td>
+                            <td className="py-3.5 pl-4 pr-5">
+                              <div className="flex justify-end gap-2">
+                                <button type="button" className={btn('secondary', 'sm')} onClick={() => setQueueDetail(row)}>
+                                  <Icon name="eye" /> View
+                                </button>
+                                <button type="button" className={btn('primary', 'sm')} disabled={saving} onClick={() => tryRecordPayment(row)}>
+                                  <Icon name="card" /> Pay
+                                </button>
+                              </div>
                             </td>
                           </tr>
                         ))}
                       </tbody>
-                      <tfoot>
-                        <tr>
-                          <td colSpan={2} className="pc-spending-total-label">
-                            <strong>Subtotal</strong>
-                          </td>
-                          <td colSpan={2} className="pc-spending-total-value">
-                            <strong>{formatRwf(spendingLineTotal, { maximumFractionDigits: 0 })}</strong>
-                          </td>
-                        </tr>
-                        {spendingMtnCharges > 0 ? (
-                          <tr>
-                            <td colSpan={2} className="pc-spending-total-label">
-                              MTN charges
-                            </td>
-                            <td colSpan={2} className="pc-spending-total-value">
-                              {formatRwf(spendingMtnCharges, { maximumFractionDigits: 0 })}
-                            </td>
-                          </tr>
-                        ) : null}
-                        <tr>
-                          <td colSpan={2} className="pc-spending-total-label">
-                            <strong>Total deducted</strong>
-                          </td>
-                          <td colSpan={2} className="pc-spending-total-value">
-                            <strong>{formatRwf(spendingGrandTotal, { maximumFractionDigits: 0 })}</strong>
-                          </td>
-                        </tr>
-                      </tfoot>
                     </table>
                   </div>
+
+                  <ul className="m-0 list-none divide-y divide-border border-t border-border p-0 md:hidden">
+                    {queue.map((row) => (
+                      <li key={row.id} className="p-4">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="m-0 font-semibold text-ink-heading">
+                              <span className="text-ink-faint">#{row.id}</span> · {row.staffName || 'Staff'}
+                            </p>
+                            <p className="m-0 mt-0.5 text-xs text-ink-muted">{queueSummary(row)}</p>
+                          </div>
+                          <span className="whitespace-nowrap font-bold tabular-nums text-ink-heading">
+                            {formatExpenseAmount(row.amount, row.currency)}
+                          </span>
+                        </div>
+                        {row.category ? (
+                          <div className="mt-2"><Badge tone="primary" className="capitalize">{categoryLabel(row.category).toLowerCase()}</Badge></div>
+                        ) : null}
+                        <div className="mt-3 flex gap-2">
+                          <button type="button" className={btn('secondary', 'sm', 'flex-1')} onClick={() => setQueueDetail(row)}>
+                            <Icon name="eye" /> View
+                          </button>
+                          <button type="button" className={btn('primary', 'sm', 'flex-1')} disabled={saving} onClick={() => tryRecordPayment(row)}>
+                            <Icon name="card" /> Pay
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </div>
+          ) : null}
+
+          {activeTab === 'ledger' ? (
+            <div id="pc-tabpanel-ledger" role="tabpanel" aria-labelledby="pc-tab-ledger" ref={ledgerPanelRef} className="scroll-mt-4">
+              <div className="flex flex-col gap-3 px-5 py-4 md:flex-row md:items-center md:justify-between">
+                <div>
+                  <h3 className="m-0 text-base font-bold text-ink-heading">Ledger</h3>
+                  <p className="m-0 mt-0.5 text-sm text-ink-muted">Every top-up, spending and payment against the daily expenses float.</p>
                 </div>
+                <div className="inline-flex self-start rounded-[10px] border border-border bg-canvas p-1 md:self-auto" role="group" aria-label="Filter ledger">
+                  {LEDGER_FILTERS.map((f) => (
+                    <button
+                      key={f.value}
+                      type="button"
+                      onClick={() => setLedgerFilter(f.value)}
+                      aria-pressed={ledgerFilter === f.value}
+                      className={cx(
+                        'cursor-pointer rounded-lg border-0 px-3 py-1.5 text-xs font-semibold transition',
+                        ledgerFilter === f.value ? 'bg-surface text-primary shadow-sm' : 'bg-transparent text-ink-muted hover:text-ink-heading'
+                      )}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-                <label className="pc-field">
-                  <span>Paid to <span className="pc-field-required">*</span></span>
-                  <input
-                    type="text"
-                    value={spendingForm.paidTo}
-                    onChange={(e) => setSpendingField('paidTo', e.target.value)}
-                    placeholder="e.g. Simba supermarket, fuel station"
-                    maxLength={200}
-                    required
-                  />
-                </label>
+              {loading ? (
+                <SkeletonRows rows={5} />
+              ) : ledger.length === 0 ? (
+                <EmptyState
+                  icon="wallet"
+                  title="No activity yet"
+                  text="Top up the balance or record a spending to start the ledger."
+                  action={
+                    <button type="button" className={btn('primary')} onClick={openNewFundModal}>
+                      <Icon name="plus" /> Top up balance
+                    </button>
+                  }
+                />
+              ) : filteredLedger.length === 0 ? (
+                <EmptyState
+                  icon="search"
+                  title="Nothing of this type"
+                  text="Try another filter."
+                  action={<button type="button" className={btn('secondary')} onClick={() => setLedgerFilter('all')}>Show all</button>}
+                />
+              ) : (
+                <>
+                  <div className="hidden overflow-x-auto md:block">
+                    <table className="w-full border-collapse text-sm">
+                      <thead>
+                        <tr className="border-y border-border bg-canvas">
+                          <th className={cx(thClass, 'pl-5 text-left')}>Date</th>
+                          <th className={cx(thClass, 'text-left')}>Type</th>
+                          <th className={cx(thClass, 'text-left')}>Summary</th>
+                          <th className={cx(thClass, 'text-right')}>Amount</th>
+                          <th className={cx(thClass, 'pr-5 text-right')}><span className="sr-only">Actions</span></th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredLedger.map((entry) => (
+                          <tr key={entry.id} className="group border-b border-border transition-colors last:border-b-0 hover:bg-[#fbfaf8]">
+                            <td className="whitespace-nowrap py-3.5 pl-5 pr-4 text-ink-muted">{formatDateShort(entry.createdAt)}</td>
+                            <td className="px-4 py-3.5"><KindBadge entry={entry} /></td>
+                            <td className="max-w-0 w-full px-4 py-3.5">
+                              <p className="m-0 truncate text-ink-heading" title={ledgerSummary(entry)}>{ledgerSummary(entry)}</p>
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-3.5 text-right"><SignedAmount entry={entry} /></td>
+                            <td className="py-3.5 pl-4 pr-5">
+                              <div className="flex justify-end gap-0.5 opacity-70 transition-opacity group-hover:opacity-100">
+                                <IconButton icon="eye" label="View details" onClick={() => setLedgerDetail(entry)} />
+                                <IconButton icon="edit" label="Edit entry" disabled={saving} onClick={() => openLedgerEdit(entry)} />
+                                <IconButton icon="trash" tone="danger" label="Delete entry" disabled={saving} onClick={() => setDeleteTarget(entry)} />
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
 
-                <label className="pc-field">
-                  <span>MTN MoMo code</span>
+                  <ul className="m-0 list-none divide-y divide-border border-t border-border p-0 md:hidden">
+                    {filteredLedger.map((entry) => (
+                      <li key={entry.id} className="p-4">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <KindBadge entry={entry} />
+                              <span className="text-xs text-ink-muted">{formatDateShort(entry.createdAt)}</span>
+                            </div>
+                            <p className="m-0 mt-1.5 text-sm text-ink-heading">{ledgerSummary(entry)}</p>
+                          </div>
+                          <SignedAmount entry={entry} className="whitespace-nowrap" />
+                        </div>
+                        <div className="mt-2 flex justify-end gap-1">
+                          <IconButton icon="eye" label="View details" onClick={() => setLedgerDetail(entry)} />
+                          <IconButton icon="edit" label="Edit entry" disabled={saving} onClick={() => openLedgerEdit(entry)} />
+                          <IconButton icon="trash" tone="danger" label="Delete entry" disabled={saving} onClick={() => setDeleteTarget(entry)} />
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </div>
+          ) : null}
+        </section>
+      </div>
+
+      {/* ---------- Top up / edit top-up ---------- */}
+      <Modal open={fundOpen} onClose={closeFund} labelledBy="pc-fund-title" size="max-w-md">
+        <form onSubmit={onFundSubmit} className="flex min-h-0 flex-1 flex-col">
+          <ModalHeader
+            id="pc-fund-title"
+            icon={editingLedgerEntry ? 'edit' : 'wallet'}
+            title={editingLedgerEntry ? 'Edit top-up' : 'Top up daily expenses'}
+            subtitle={editingLedgerEntry ? 'Update this ledger top-up entry.' : 'Add money to the office daily expenses float.'}
+            onClose={closeFund}
+          />
+          <ModalBody>
+            {dialogError ? <Alert>{dialogError}</Alert> : null}
+            <Field label="Amount" required>
+              <MoneyInput
+                size="lg"
+                min="1"
+                step="1"
+                value={fundAmount}
+                onChange={(e) => setFundAmount(e.target.value)}
+                required
+                autoFocus
+              />
+            </Field>
+            {!editingLedgerEntry ? (
+              <div className="flex flex-wrap gap-2" aria-label="Quick amounts">
+                {QUICK_TOP_UPS.map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    onClick={() => setFundAmount(String(v))}
+                    className={cx(
+                      'cursor-pointer rounded-full border px-3 py-1 text-xs font-semibold transition',
+                      Number(fundAmount) === v
+                        ? 'border-primary bg-primary text-white'
+                        : 'border-border bg-surface text-ink-muted hover:border-primary-border hover:text-primary'
+                    )}
+                  >
+                    {v.toLocaleString()}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            <Field label="Notes (optional)">
+              <textarea
+                rows={3}
+                value={fundNotes}
+                onChange={(e) => setFundNotes(e.target.value)}
+                placeholder="e.g. Withdrawn from main account"
+                className={textareaMd}
+              />
+            </Field>
+            <div className="flex items-center justify-between rounded-rma bg-primary-soft px-4 py-3">
+              <span className="text-sm font-medium text-primary-hover">New balance</span>
+              <span className="text-base font-bold tabular-nums text-primary-hover">{rwf(fundBalanceAfter)}</span>
+            </div>
+          </ModalBody>
+          <ModalFooter>
+            <button type="button" className={btn('secondary')} onClick={closeFund} disabled={saving}>Cancel</button>
+            <button type="submit" className={btn('primary')} disabled={saving}>
+              {saving ? <Spinner /> : <Icon name="plus" />}
+              {saving ? 'Saving…' : editingLedgerEntry ? 'Save changes' : 'Add to balance'}
+            </button>
+          </ModalFooter>
+        </form>
+      </Modal>
+
+      {/* ---------- Record / edit daily spending ---------- */}
+      <Modal open={spendingOpen} onClose={closeSpending} labelledBy="pc-spending-title" size="max-w-3xl">
+        <form onSubmit={onSpendingSubmit} className="flex min-h-0 flex-1 flex-col">
+          <ModalHeader
+            id="pc-spending-title"
+            icon={editingLedgerEntry ? 'edit' : 'cart'}
+            title={editingLedgerEntry ? 'Edit spending' : 'Record daily spending'}
+            subtitle={
+              editingLedgerEntry
+                ? 'Update this direct spending ledger entry.'
+                : 'Log what was purchased directly from the daily expenses float.'
+            }
+            onClose={closeSpending}
+          />
+          <ModalBody className="space-y-6">
+            {spendingError ? <Alert>{spendingError}</Alert> : null}
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field label="Purchase date" required>
+                <input
+                  type="date"
+                  value={spendingForm.spendingDate}
+                  onChange={(e) => setSpendingField('spendingDate', e.target.value)}
+                  required
+                  className={inputMd}
+                />
+              </Field>
+              <Field label="Paid to" required>
+                <input
+                  type="text"
+                  value={spendingForm.paidTo}
+                  onChange={(e) => setSpendingField('paidTo', e.target.value)}
+                  placeholder="e.g. Simba supermarket, fuel station"
+                  maxLength={200}
+                  required
+                  className={inputMd}
+                />
+              </Field>
+            </div>
+
+            {/* Line items */}
+            <div>
+              <SectionLabel
+                action={
+                  <button type="button" className={btn('soft', 'sm')} onClick={addSpendingLine} disabled={saving}>
+                    <Icon name="plus" /> Add line
+                  </button>
+                }
+              >
+                Items purchased
+              </SectionLabel>
+              <div className="overflow-hidden rounded-rma border border-border">
+                <div className="hidden grid-cols-[2rem_1fr_11rem_2.5rem] gap-3 border-b border-border bg-canvas px-3 py-2 text-xs font-semibold uppercase tracking-wide text-ink-muted sm:grid">
+                  <span>#</span>
+                  <span>Item</span>
+                  <span className="text-right">Amount</span>
+                  <span />
+                </div>
+                <ul className="m-0 list-none divide-y divide-border p-0">
+                  {spendingForm.items.map((line, index) => (
+                    <li
+                      key={`spending-line-${index}`}
+                      className="grid grid-cols-[1fr_2.5rem] items-center gap-2 p-3 sm:grid-cols-[2rem_1fr_11rem_2.5rem] sm:gap-3"
+                    >
+                      <span className="hidden text-sm font-semibold text-ink-faint sm:block">{index + 1}</span>
+                      <input
+                        value={line.label}
+                        onChange={(e) => setSpendingLineField(index, 'label', e.target.value)}
+                        placeholder="e.g. Water, Milk, Pens"
+                        maxLength={200}
+                        required
+                        aria-label={`Item ${index + 1}`}
+                        className={cx(inputBase, 'h-10 px-3')}
+                      />
+                      <div className="order-3 col-span-1 sm:order-none">
+                        <span className="relative block">
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            min="0.01"
+                            step="0.01"
+                            value={line.amount}
+                            onChange={(e) => setSpendingLineField(index, 'amount', e.target.value)}
+                            placeholder="0"
+                            required
+                            aria-label={`Amount for item ${index + 1}`}
+                            className={cx(inputBase, 'h-10 pl-3 pr-12 text-right tabular-nums')}
+                          />
+                          <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs font-semibold text-ink-faint">Rwf</span>
+                        </span>
+                      </div>
+                      <div className="row-span-2 flex justify-center sm:row-span-1">
+                        <IconButton
+                          icon="trash"
+                          tone="danger"
+                          label={`Remove item ${index + 1}`}
+                          onClick={() => removeSpendingLine(index)}
+                          disabled={spendingForm.items.length <= 1 || saving}
+                        />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+
+            {/* Payment details */}
+            <div>
+              <SectionLabel>Mobile money (optional)</SectionLabel>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field label="MTN MoMo code">
                   <input
                     type="text"
                     value={spendingForm.momoCode}
                     onChange={(e) => setSpendingField('momoCode', e.target.value)}
-                    placeholder="Merchant or payment code if paid by mobile money"
+                    placeholder="Merchant or payment code"
                     maxLength={64}
+                    className={inputMd}
                   />
-                </label>
-
-                <label className="pc-field">
-                  <span>MTN transaction charges (Rwf)</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={spendingForm.mtnCharges}
-                    onChange={(e) => setSpendingField('mtnCharges', e.target.value)}
-                    placeholder="Mobile money transaction fee, if any"
-                  />
-                </label>
-
-                <label className="pc-field">
-                  <span>Description</span>
-                  <textarea
-                    rows={2}
-                    value={spendingForm.description}
-                    onChange={(e) => setSpendingField('description', e.target.value)}
-                    maxLength={500}
-                    placeholder="Briefly describe the purchase…"
-                  />
-                </label>
-                <label className="pc-field">
-                  <span>Notes (optional)</span>
-                  <textarea
-                    rows={2}
-                    value={spendingForm.notes}
-                    onChange={(e) => setSpendingField('notes', e.target.value)}
-                    maxLength={500}
-                    placeholder="Internal note for finance records"
-                  />
-                </label>
-                <p className="pc-spending-balance-hint">
-                  Current balance: <strong>{formatRwf(balance, { maximumFractionDigits: 0 })}</strong>
-                  {spendingGrandTotal > 0 ? (
-                    <>
-                      {' · '}After this spending:{' '}
-                      <strong>{formatRwf(balance - spendingGrandTotal, { maximumFractionDigits: 0 })}</strong>
-                    </>
-                  ) : null}
-                </p>
-                {spendingError ? <p className="pc-modal-error">{spendingError}</p> : null}
+                </Field>
+                <Field label="MTN transaction charges" hint="Mobile money fee, if any. Added to the total.">
+                  <MoneyInput min="0" step="1" value={spendingForm.mtnCharges} onChange={(e) => setSpendingField('mtnCharges', e.target.value)} />
+                </Field>
               </div>
-              <footer className="pc-modal-foot">
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field label="Description">
+                <textarea
+                  rows={2}
+                  value={spendingForm.description}
+                  onChange={(e) => setSpendingField('description', e.target.value)}
+                  maxLength={500}
+                  placeholder="Briefly describe the purchase…"
+                  className={textareaMd}
+                />
+              </Field>
+              <Field label="Notes (optional)">
+                <textarea
+                  rows={2}
+                  value={spendingForm.notes}
+                  onChange={(e) => setSpendingField('notes', e.target.value)}
+                  maxLength={500}
+                  placeholder="Internal note for finance records"
+                  className={textareaMd}
+                />
+              </Field>
+            </div>
+
+            <BalanceImpact
+              balance={balance}
+              deduction={spendingGrandTotal}
+              rows={[
+                { label: 'Items subtotal', value: rwf(spendingLineTotal) },
+                ...(spendingMtnCharges > 0 ? [{ label: 'MTN charges', value: rwf(spendingMtnCharges) }] : []),
+              ]}
+            />
+          </ModalBody>
+          <ModalFooter>
+            <button type="button" className={btn('secondary')} onClick={closeSpending} disabled={saving}>Cancel</button>
+            <button type="submit" className={btn('primary')} disabled={saving || spendingGrandTotal <= 0}>
+              {saving ? <Spinner /> : <Icon name="tick" />}
+              {saving ? 'Saving…' : editingLedgerEntry ? 'Save changes' : `Record ${rwf(spendingGrandTotal)}`}
+            </button>
+          </ModalFooter>
+        </form>
+      </Modal>
+
+      {/* ---------- Pay an approved request ---------- */}
+      <Modal open={Boolean(disburseTarget)} onClose={() => !saving && setDisburseTarget(null)} labelledBy="pc-pay-title">
+        {disburseTarget ? (
+          <>
+            <ModalHeader
+              id="pc-pay-title"
+              icon="card"
+              title="Record payment"
+              subtitle={`Request #${disburseTarget.id} · ${disburseTarget.staffName || 'Staff'}`}
+              onClose={() => !saving && setDisburseTarget(null)}
+            />
+            <ModalBody>
+              {dialogError ? <Alert>{dialogError}</Alert> : null}
+              <BalanceImpact
+                balance={balance}
+                deduction={disburseTotal}
+                rows={[
+                  { label: 'Payment amount', value: formatExpenseAmount(disburseTarget.amount, disburseTarget.currency) },
+                  ...(disburseMtn > 0 ? [{ label: 'MTN charges', value: rwf(disburseMtn) }] : []),
+                ]}
+              />
+              {balance < disburseTotal ? (
+                <Alert tone="warning">Current balance is too low. Close this dialog and top up first.</Alert>
+              ) : null}
+              <PaymentFields
+                paidTo={disbursePaidTo}
+                momoCode={disburseMomoCode}
+                mtnCharges={disburseMtnCharges}
+                notes={disburseNotes}
+                paidToPlaceholder="e.g. Nakumatt supermarket, John Doe"
+                onChange={(field, value) => {
+                  if (field === 'paidTo') setDisbursePaidTo(value);
+                  if (field === 'momoCode') setDisburseMomoCode(value);
+                  if (field === 'mtnCharges') setDisburseMtnCharges(value);
+                  if (field === 'notes') setDisburseNotes(value);
+                }}
+              />
+            </ModalBody>
+            <ModalFooter>
+              <button type="button" className={btn('secondary')} onClick={() => setDisburseTarget(null)} disabled={saving}>Cancel</button>
+              <button type="button" className={btn('primary')} onClick={onDisburseConfirm} disabled={saving || balance < disburseTotal}>
+                {saving ? <Spinner /> : <Icon name="tick" />}
+                {saving ? 'Recording…' : 'Confirm payment'}
+              </button>
+            </ModalFooter>
+          </>
+        ) : null}
+      </Modal>
+
+      {/* ---------- Edit a recorded payment ---------- */}
+      <Modal open={Boolean(ledgerPaymentEdit)} onClose={() => !saving && setLedgerPaymentEdit(null)} labelledBy="pc-payedit-title">
+        {ledgerPaymentEdit ? (() => {
+          const entry = ledgerPaymentEdit.entry;
+          const mtnCharges = parseMtnCharges(ledgerPaymentEdit.mtnCharges);
+          const paymentAmount = Math.max(0, (Number(entry.amount) || 0) - mtnCharges);
+          return (
+            <>
+              <ModalHeader
+                id="pc-payedit-title"
+                icon="edit"
+                title="Edit payment"
+                subtitle={`Payee, MoMo code or charges for expense request #${entry.expenseId}.`}
+                onClose={() => !saving && setLedgerPaymentEdit(null)}
+              />
+              <ModalBody>
+                {dialogError ? <Alert>{dialogError}</Alert> : null}
+                <PaymentFields
+                  paidTo={ledgerPaymentEdit.paidTo}
+                  momoCode={ledgerPaymentEdit.momoCode}
+                  mtnCharges={ledgerPaymentEdit.mtnCharges}
+                  notes={ledgerPaymentEdit.notes}
+                  paidToPlaceholder="Who received the payment"
+                  onChange={(field, value) => setLedgerPaymentEdit((prev) => ({ ...prev, [field]: value }))}
+                />
+                <div className="rounded-rma border border-border bg-canvas px-4 py-2">
+                  <SummaryRow label="Payment amount" value={rwf(paymentAmount)} />
+                  {mtnCharges > 0 ? <SummaryRow label="MTN charges" value={rwf(mtnCharges)} /> : null}
+                  <SummaryRow label="Total deducted" value={rwf(paymentAmount + mtnCharges)} strong />
+                </div>
+              </ModalBody>
+              <ModalFooter>
+                <button type="button" className={btn('secondary')} onClick={() => setLedgerPaymentEdit(null)} disabled={saving}>Cancel</button>
+                <button type="button" className={btn('primary')} onClick={onLedgerPaymentEditConfirm} disabled={saving}>
+                  {saving ? <Spinner /> : null}
+                  {saving ? 'Saving…' : 'Save changes'}
+                </button>
+              </ModalFooter>
+            </>
+          );
+        })() : null}
+      </Modal>
+
+      {/* ---------- Insufficient balance (request payment) ---------- */}
+      {(() => {
+        const t = insufficientFundsTarget;
+        const paymentAmount = Number(t?.amount) || 0;
+        const mtnCharges = parseMtnCharges(t?.mtnCharges);
+        const totalRequired = t?.totalDeduction || paymentAmount + mtnCharges;
+        return (
+          <ShortfallDialog
+            open={Boolean(t)}
+            busy={saving}
+            title="Not enough balance"
+            subtitle={t ? `Request #${t.id} can't be paid until the float is topped up.` : ''}
+            onClose={() => setInsufficientFundsTarget(null)}
+            onTopUp={openTopUpForShortfall}
+            rows={[
+              { label: 'Current balance', value: rwf(balance) },
+              { label: 'Payment required', value: t ? formatExpenseAmount(t.amount, t.currency) : '—' },
+              ...(mtnCharges > 0 ? [{ label: 'MTN charges', value: rwf(mtnCharges) }] : []),
+              { label: 'Total required', value: rwf(totalRequired), strong: true },
+              { label: 'Additional funds needed', value: rwf(Math.max(0, totalRequired - balance)), strong: true, tone: 'danger' },
+            ]}
+          />
+        );
+      })()}
+
+      {/* ---------- Insufficient balance (direct spending) ---------- */}
+      <ShortfallDialog
+        open={Boolean(spendingShortfall)}
+        busy={saving}
+        title="Not enough balance"
+        subtitle="Top up the float before recording this spending."
+        onClose={() => setSpendingShortfall(null)}
+        onTopUp={openTopUpForSpendingShortfall}
+        rows={[
+          { label: 'Current balance', value: rwf(balance) },
+          { label: 'Spending total', value: rwf(spendingShortfall?.total || 0) },
+          ...(spendingShortfall?.payload?.mtnCharges
+            ? [{ label: 'Includes MTN charges', value: rwf(spendingShortfall.payload.mtnCharges) }]
+            : []),
+          {
+            label: 'Additional funds needed',
+            value: rwf(Math.max(0, (spendingShortfall?.total || 0) - balance)),
+            strong: true,
+            tone: 'danger',
+          },
+        ]}
+      />
+
+      {/* ---------- Approved request details ---------- */}
+      <Modal open={Boolean(queueDetail)} onClose={() => setQueueDetail(null)} labelledBy="pc-queue-detail-title" size="max-w-2xl">
+        {queueDetail ? (() => {
+          const items = Array.isArray(queueDetail.items) ? queueDetail.items : [];
+          const approvedAt = queueDetail.exsecApprovedAt || queueDetail.financeApprovedAt;
+          return (
+            <>
+              <ModalHeader
+                id="pc-queue-detail-title"
+                icon="receipt"
+                title={`Request #${queueDetail.id}`}
+                subtitle={categoryLabel(queueDetail.category)}
+                onClose={() => setQueueDetail(null)}
+                aside={
+                  <span className="self-center whitespace-nowrap text-lg font-bold tabular-nums text-ink-heading">
+                    {formatExpenseAmount(queueDetail.amount, queueDetail.currency)}
+                  </span>
+                }
+              />
+              <ModalBody>
+                <DetailGrid>
+                  <DetailItem label="Requester">{queueDetail.staffName || '—'}</DetailItem>
+                  <DetailItem label="Expense date">{formatDateShort(queueDetail.expenseDate)}</DetailItem>
+                  <DetailItem label="Approved">{formatDateShort(approvedAt)}</DetailItem>
+                  <DetailItem label="Status">
+                    <Badge tone="success" className="capitalize">
+                      {String(queueDetail.status || 'APPROVED').replace(/_/g, ' ').toLowerCase()}
+                    </Badge>
+                  </DetailItem>
+                  {queueDetail.financeApproverName ? <DetailItem label="Finance approver">{queueDetail.financeApproverName}</DetailItem> : null}
+                  {queueDetail.exsecApproverName ? <DetailItem label={`${ES_LABEL} approver`}>{queueDetail.exsecApproverName}</DetailItem> : null}
+                </DetailGrid>
+                {queueDetail.description ? (
+                  <div>
+                    <SectionLabel>Description</SectionLabel>
+                    <p className="m-0 whitespace-pre-wrap rounded-rma bg-canvas px-4 py-3 text-sm text-ink-heading">{queueDetail.description}</p>
+                  </div>
+                ) : null}
+                {items.length > 0 ? (
+                  <div>
+                    <SectionLabel>Line items</SectionLabel>
+                    <ItemsTable
+                      items={items}
+                      footer={[{ label: 'Total', value: formatExpenseAmount(queueDetail.amount, queueDetail.currency), strong: true }]}
+                    />
+                  </div>
+                ) : null}
+              </ModalBody>
+              <ModalFooter>
+                <button type="button" className={btn('secondary')} onClick={() => setQueueDetail(null)}>Close</button>
                 <button
                   type="button"
-                  className="btn-secondary"
-                  onClick={() => {
-                    setSpendingOpen(false);
-                    setEditingLedgerEntry(null);
-                  }}
+                  className={btn('primary')}
                   disabled={saving}
+                  onClick={() => {
+                    const row = queueDetail;
+                    setQueueDetail(null);
+                    tryRecordPayment(row);
+                  }}
                 >
-                  Cancel
+                  <Icon name="card" /> Record payment
                 </button>
-                <button type="submit" className="btn-primary" disabled={saving || spendingGrandTotal <= 0}>
-                  {saving ? 'Saving…' : editingLedgerEntry ? 'Save changes' : 'Record spending'}
-                </button>
-              </footer>
-            </form>
-          </div>
-        </div>
-      ) : null}
+              </ModalFooter>
+            </>
+          );
+        })() : null}
+      </Modal>
 
-      {spendingShortfall ? (() => {
-        const total = spendingShortfall.total || 0;
-        const shortfall = Math.max(0, total - balance);
-        return (
-          <div
-            className="pc-modal-overlay"
-            role="presentation"
-            onClick={() => !saving && setSpendingShortfall(null)}
-          >
-            <div
-              className="pc-modal pc-modal--warning"
-              role="alertdialog"
-              aria-modal="true"
-              aria-labelledby="pc-spending-shortfall-title"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <header className="pc-modal-head pc-modal-head--warning">
-                <span className="pc-warning-icon" aria-hidden="true">!</span>
-                <div>
-                  <h3 id="pc-spending-shortfall-title">Insufficient daily expenses balance</h3>
-                  <p>Top up the float before recording this spending.</p>
-                </div>
-              </header>
-              <div className="pc-modal-body">
-                <dl className="pc-insufficient-stats">
-                  <div>
-                    <dt>Current balance</dt>
-                    <dd>{formatRwf(balance, { maximumFractionDigits: 0 })}</dd>
-                  </div>
-                  <div>
-                    <dt>Spending total</dt>
-                    <dd>{formatRwf(total, { maximumFractionDigits: 0 })}</dd>
-                  </div>
-                  {spendingShortfall.payload?.mtnCharges ? (
-                    <div>
-                      <dt>Includes MTN charges</dt>
-                      <dd>{formatRwf(spendingShortfall.payload.mtnCharges, { maximumFractionDigits: 0 })}</dd>
-                    </div>
+      {/* ---------- Ledger entry details ---------- */}
+      <Modal open={Boolean(ledgerDetail)} onClose={() => setLedgerDetail(null)} labelledBy="pc-ledger-detail-title" size="max-w-2xl">
+        {ledgerDetail ? (() => {
+          const isFunding = ledgerDetail.entryType === 'FUNDING';
+          const items = Array.isArray(ledgerDetail.items) ? ledgerDetail.items : [];
+          const mtnCharges = entryMtnCharges(ledgerDetail);
+          const itemsSubtotal = items.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+          const primaryAmount = items.length > 0 ? itemsSubtotal : Math.max(0, (Number(ledgerDetail.amount) || 0) - mtnCharges);
+          return (
+            <>
+              <ModalHeader
+                id="pc-ledger-detail-title"
+                icon={isFunding ? 'arrowDown' : 'arrowUp'}
+                tone={isFunding ? 'success' : 'danger'}
+                title="Ledger entry"
+                subtitle={<KindBadge entry={ledgerDetail} />}
+                onClose={() => setLedgerDetail(null)}
+                aside={<SignedAmount entry={ledgerDetail} className="self-center whitespace-nowrap text-lg" />}
+              />
+              <ModalBody>
+                <DetailGrid>
+                  <DetailItem label="Recorded">{formatDateTime(ledgerDetail.createdAt)}</DetailItem>
+                  <DetailItem label="Recorded by">{ledgerDetail.createdByName || '—'}</DetailItem>
+                  <DetailItem label="Balance after">{rwf(ledgerDetail.balanceAfter)}</DetailItem>
+                  {ledgerDetail.spendingDate ? <DetailItem label="Purchase date">{formatDateShort(ledgerDetail.spendingDate)}</DetailItem> : null}
+                  {ledgerDetail.expenseId ? (
+                    <DetailItem label="Expense request">
+                      #{ledgerDetail.expenseId}
+                      {ledgerDetail.expenseStaffName ? ` · ${ledgerDetail.expenseStaffName}` : ''}
+                    </DetailItem>
                   ) : null}
-                  <div className="pc-insufficient-stats-highlight">
-                    <dt>Additional funds needed</dt>
-                    <dd>{formatRwf(shortfall, { maximumFractionDigits: 0 })}</dd>
-                  </div>
-                </dl>
-              </div>
-              <footer className="pc-modal-foot">
-                <button type="button" className="btn-secondary" onClick={() => setSpendingShortfall(null)} disabled={saving}>
-                  Close
-                </button>
-                <button type="button" className="btn-primary" onClick={openTopUpForSpendingShortfall} disabled={saving}>
-                  Top up balance
-                </button>
-              </footer>
-            </div>
-          </div>
-        );
-      })() : null}
+                  {ledgerDetail.paidTo ? <DetailItem label="Paid to">{ledgerDetail.paidTo}</DetailItem> : null}
+                  {ledgerDetail.momoCode ? <DetailItem label="MTN MoMo code">{ledgerDetail.momoCode}</DetailItem> : null}
+                  {mtnCharges > 0 ? <DetailItem label="MTN charges">{rwf(mtnCharges)}</DetailItem> : null}
+                  {ledgerDetail.category ? <DetailItem label="Category">{categoryLabel(ledgerDetail.category)}</DetailItem> : null}
+                </DetailGrid>
 
-      {queueDetail ? (() => {
-        const items = Array.isArray(queueDetail.items) ? queueDetail.items : [];
-        const approvedAt = queueDetail.exsecApprovedAt || queueDetail.financeApprovedAt;
-        return (
-          <div className="pc-modal-overlay" role="presentation" onClick={() => setQueueDetail(null)}>
-            <div className="pc-modal pc-modal--wide" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
-              <header className="pc-modal-head">
-                <div className="pc-ledger-detail-head">
-                  <span className="pc-category-pill pc-category-pill--lg">
-                    {categoryLabel(queueDetail.category)}
-                  </span>
-                  <h3>Request #{queueDetail.id}</h3>
-                </div>
-                <p className="pc-ledger-detail-amount pc-ledger-detail-amount--out">
-                  {formatExpenseAmount(queueDetail.amount, queueDetail.currency)}
-                </p>
-              </header>
-              <div className="pc-modal-body">
-                <dl className="pc-ledger-detail-meta">
+                {ledgerDetail.description ? (
                   <div>
-                    <dt>Requester</dt>
-                    <dd>{queueDetail.staffName || '—'}</dd>
-                  </div>
-                  <div>
-                    <dt>Expense date</dt>
-                    <dd>{formatDateShort(queueDetail.expenseDate)}</dd>
-                  </div>
-                  <div>
-                    <dt>Approved</dt>
-                    <dd>{formatDateShort(approvedAt)}</dd>
-                  </div>
-                  <div>
-                    <dt>Status</dt>
-                    <dd>{String(queueDetail.status || 'APPROVED').replace(/_/g, ' ')}</dd>
-                  </div>
-                  {queueDetail.financeApproverName ? (
-                    <div>
-                      <dt>Finance approver</dt>
-                      <dd>{queueDetail.financeApproverName}</dd>
-                    </div>
-                  ) : null}
-                  {queueDetail.exsecApproverName ? (
-                    <div>
-                      <dt>{ES_LABEL} approver</dt>
-                      <dd>{queueDetail.exsecApproverName}</dd>
-                    </div>
-                  ) : null}
-                </dl>
-
-                {queueDetail.description ? (
-                  <div className="pc-ledger-detail-block">
-                    <span className="pc-ledger-detail-label">Description</span>
-                    <p className="pc-ledger-detail-desc">{queueDetail.description}</p>
+                    <SectionLabel>Description</SectionLabel>
+                    <p className="m-0 whitespace-pre-wrap rounded-rma bg-canvas px-4 py-3 text-sm text-ink-heading">{ledgerDetail.description}</p>
                   </div>
                 ) : null}
 
                 {items.length > 0 ? (
-                  <div className="pc-ledger-detail-block">
-                    <span className="pc-ledger-detail-label">Line items</span>
-                    <div className="pc-spending-table-wrap">
-                      <table className="pc-spending-table">
-                        <thead>
-                          <tr>
-                            <th>#</th>
-                            <th>Item</th>
-                            <th>Amount (Rwf)</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {items.map((item, index) => (
-                            <tr key={`queue-item-${index}`}>
-                              <td>{index + 1}</td>
-                              <td>{item.label}</td>
-                              <td className="pc-cell-amount">{formatRwf(item.amount, { maximumFractionDigits: 0 })}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                        <tfoot>
-                          <tr>
-                            <td colSpan={2} className="pc-spending-total-label"><strong>Total</strong></td>
-                            <td className="pc-spending-total-value">
-                              <strong>{formatExpenseAmount(queueDetail.amount, queueDetail.currency)}</strong>
-                            </td>
-                          </tr>
-                        </tfoot>
-                      </table>
+                  <div>
+                    <SectionLabel>Line items</SectionLabel>
+                    <ItemsTable
+                      items={items}
+                      footer={[
+                        { label: 'Subtotal', value: rwf(itemsSubtotal) },
+                        ...(mtnCharges > 0 ? [{ label: 'MTN charges', value: rwf(mtnCharges) }] : []),
+                        { label: 'Total deducted', value: rwf(ledgerDetail.amount), strong: true },
+                      ]}
+                    />
+                  </div>
+                ) : !isFunding && (ledgerDetail.expenseId || mtnCharges > 0) ? (
+                  <div>
+                    <SectionLabel>Amount breakdown</SectionLabel>
+                    <div className="rounded-rma border border-border bg-canvas px-4 py-2">
+                      <SummaryRow label={ledgerDetail.expenseId ? 'Payment' : 'Spending'} value={rwf(primaryAmount)} />
+                      {mtnCharges > 0 ? <SummaryRow label="MTN charges" value={rwf(mtnCharges)} /> : null}
+                      <SummaryRow label="Total deducted" value={rwf(ledgerDetail.amount)} strong />
                     </div>
                   </div>
                 ) : null}
-              </div>
-              <footer className="pc-modal-foot pc-modal-foot--split">
-                <button type="button" className="btn-secondary" onClick={() => setQueueDetail(null)}>
-                  Close
+              </ModalBody>
+              <ModalFooter className="sm:justify-between">
+                <button type="button" className={btn('dangerGhost')} disabled={saving} onClick={() => setDeleteTarget(ledgerDetail)}>
+                  <Icon name="trash" /> Delete
                 </button>
-                <button
-                  type="button"
-                  className="btn-primary"
-                  disabled={saving}
-                  onClick={() => {
-                    setQueueDetail(null);
-                    tryRecordPayment(queueDetail);
-                  }}
-                >
-                  Record payment
-                </button>
-              </footer>
-            </div>
-          </div>
-        );
-      })() : null}
+                <div className="flex flex-col-reverse gap-2 sm:flex-row">
+                  <button type="button" className={btn('secondary')} onClick={() => setLedgerDetail(null)}>Close</button>
+                  <button type="button" className={btn('primary')} disabled={saving} onClick={() => openLedgerEdit(ledgerDetail)}>
+                    <Icon name="edit" /> Edit
+                  </button>
+                </div>
+              </ModalFooter>
+            </>
+          );
+        })() : null}
+      </Modal>
 
-      {ledgerDetail ? (() => {
-        const kind = ledgerEntryKind(ledgerDetail);
-        const isFunding = ledgerDetail.entryType === 'FUNDING';
-        const items = Array.isArray(ledgerDetail.items) ? ledgerDetail.items : [];
-        const mtnCharges = entryMtnCharges(ledgerDetail);
-        const itemsSubtotal = items.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
-        const primaryAmount = items.length > 0 ? itemsSubtotal : Math.max(0, (Number(ledgerDetail.amount) || 0) - mtnCharges);
-        return (
-        <div className="pc-modal-overlay" role="presentation" onClick={() => setLedgerDetail(null)}>
-          <div className="pc-modal pc-modal--wide" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
-            <header className="pc-modal-head">
-              <div className="pc-ledger-detail-head">
-                <span className={`pc-entry-pill pc-entry-pill--${kind.key}`}>{kind.label}</span>
-                <h3>Ledger entry details</h3>
-              </div>
-              <p className={`pc-ledger-detail-amount${isFunding ? ' pc-ledger-detail-amount--in' : ' pc-ledger-detail-amount--out'}`}>
-                {isFunding ? '+' : '−'}
-                {formatRwf(ledgerDetail.amount, { maximumFractionDigits: 0 })}
-              </p>
-            </header>
-            <div className="pc-modal-body">
-              <dl className="pc-ledger-detail-meta">
-                <div>
-                  <dt>Recorded</dt>
-                  <dd>{formatDateTime(ledgerDetail.createdAt)}</dd>
-                </div>
-                <div>
-                  <dt>Recorded by</dt>
-                  <dd>{ledgerDetail.createdByName || '—'}</dd>
-                </div>
-                <div>
-                  <dt>Balance after</dt>
-                  <dd>{formatRwf(ledgerDetail.balanceAfter, { maximumFractionDigits: 0 })}</dd>
-                </div>
-                {ledgerDetail.spendingDate ? (
-                  <div>
-                    <dt>Purchase date</dt>
-                    <dd>{formatDateShort(ledgerDetail.spendingDate)}</dd>
-                  </div>
-                ) : null}
-                {ledgerDetail.expenseId ? (
-                  <div>
-                    <dt>Expense request</dt>
-                    <dd>
-                      #{ledgerDetail.expenseId}
-                      {ledgerDetail.expenseStaffName ? ` · ${ledgerDetail.expenseStaffName}` : ''}
-                    </dd>
-                  </div>
-                ) : null}
-                {ledgerDetail.paidTo ? (
-                  <div>
-                    <dt>Paid to</dt>
-                    <dd>{ledgerDetail.paidTo}</dd>
-                  </div>
-                ) : null}
-                {ledgerDetail.momoCode ? (
-                  <div>
-                    <dt>MTN MoMo code</dt>
-                    <dd>{ledgerDetail.momoCode}</dd>
-                  </div>
-                ) : null}
-                {mtnCharges > 0 ? (
-                  <div>
-                    <dt>MTN charges</dt>
-                    <dd>{formatRwf(mtnCharges, { maximumFractionDigits: 0 })}</dd>
-                  </div>
-                ) : null}
-                {ledgerDetail.category ? (
-                  <div>
-                    <dt>Category</dt>
-                    <dd>{categoryLabel(ledgerDetail.category)}</dd>
-                  </div>
-                ) : null}
-              </dl>
-
-              {ledgerDetail.description ? (
-                <div className="pc-ledger-detail-block">
-                  <span className="pc-ledger-detail-label">Description</span>
-                  <p className="pc-ledger-detail-desc">{ledgerDetail.description}</p>
-                </div>
-              ) : null}
-
-              {items.length > 0 ? (
-                <div className="pc-ledger-detail-block">
-                  <span className="pc-ledger-detail-label">Line items</span>
-                  <div className="pc-spending-table-wrap">
-                    <table className="pc-spending-table">
-                      <thead>
-                        <tr>
-                          <th>#</th>
-                          <th>Item</th>
-                          <th>Amount (Rwf)</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {items.map((item, index) => (
-                          <tr key={`detail-${index}`}>
-                            <td>{index + 1}</td>
-                            <td>{item.label}</td>
-                            <td className="pc-cell-amount">{formatRwf(item.amount, { maximumFractionDigits: 0 })}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                      <tfoot>
-                        <tr>
-                          <td colSpan={2} className="pc-spending-total-label"><strong>Subtotal</strong></td>
-                          <td className="pc-spending-total-value">
-                            <strong>{formatRwf(itemsSubtotal, { maximumFractionDigits: 0 })}</strong>
-                          </td>
-                        </tr>
-                        {mtnCharges > 0 ? (
-                          <tr>
-                            <td colSpan={2} className="pc-spending-total-label">MTN charges</td>
-                            <td className="pc-spending-total-value">
-                              {formatRwf(mtnCharges, { maximumFractionDigits: 0 })}
-                            </td>
-                          </tr>
-                        ) : null}
-                        <tr>
-                          <td colSpan={2} className="pc-spending-total-label"><strong>Total deducted</strong></td>
-                          <td className="pc-spending-total-value">
-                            <strong>{formatRwf(ledgerDetail.amount, { maximumFractionDigits: 0 })}</strong>
-                          </td>
-                        </tr>
-                      </tfoot>
-                    </table>
-                  </div>
-                </div>
-              ) : !isFunding && (ledgerDetail.expenseId || mtnCharges > 0) ? (
-                <div className="pc-ledger-detail-block">
-                  <span className="pc-ledger-detail-label">Amount breakdown</span>
-                  <dl className="pc-ledger-detail-breakdown">
-                    <div>
-                      <dt>{ledgerDetail.expenseId ? 'Payment' : 'Spending'}</dt>
-                      <dd>{formatRwf(primaryAmount, { maximumFractionDigits: 0 })}</dd>
-                    </div>
-                    {mtnCharges > 0 ? (
-                      <div>
-                        <dt>MTN charges</dt>
-                        <dd>{formatRwf(mtnCharges, { maximumFractionDigits: 0 })}</dd>
-                      </div>
-                    ) : null}
-                    <div>
-                      <dt>Total deducted</dt>
-                      <dd>{formatRwf(ledgerDetail.amount, { maximumFractionDigits: 0 })}</dd>
-                    </div>
-                  </dl>
-                </div>
-              ) : null}
-            </div>
-            <footer className="pc-modal-foot">
-              <button type="button" className="btn-secondary" onClick={() => setLedgerDetail(null)}>
-                Close
-              </button>
-              <button
-                type="button"
-                className="pc-ledger-edit-btn"
-                disabled={saving}
-                onClick={() => openLedgerEdit(ledgerDetail)}
-              >
-                Edit
-              </button>
-              <button
-                type="button"
-                className="pc-ledger-delete-btn"
-                disabled={saving}
-                onClick={() => onDeleteLedgerEntry(ledgerDetail)}
-              >
-                Delete
-              </button>
-            </footer>
-          </div>
-        </div>
-        );
-      })() : null}
-
-      {ledgerPaymentEdit ? (() => {
-        const entry = ledgerPaymentEdit.entry;
-        const paymentAmount = Math.max(0, (Number(entry.amount) || 0) - parseMtnCharges(ledgerPaymentEdit.mtnCharges));
-        const mtnCharges = parseMtnCharges(ledgerPaymentEdit.mtnCharges);
-        const totalDeduction = paymentAmount + mtnCharges;
-        return (
-          <div
-            className="pc-modal-overlay"
-            role="presentation"
-            onClick={() => !saving && setLedgerPaymentEdit(null)}
-          >
-            <div className="pc-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
-              <header className="pc-modal-head">
-                <h3>Edit payment</h3>
-                <p>Update payee, MoMo code, or charges for expense request #{entry.expenseId}.</p>
-              </header>
-              <div className="pc-modal-body">
-                <p className="pc-disburse-summary">
-                  Payment amount: <strong>{formatRwf(paymentAmount, { maximumFractionDigits: 0 })}</strong>
-                </p>
-                <label className="pc-field">
-                  <span>Paid to <span className="pc-field-required">*</span></span>
-                  <input
-                    type="text"
-                    value={ledgerPaymentEdit.paidTo}
-                    onChange={(e) => setLedgerPaymentEdit((prev) => ({ ...prev, paidTo: e.target.value }))}
-                    placeholder="Who received the payment"
-                    maxLength={200}
-                    required
-                  />
-                </label>
-                <label className="pc-field">
-                  <span>MTN MoMo code</span>
-                  <input
-                    type="text"
-                    value={ledgerPaymentEdit.momoCode}
-                    onChange={(e) => setLedgerPaymentEdit((prev) => ({ ...prev, momoCode: e.target.value }))}
-                    placeholder="Merchant or payment code"
-                    maxLength={64}
-                  />
-                </label>
-                <label className="pc-field">
-                  <span>MTN transaction charges (Rwf)</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={ledgerPaymentEdit.mtnCharges}
-                    onChange={(e) => setLedgerPaymentEdit((prev) => ({ ...prev, mtnCharges: e.target.value }))}
-                    placeholder="0"
-                  />
-                </label>
-                <label className="pc-field">
-                  <span>Notes (optional)</span>
-                  <textarea
-                    rows={3}
-                    value={ledgerPaymentEdit.notes}
-                    onChange={(e) => setLedgerPaymentEdit((prev) => ({ ...prev, notes: e.target.value }))}
-                    placeholder="Any extra payment details"
-                  />
-                </label>
-                <p className="pc-spending-balance-hint">
-                  Total deducted: <strong>{formatRwf(totalDeduction, { maximumFractionDigits: 0 })}</strong>
-                </p>
-              </div>
-              <footer className="pc-modal-foot">
-                <button type="button" className="btn-secondary" onClick={() => setLedgerPaymentEdit(null)} disabled={saving}>
-                  Cancel
-                </button>
-                <button type="button" className="btn-primary" onClick={onLedgerPaymentEditConfirm} disabled={saving}>
-                  {saving ? 'Saving…' : 'Save changes'}
-                </button>
-              </footer>
-            </div>
-          </div>
-        );
-      })() : null}
+      {/* ---------- Delete confirmation (replaces window.confirm) ---------- */}
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        busy={saving}
+        title={deleteTarget ? `Delete this ${ledgerEntryKind(deleteTarget).label.toLowerCase()}?` : ''}
+        message={
+          deleteTarget?.expenseId
+            ? `Expense request #${deleteTarget.expenseId} will return to awaiting payment.`
+            : 'The daily expenses balance will be recalculated.'
+        }
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={confirmDeleteLedgerEntry}
+      />
     </main>
   );
 }

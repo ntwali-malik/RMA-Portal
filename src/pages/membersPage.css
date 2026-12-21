@@ -528,6 +528,8 @@
   padding: 20px;
 }
 
+/* Values below were previously overridden app-wide by expensesPage.css (now removed);
+   kept here so every page's dialogs look and animate exactly as before. */
 .member-modal-overlay {
   position: fixed;
   inset: 0;
@@ -535,8 +537,19 @@
   display: flex;
   justify-content: center;
   align-items: center;
-  z-index: 500;
-  padding: 16px;
+  z-index: 1000;
+  padding: 15px;
+  animation: modal-fade-in 0.2s ease-out;
+  box-sizing: border-box;
+}
+
+@keyframes modal-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .member-modal {
@@ -1072,14 +1085,15 @@
   gap: 10px;
 }
 
+/* Same values as the definition expensesPage.css used to apply app-wide. */
 @keyframes modal-in {
   from {
     opacity: 0;
-    transform: translateY(8px) scale(0.98);
+    transform: scale(0.95) translateY(-10px);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: scale(1) translateY(0);
   }
 }
 
@@ -1837,3 +1851,86 @@
   background: rgba(29, 78, 216, 0.1);
 }
 
+
+/* Mining company category (company / cooperative / exploration) */
+.mining-category-badge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.mining-category-badge--cooperative {
+  background: #eef4fb;
+  color: #2f6fb0;
+}
+
+.mining-category-badge--exploration {
+  background: #f3f0fb;
+  color: #6a55b5;
+}
+
+.mining-category-badge--missing {
+  background: #f1f5f9;
+  color: #64748b;
+  border: 1px dashed #cbd5e1;
+}
+
+.member-category-fieldset {
+  border: 0;
+  margin: 0 0 1rem;
+  padding: 0;
+}
+
+.member-category-fieldset legend {
+  margin-bottom: 0.5rem;
+}
+
+.member-category-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.member-category-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.member-category-option.is-selected {
+  border-color: #0a5950;
+  background: #f1faf7;
+  box-shadow: 0 0 0 1px #0a5950 inset;
+}
+
+.member-category-option input {
+  margin-top: 3px;
+}
+
+.member-category-option strong {
+  display: block;
+  font-size: 0.875rem;
+}
+
+.member-category-option small {
+  display: block;
+  font-size: 0.75rem;
+  color: #64748b;
+}
+
+@media (max-width: 640px) {
+  .member-category-options {
+    grid-template-columns: 1fr;
+  }
+}

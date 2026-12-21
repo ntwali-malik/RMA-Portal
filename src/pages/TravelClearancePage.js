@@ -11,14 +11,46 @@ import {
 } from '../services/travelClearanceService';
 import PdfViewerModal from '../components/PdfViewerModal';
 import FeedbackModal from '../components/FeedbackModal';
-import { useFeedbackModal, VALIDATION_FEEDBACK_TITLE } from '../hooks/useFeedbackModal';
+import { useFeedbackModal } from '../hooks/useFeedbackModal';
 import {
   computeTravelDays,
   downloadTravelClearanceFormPdf,
   generateTravelClearancePdf,
 } from '../utils/travelClearancePdf';
-import './membersPage.css';
-import './travelClearancePage.css';
+import {
+  Alert,
+  Badge,
+  ConfirmDialog,
+  EmptyState,
+  Field,
+  Icon,
+  Modal,
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
+  SkeletonRows,
+  Spinner,
+  btn,
+  cx,
+  inputBase,
+  inputMd,
+  textareaMd,
+} from '../components/ui/tw';
+
+/* Styled with Tailwind — shared pieces live in components/ui/tw.js. */
+
+const STATUS_FILTERS = [
+  { id: 'ALL', label: 'All' },
+  { id: 'PENDING', label: 'Pending review' },
+  { id: 'APPROVED', label: 'Approved' },
+  { id: 'REJECTED', label: 'Returned' },
+];
+
+const STATUS_META = {
+  PENDING: { tone: 'warning', icon: 'clock' },
+  APPROVED: { tone: 'success', icon: 'tick' },
+  REJECTED: { tone: 'danger', icon: 'back' },
+};
 
 function formatSubmittedAt(value) {
   if (!value) return '—';
@@ -40,6 +72,13 @@ function formatDate(value) {
   return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+function formatShortDate(value) {
+  if (!value) return '—';
+  const d = new Date(`${String(value).slice(0, 10)}T12:00:00`);
+  if (Number.isNaN(d.getTime())) return String(value).slice(0, 10);
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+}
+
 function formatPersonName(name) {
   if (!name) return '—';
   return name
@@ -49,11 +88,22 @@ function formatPersonName(name) {
     .join(' ');
 }
 
+function initialsOf(name) {
+  return (
+    String(name || '')
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((w) => w[0].toUpperCase())
+      .join('') || '?'
+  );
+}
+
 function formatStatus(status) {
   const key = String(status || '').trim().toUpperCase();
   if (key === 'PENDING') return 'Pending review';
   if (key === 'APPROVED') return 'Approved';
-  if (key === 'REJECTED') return 'Rejected';
+  if (key === 'REJECTED') return 'Returned';
   return key.replace(/_/g, ' ') || '—';
 }
 
@@ -61,181 +111,13 @@ function formatStatusShort(status) {
   const key = String(status || '').trim().toUpperCase();
   if (key === 'PENDING') return 'Pending';
   if (key === 'APPROVED') return 'Approved';
-  if (key === 'REJECTED') return 'Rejected';
+  if (key === 'REJECTED') return 'Returned';
   return key.replace(/_/g, ' ') || '—';
 }
 
-function formatSubmittedDate(value) {
-  if (!value) return '—';
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-}
-
-function formatSubmittedTime(value) {
-  if (!value) return '';
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-}
-
-function DetailRow({ label, value }) {
-  return (
-    <div className="tc-detail-row">
-      <span className="tc-detail-label">{label}</span>
-      <span className="tc-detail-value">{value || '—'}</span>
-    </div>
-  );
-}
-
-function DetailSection({ title, children }) {
-  return (
-    <section className="tc-detail-section">
-      <h3 className="tc-detail-section-title">{title}</h3>
-      <div className="tc-detail-list">{children}</div>
-    </section>
-  );
-}
-
-function TravelClearanceViewModal({
-  request,
-  showStaff,
-  reviewing,
-  onClose,
-  onViewPdf,
-  onEdit,
-  onApprove,
-  onReject,
-  onDelete,
-  canMutate,
-  canRevise,
-  canReview,
-}) {
-  const durationLabel =
-    request.days != null ? `${request.days} ${Number(request.days) === 1 ? 'day' : 'days'}` : '—';
-  const hasReviewSection = request.status === 'APPROVED' || request.status === 'REJECTED';
-  const hasManageActions = canMutate;
-  const hasReviewActions = canReview && request.status === 'PENDING';
-  const isReturned = request.status === 'REJECTED';
-
-  return (
-    <div className="member-modal travel-clearance-view-modal" role="dialog" aria-modal="true" aria-labelledby="tc-view-title" onClick={(e) => e.stopPropagation()}>
-      <header className="tc-view-hero">
-        <div className="tc-view-hero-top">
-          <div className="tc-view-hero-text">
-            <p className="tc-view-eyebrow">Travel clearance · Request #{request.id}</p>
-            <h2 id="tc-view-title">{request.name}</h2>
-            {request.title ? <p className="tc-view-subtitle">{request.title}</p> : null}
-          </div>
-          <button type="button" className="tc-view-close" aria-label="Close" onClick={onClose} disabled={reviewing}>×</button>
-        </div>
-        <div className="tc-view-hero-badges">
-          <span className={`travel-clearance-status travel-clearance-status--${String(request.status || '').toLowerCase()}`}>
-            <span className="travel-clearance-status-dot" aria-hidden="true" />
-            {formatStatus(request.status)}
-          </span>
-          <span className="tc-view-chip">{request.authorizedDestination || 'No destination'}</span>
-          <span className="tc-view-chip">{formatDate(request.departureDate)} – {formatDate(request.returnDate)}</span>
-          <span className="tc-view-chip">{durationLabel}</span>
-        </div>
-      </header>
-
-      <div className="tc-view-scroll">
-        {isReturned && request.rejectionReason ? (
-          <div className="tc-rejection-notice" role="alert">
-            <strong>Returned to staff for revision</strong>
-            <p>
-              {request.reviewerName
-                ? `${formatPersonName(request.reviewerName)} requested the following changes before this can be approved:`
-                : 'Please address the following feedback before resubmitting:'}
-            </p>
-            <blockquote>{request.rejectionReason}</blockquote>
-            {canRevise ? (
-              <p className="tc-rejection-notice-hint">Revise the request and resubmit it for review.</p>
-            ) : null}
-          </div>
-        ) : null}
-
-        <DetailSection title="Traveler">
-          <DetailRow label="Full name" value={request.name} />
-          <DetailRow label="Title / position" value={request.title} />
-          {showStaff ? <DetailRow label="Submitted by" value={formatPersonName(request.staffName)} /> : null}
-        </DetailSection>
-
-        <DetailSection title="Trip">
-          <DetailRow label="Authorized destination" value={request.authorizedDestination} />
-          <DetailRow label="Purpose of travel" value={request.purpose} />
-          <DetailRow label="Sponsor" value={request.sponsor} />
-          <DetailRow label="Departure date" value={formatDate(request.departureDate)} />
-          <DetailRow label="Return date" value={formatDate(request.returnDate)} />
-          <DetailRow label="Total days" value={durationLabel} />
-        </DetailSection>
-
-        <DetailSection title="Official record">
-          <DetailRow label="Done at Kigali on" value={formatDate(request.doneAtKigaliOn)} />
-          <DetailRow label="Request submitted" value={formatSubmittedAt(request.createdAt)} />
-          <DetailRow label="Last updated" value={formatSubmittedAt(request.updatedAt)} />
-        </DetailSection>
-
-        {hasReviewSection ? (
-          <DetailSection title="Review outcome">
-            <DetailRow label="Decision" value={request.status === 'APPROVED' ? 'Approved' : 'Returned for revision'} />
-            <DetailRow label="Reviewed by" value={formatPersonName(request.reviewerName)} />
-            <DetailRow label="Reviewed on" value={formatSubmittedAt(request.reviewedAt)} />
-            {request.status === 'REJECTED' ? <DetailRow label="Feedback for staff" value={request.rejectionReason} /> : null}
-          </DetailSection>
-        ) : null}
-
-        <section className="tc-detail-section tc-detail-section--document">
-          <h3 className="tc-detail-section-title">Travel clearance form</h3>
-          {request.hasPdf ? (
-            <div className="tc-view-pdf-card">
-              <div className="tc-view-pdf-icon" aria-hidden="true">
-                <TcIcon d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z M14 2v6h6" size={24} />
-              </div>
-              <div className="tc-view-pdf-copy">
-                <strong>{request.pdfFileName || 'travel-clearance.pdf'}</strong>
-                <span>Official PDF attached to this request</span>
-              </div>
-              <button type="button" className="btn-primary tc-view-pdf-open" onClick={onViewPdf}>
-                Open PDF
-              </button>
-            </div>
-          ) : (
-            <p className="tc-view-pdf-empty">No PDF attached.</p>
-          )}
-        </section>
-      </div>
-
-      <footer className="tc-view-toolbar">
-        <button type="button" className="btn-secondary tc-view-toolbar-close" onClick={onClose} disabled={reviewing}>
-          Close
-        </button>
-        <div className="tc-view-toolbar-actions">
-          {hasManageActions ? (
-            <>
-              <button type="button" className="btn-primary" onClick={onEdit}>
-                {canRevise ? 'Revise & resubmit' : 'Edit'}
-              </button>
-              <button type="button" className="btn-secondary tc-view-btn-danger-text" onClick={onDelete}>
-                Delete
-              </button>
-            </>
-          ) : null}
-          {hasReviewActions ? (
-            <>
-              <button type="button" className="btn-danger" disabled={reviewing} onClick={onReject}>
-                Return to staff
-              </button>
-              <button type="button" className="btn-primary" disabled={reviewing} onClick={onApprove}>
-                Approve
-              </button>
-            </>
-          ) : null}
-        </div>
-      </footer>
-    </div>
-  );
+function daysLabel(days) {
+  if (days == null || days === '' || Number(days) < 1) return '—';
+  return `${days} ${Number(days) === 1 ? 'day' : 'days'}`;
 }
 
 function getKigaliTodayIso() {
@@ -245,6 +127,16 @@ function getKigaliTodayIso() {
     month: '2-digit',
     day: '2-digit',
   }).format(new Date());
+}
+
+/** Where an approved trip stands today: upcoming / on the trip / completed. */
+function tripPhase(request, todayIso) {
+  if (request.status !== 'APPROVED' || !request.departureDate || !request.returnDate) return null;
+  const dep = String(request.departureDate).slice(0, 10);
+  const ret = String(request.returnDate).slice(0, 10);
+  if (todayIso < dep) return { label: 'Upcoming', tone: 'primary' };
+  if (todayIso > ret) return { label: 'Completed', tone: 'neutral' };
+  return { label: 'On trip', tone: 'success' };
 }
 
 function normalizeError(error) {
@@ -276,14 +168,6 @@ function buildEmptyForm(currentUser) {
   };
 }
 
-function TcIcon({ d, size = 18 }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d={d} />
-    </svg>
-  );
-}
-
 function buildTravelPdfForm(request) {
   return {
     name: request.name,
@@ -307,6 +191,217 @@ function buildTravelPdfOptions(request) {
   };
 }
 
+/* ---------- small pieces ---------- */
+
+function StatusBadge({ status, long = false }) {
+  const key = String(status || '').toUpperCase();
+  const meta = STATUS_META[key] || { tone: 'neutral' };
+  return <Badge tone={meta.tone} icon={meta.icon}>{long ? formatStatus(status) : formatStatusShort(status)}</Badge>;
+}
+
+function StatTile({ label, value, icon, tone = 'default', onClick, active = false }) {
+  const tones = {
+    default: { value: 'text-ink-heading', icon: 'bg-primary-soft text-primary' },
+    success: { value: 'text-success', icon: 'bg-success-bg text-success' },
+    warning: { value: 'text-warning', icon: 'bg-warning-bg text-warning' },
+    danger: { value: 'text-danger', icon: 'bg-danger-bg text-danger' },
+  }[tone];
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={cx(
+        'flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-rma border bg-surface p-4 text-left shadow-rma transition hover:border-border-strong',
+        'focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/20',
+        active ? 'border-primary ring-4 ring-primary/10' : 'border-border'
+      )}
+    >
+      <span className={cx('grid h-10 w-10 shrink-0 place-items-center rounded-xl', tones.icon)}>
+        <Icon name={icon} className="h-5 w-5" />
+      </span>
+      <span className="min-w-0">
+        <span className="block truncate text-xs font-semibold uppercase tracking-wide text-ink-muted">{label}</span>
+        <span className={cx('mt-0.5 block text-2xl font-bold tabular-nums', tones.value)}>{value}</span>
+      </span>
+    </button>
+  );
+}
+
+function FeedbackQuote({ title, intro, reason, hint }) {
+  return (
+    <div role="alert" className="rounded-rma border border-danger-border bg-danger-bg px-4 py-3 text-sm">
+      <p className="m-0 flex items-center gap-2 font-bold text-danger">
+        <Icon name="alert" /> {title}
+      </p>
+      {intro ? <p className="m-0 mt-1 text-ink">{intro}</p> : null}
+      <blockquote className="m-0 mt-2 whitespace-pre-wrap rounded-lg border-0 border-l-4 border-solid border-danger bg-surface px-3 py-2 text-ink-heading">
+        {reason}
+      </blockquote>
+      {hint ? <p className="m-0 mt-2 text-xs font-semibold text-danger">{hint}</p> : null}
+    </div>
+  );
+}
+
+function DetailGroup({ title, children }) {
+  return (
+    <section>
+      <h4 className="m-0 mb-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">{title}</h4>
+      <dl className="m-0 grid grid-cols-1 gap-x-6 gap-y-3 rounded-rma border border-border p-4 sm:grid-cols-2">{children}</dl>
+    </section>
+  );
+}
+
+function Detail({ label, value, wide = false }) {
+  return (
+    <div className={cx('min-w-0', wide && 'sm:col-span-2')}>
+      <dt className="text-xs text-ink-muted">{label}</dt>
+      <dd className="m-0 mt-0.5 whitespace-pre-wrap break-words text-sm font-medium text-ink-heading">{value || '—'}</dd>
+    </div>
+  );
+}
+
+function TravelClearanceViewModal({
+  request,
+  showStaff,
+  reviewing,
+  onClose,
+  onViewPdf,
+  onEdit,
+  onApprove,
+  onReject,
+  onDelete,
+  canMutate,
+  canRevise,
+  canReview,
+}) {
+  const close = () => !reviewing && onClose();
+  if (!request) return null;
+
+  const hasReviewSection = request.status === 'APPROVED' || request.status === 'REJECTED';
+  const hasReviewActions = canReview && request.status === 'PENDING';
+  const isReturned = request.status === 'REJECTED';
+
+  return (
+    <Modal open onClose={close} labelledBy="tc-view-title" size="max-w-2xl">
+      {/* Hero */}
+      <div className="relative bg-gradient-to-br from-primary to-primary-hover px-6 pb-5 pt-5 text-white">
+        <button
+          type="button"
+          onClick={close}
+          disabled={reviewing}
+          aria-label="Close"
+          className="absolute right-4 top-4 grid h-9 w-9 cursor-pointer place-items-center rounded-lg border-0 bg-white/10 text-white transition hover:bg-white/20"
+        >
+          <Icon name="close" className="h-5 w-5" />
+        </button>
+        <p className="m-0 text-xs font-semibold uppercase tracking-wide text-white/70">Travel clearance · Request #{request.id}</p>
+        <h3 id="tc-view-title" className="m-0 mt-1 pr-10 text-xl font-bold">{request.name}</h3>
+        {request.title ? <p className="m-0 text-sm text-white/80">{request.title}</p> : null}
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <StatusBadge status={request.status} long />
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold">
+            <Icon name="pin" className="h-3.5 w-3.5" /> {request.authorizedDestination || 'No destination'}
+          </span>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold">
+            <Icon name="calendar" className="h-3.5 w-3.5" /> {formatShortDate(request.departureDate)} – {formatDate(request.returnDate)} · {daysLabel(request.days)}
+          </span>
+        </div>
+      </div>
+
+      <ModalBody>
+        {isReturned && request.rejectionReason ? (
+          <FeedbackQuote
+            title="Returned to staff for revision"
+            intro={request.reviewerName
+              ? `${formatPersonName(request.reviewerName)} requested the following changes before this can be approved:`
+              : 'Please address the following feedback before resubmitting:'}
+            reason={request.rejectionReason}
+            hint={canRevise ? 'Revise the request and resubmit it for review.' : null}
+          />
+        ) : null}
+
+        <DetailGroup title="Traveler">
+          <Detail label="Full name" value={request.name} />
+          <Detail label="Title / position" value={request.title} />
+          {showStaff ? <Detail label="Submitted by" value={formatPersonName(request.staffName)} /> : null}
+        </DetailGroup>
+
+        <DetailGroup title="Trip">
+          <Detail label="Authorized destination" value={request.authorizedDestination} />
+          <Detail label="Sponsor" value={request.sponsor} />
+          <Detail label="Purpose of travel" value={request.purpose} wide />
+          <Detail label="Departure date" value={formatDate(request.departureDate)} />
+          <Detail label="Return date" value={formatDate(request.returnDate)} />
+          <Detail label="Total days" value={daysLabel(request.days)} />
+        </DetailGroup>
+
+        <DetailGroup title="Official record">
+          <Detail label="Done at Kigali on" value={formatDate(request.doneAtKigaliOn)} />
+          <Detail label="Request submitted" value={formatSubmittedAt(request.createdAt)} />
+          <Detail label="Last updated" value={formatSubmittedAt(request.updatedAt)} />
+        </DetailGroup>
+
+        {hasReviewSection ? (
+          <DetailGroup title="Review outcome">
+            <Detail label="Decision" value={request.status === 'APPROVED' ? 'Approved' : 'Returned for revision'} />
+            <Detail label="Reviewed by" value={formatPersonName(request.reviewerName)} />
+            <Detail label="Reviewed on" value={formatSubmittedAt(request.reviewedAt)} />
+          </DetailGroup>
+        ) : null}
+
+        <section>
+          <h4 className="m-0 mb-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">Travel clearance form</h4>
+          {request.hasPdf ? (
+            <div className="flex flex-col gap-3 rounded-rma border border-border bg-canvas p-3 sm:flex-row sm:items-center">
+              <span className="grid h-11 w-10 shrink-0 place-items-center rounded-lg bg-danger-bg text-[10px] font-extrabold tracking-wide text-danger">PDF</span>
+              <div className="min-w-0 flex-1">
+                <p className="m-0 truncate text-sm font-semibold text-ink-heading">{request.pdfFileName || 'travel-clearance.pdf'}</p>
+                <p className="m-0 text-xs text-ink-muted">Official form, generated with the latest status</p>
+              </div>
+              <button type="button" className={btn('soft', 'sm')} onClick={onViewPdf}>
+                <Icon name="eye" /> Open PDF
+              </button>
+            </div>
+          ) : (
+            <p className="m-0 text-sm italic text-ink-faint">No PDF attached.</p>
+          )}
+        </section>
+      </ModalBody>
+
+      <ModalFooter className="sm:justify-between">
+        <button type="button" className={btn('secondary')} onClick={close} disabled={reviewing}>Close</button>
+        {canMutate || hasReviewActions ? (
+          <div className="flex flex-col-reverse gap-2 sm:flex-row">
+            {canMutate ? (
+              <>
+                <button type="button" className={btn('dangerGhost')} onClick={onDelete} disabled={reviewing}>
+                  <Icon name="trash" /> Delete
+                </button>
+                <button type="button" className={btn(hasReviewActions ? 'secondary' : 'primary')} onClick={onEdit} disabled={reviewing}>
+                  <Icon name="edit" /> {canRevise ? 'Revise & resubmit' : 'Edit'}
+                </button>
+              </>
+            ) : null}
+            {hasReviewActions ? (
+              <>
+                <button type="button" className={btn('danger')} disabled={reviewing} onClick={onReject}>
+                  <Icon name="back" /> Return to staff
+                </button>
+                <button type="button" className={btn('primary')} disabled={reviewing} onClick={onApprove}>
+                  {reviewing ? <Spinner /> : <Icon name="tick" />} Approve
+                </button>
+              </>
+            ) : null}
+          </div>
+        ) : null}
+      </ModalFooter>
+    </Modal>
+  );
+}
+
+/* ---------- page ---------- */
+
 export default function TravelClearancePage({
   embedded = false,
   currentUserId = null,
@@ -319,6 +414,9 @@ export default function TravelClearancePage({
   const [loading, setLoading] = useState(true);
   const { feedback, showFeedback, clearFeedback } = useFeedbackModal();
   const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [downloading, setDownloading] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState(() => {
     const fromUrl = String(searchParams.get('status') || '').trim().toUpperCase();
@@ -333,6 +431,7 @@ export default function TravelClearancePage({
   const [actionTarget, setActionTarget] = useState(null);
   const [rejectTarget, setRejectTarget] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
+  const [rejectError, setRejectError] = useState('');
   const [reviewing, setReviewing] = useState(false);
   const [form, setForm] = useState(() => buildEmptyForm(currentUser));
   const [pdfViewer, setPdfViewer] = useState(null);
@@ -408,6 +507,8 @@ export default function TravelClearancePage({
     return { total, pending, approved, rejected };
   }, [requests]);
 
+  const statusCounts = { ALL: stats.total, PENDING: stats.pending, APPROVED: stats.approved, REJECTED: stats.rejected };
+
   const filteredRequests = useMemo(() => {
     let rows = requests;
     if (statusFilter !== 'ALL') {
@@ -434,6 +535,7 @@ export default function TravelClearancePage({
   function openCreateModal() {
     setEditingRequest(null);
     setForm(buildEmptyForm(currentUser));
+    setFormError('');
     clearFeedback();
     setIsModalOpen(true);
   }
@@ -450,6 +552,7 @@ export default function TravelClearancePage({
       returnDate: request.returnDate || '',
       days: request.days ?? computeTravelDays(request.departureDate, request.returnDate),
     });
+    setFormError('');
     clearFeedback();
     setIsModalOpen(true);
   }
@@ -511,16 +614,14 @@ export default function TravelClearancePage({
 
   async function onSubmit(e) {
     e.preventDefault();
-    setSaving(true);
-    clearFeedback();
-
+    setFormError('');
     const validationError = validateForm();
     if (validationError) {
-      showFeedback(validationError, VALIDATION_FEEDBACK_TITLE);
-      setSaving(false);
+      setFormError(validationError);
       return;
     }
 
+    setSaving(true);
     try {
       const payload = await buildPayload();
       if (editingRequest?.id != null) {
@@ -531,22 +632,20 @@ export default function TravelClearancePage({
       setIsModalOpen(false);
       await fetchData();
     } catch (err) {
-      showFeedback(
-        normalizeError(err),
-        editingRequest ? 'Could not update travel clearance' : 'Could not submit travel clearance'
-      );
+      setFormError(normalizeError(err));
     } finally {
       setSaving(false);
     }
   }
 
   async function onDownloadDraft() {
-    clearFeedback();
+    setFormError('');
     const validationError = validateForm();
     if (validationError) {
-      showFeedback(validationError, VALIDATION_FEEDBACK_TITLE);
+      setFormError(validationError);
       return;
     }
+    setDownloading(true);
     try {
       await downloadTravelClearanceFormPdf(form, {
         doneAtKigaliOn: editingRequest?.doneAtKigaliOn || doneAtKigaliOn,
@@ -556,17 +655,23 @@ export default function TravelClearancePage({
         rejectionReason: editingRequest?.rejectionReason,
       });
     } catch (err) {
-      showFeedback('Could not generate PDF.', 'Download failed');
+      setFormError('Could not generate the PDF. Please try again.');
+    } finally {
+      setDownloading(false);
     }
   }
 
   async function onDelete(request) {
+    setDeleting(true);
     try {
       await deleteTravelClearance(String(request.id));
       setDeleteTarget(null);
       await fetchData();
     } catch (e) {
+      setDeleteTarget(null);
       showFeedback(normalizeError(e), 'Could not delete travel clearance');
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -598,16 +703,16 @@ export default function TravelClearancePage({
 
   async function submitRejection(e) {
     e.preventDefault();
+    setRejectError('');
     if (!rejectReason.trim()) {
-      showFeedback('Feedback is required when returning a request to staff.', VALIDATION_FEEDBACK_TITLE);
+      setRejectError('Feedback is required when returning a request to staff.');
       return;
     }
     if (rejectReason.trim().length < 10) {
-      showFeedback('Please explain what must be changed (at least 10 characters).', VALIDATION_FEEDBACK_TITLE);
+      setRejectError('Please explain what must be changed (at least 10 characters).');
       return;
     }
     setReviewing(true);
-    clearFeedback();
     try {
       await reviewTravelClearance(String(rejectTarget.id), {
         approved: false,
@@ -618,357 +723,428 @@ export default function TravelClearancePage({
       setActionTarget(null);
       await fetchData();
     } catch (err) {
-      showFeedback(normalizeError(err), 'Could not reject request');
+      setRejectError(normalizeError(err));
     } finally {
       setReviewing(false);
     }
   }
 
+  const todayIso = doneAtKigaliOn;
+  const hasFilters = query.trim() !== '' || statusFilter !== 'ALL';
+  const thClass = 'whitespace-nowrap px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-ink-muted';
+  const isRevising = editingRequest?.status === 'REJECTED';
+  const formTitle = isRevising ? 'Revise travel clearance' : editingRequest ? 'Edit travel clearance' : 'New travel clearance request';
+
+  function toggleFilter(id) {
+    setStatusFilter((prev) => (prev === id ? 'ALL' : id));
+  }
+
   return (
     <>
-      <main className={`members-page travel-clearance-page${embedded ? ' members-embedded' : ''}${isReviewer ? ' travel-clearance-page--reviewer' : ''}`}>
-        <div className="members-shell">
-          {!embedded ? (
-            <header className="members-header">
-              <div className="travel-clearance-header-text">
-                <h1>Travel clearance</h1>
-                <p>Submit travel clearance requests and track approval feedback.</p>
-              </div>
-              {canSubmit ? (
-                <div className="members-header-actions">
-                  <button type="button" className="btn-primary" onClick={openCreateModal}>
-                    <TcIcon d="M12 5v14M5 12h14" size={16} />
-                    New request
-                  </button>
-                </div>
-              ) : null}
-            </header>
-          ) : null}
-
-          <section className="travel-clearance-kpi" aria-label="Travel clearance statistics">
-            <article className={`travel-clearance-kpi-card travel-clearance-kpi-card--pending${stats.pending ? '' : ''}`}>
-              <span className="travel-clearance-kpi-icon" aria-hidden="true">
-                <TcIcon d="M12 8v4l3 3M12 22a10 10 0 100-20 10 10 0 000 20z" />
-              </span>
-              <span className="travel-clearance-kpi-label">Pending</span>
-              <strong>{stats.pending}</strong>
-            </article>
-            <article className="travel-clearance-kpi-card travel-clearance-kpi-card--ok">
-              <span className="travel-clearance-kpi-icon" aria-hidden="true">
-                <TcIcon d="M20 6L9 17l-5-5" />
-              </span>
-              <span className="travel-clearance-kpi-label">Approved</span>
-              <strong>{stats.approved}</strong>
-            </article>
-            <article className="travel-clearance-kpi-card travel-clearance-kpi-card--rejected">
-              <span className="travel-clearance-kpi-icon" aria-hidden="true">
-                <TcIcon d="M18 6L6 18M6 6l12 12" />
-              </span>
-              <span className="travel-clearance-kpi-label">Rejected</span>
-              <strong>{stats.rejected}</strong>
-            </article>
-            <article className="travel-clearance-kpi-card travel-clearance-kpi-card--total">
-              <span className="travel-clearance-kpi-icon" aria-hidden="true">
-                <TcIcon d="M3 7h18M5 7V5a2 2 0 012-2h10a2 2 0 012 2v2M7 11h10M9 15h6M10 19h4" />
-              </span>
-              <span className="travel-clearance-kpi-label">{isReviewer ? 'Total requests' : 'My requests'}</span>
-              <strong>{stats.total}</strong>
-            </article>
-          </section>
-
-          <div className="travel-clearance-toolbar">
-            <div className="travel-clearance-search-wrap">
-              <TcIcon d="M21 21l-4.35-4.35M11 18a7 7 0 100-14 7 7 0 000 14z" size={16} />
-              <input
-                type="search"
-                placeholder="Search by name, destination, purpose, sponsor…"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                aria-label="Search travel clearance requests"
-              />
+      <main
+        className={cx(
+          'tw w-full font-sans text-ink',
+          // Embedded: fill the dashboard column under the top bar and scroll on its own.
+          embedded ? 'min-h-0 min-w-0 flex-1 overflow-y-auto p-3 sm:p-5' : 'min-h-screen bg-canvas p-4 sm:p-7'
+        )}
+      >
+        <div className="mx-auto flex max-w-[1200px] flex-col gap-5">
+          {/* Header */}
+          <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+            <div className="min-w-0">
+              <h2 className="m-0 text-2xl font-bold tracking-tight text-ink-heading">Travel clearance</h2>
+              <p className="m-0 mt-1 max-w-2xl text-sm text-ink-muted">
+                {isReviewer
+                  ? 'Review staff travel requests. Approve them or return them with feedback.'
+                  : 'Request clearance before official travel and follow the approval. The official form PDF is generated for you.'}
+              </p>
             </div>
-            <select
-              className="travel-clearance-filter-select"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              aria-label="Filter by status"
-            >
-              <option value="ALL">All statuses</option>
-              <option value="PENDING">Pending review</option>
-              <option value="APPROVED">Approved</option>
-              <option value="REJECTED">Rejected</option>
-            </select>
-            {canSubmit && embedded ? (
-              <button type="button" className="btn-primary" onClick={openCreateModal}>
-                <TcIcon d="M12 5v14M5 12h14" size={16} />
-                New request
+            {canSubmit ? (
+              <button type="button" className={btn('primary', 'md', 'shrink-0 self-start sm:self-auto')} onClick={openCreateModal}>
+                <Icon name="plus" /> New request
               </button>
             ) : null}
-          </div>
+          </header>
 
-          <section className="members-table-card">
-            {loading ? (
-              <p className="members-loading">Loading travel clearance requests…</p>
-            ) : filteredRequests.length === 0 ? (
-              <div className="travel-clearance-empty">
-                <span className="travel-clearance-empty-icon" aria-hidden="true">
-                  <TcIcon d="M3 7h18M5 7V5a2 2 0 012-2h10a2 2 0 012 2v2M7 11h10M9 15h6M10 19h4" size={28} />
+          {/* Stats (click to filter) */}
+          <section className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Travel clearance statistics">
+            <StatTile icon="clock" tone={stats.pending ? 'warning' : 'default'} label="Pending" value={loading ? '…' : stats.pending} onClick={() => toggleFilter('PENDING')} active={statusFilter === 'PENDING'} />
+            <StatTile icon="check" tone="success" label="Approved" value={loading ? '…' : stats.approved} onClick={() => toggleFilter('APPROVED')} active={statusFilter === 'APPROVED'} />
+            <StatTile icon="back" tone={stats.rejected ? 'danger' : 'default'} label="Returned" value={loading ? '…' : stats.rejected} onClick={() => toggleFilter('REJECTED')} active={statusFilter === 'REJECTED'} />
+            <StatTile icon="plane" label={isReviewer ? 'Total requests' : 'My requests'} value={loading ? '…' : stats.total} onClick={() => setStatusFilter('ALL')} active={statusFilter === 'ALL'} />
+          </section>
+
+          {/* Table */}
+          <section className="overflow-hidden rounded-rma-lg border border-border bg-surface shadow-rma">
+            <div className="flex flex-col gap-3 border-b border-border p-4 md:flex-row md:items-center md:justify-between">
+              <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5" role="group" aria-label="Filter by status">
+                {STATUS_FILTERS.map((f) => {
+                  const active = statusFilter === f.id;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setStatusFilter(f.id)}
+                      aria-pressed={active}
+                      className={cx(
+                        'inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-semibold transition',
+                        active ? 'border-primary bg-primary text-white' : 'border-border bg-surface text-ink-muted hover:border-border-strong hover:text-ink-heading'
+                      )}
+                    >
+                      {f.label}
+                      <span className={cx('rounded-full px-1.5 text-[10px] tabular-nums', active ? 'bg-white/20' : 'bg-canvas')}>
+                        {loading ? '·' : statusCounts[f.id]}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="relative w-full md:max-w-xs">
+                <span className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-ink-faint">
+                  <Icon name="search" />
                 </span>
-                <h3>No travel clearance requests</h3>
-                <p>
-                  {canSubmit
-                    ? 'Start by submitting your first travel clearance request. You can download the official PDF before sending it for review.'
-                    : 'No requests match your current search or filter.'}
-                </p>
-                {canSubmit ? (
-                  <button type="button" className="btn-primary" onClick={openCreateModal}>
-                    <TcIcon d="M12 5v14M5 12h14" size={16} />
-                    New request
-                  </button>
-                ) : null}
+                <input
+                  type="search"
+                  placeholder="Search name, destination, purpose, sponsor…"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  aria-label="Search travel clearance requests"
+                  className={cx(inputBase, 'h-10 pl-10 pr-3.5')}
+                />
               </div>
+            </div>
+
+            {loading ? (
+              <SkeletonRows rows={5} />
+            ) : filteredRequests.length === 0 ? (
+              <EmptyState
+                icon={hasFilters ? 'search' : 'plane'}
+                title={hasFilters ? 'No requests match your filters' : 'No travel clearance requests yet'}
+                text={
+                  hasFilters
+                    ? 'Try a different search or status.'
+                    : canSubmit
+                      ? 'Submit your first request. You can download the official PDF before sending it for review.'
+                      : 'Requests will appear here once staff submit them.'
+                }
+                action={
+                  hasFilters ? (
+                    <button type="button" className={btn('secondary')} onClick={() => { setQuery(''); setStatusFilter('ALL'); }}>
+                      Clear filters
+                    </button>
+                  ) : canSubmit ? (
+                    <button type="button" className={btn('primary')} onClick={openCreateModal}>
+                      <Icon name="plus" /> New request
+                    </button>
+                  ) : null
+                }
+              />
             ) : (
-              <div className="members-table-wrap">
-                <table className="travel-clearance-table">
-                  <colgroup>
-                    <col className="travel-clearance-col-traveler" />
-                    <col className="travel-clearance-col-destination" />
-                    <col className="travel-clearance-col-departure" />
-                    <col className="travel-clearance-col-status" />
-                    <col className="travel-clearance-col-action" />
-                  </colgroup>
-                  <thead>
-                    <tr>
-                      <th scope="col">Traveler</th>
-                      <th scope="col">Destination</th>
-                      <th scope="col">Departure</th>
-                      <th scope="col">Status</th>
-                      <th scope="col" className="travel-clearance-col-action-head">Details</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredRequests.map((r) => (
-                      <tr key={r.id}>
-                        <td data-label="Traveler" className="travel-clearance-cell-traveler">
-                          <strong className="travel-clearance-traveler-name" title={r.name}>{r.name}</strong>
-                        </td>
-                        <td data-label="Destination" className="travel-clearance-cell-destination">
-                          <span className="travel-clearance-destination-text" title={r.authorizedDestination}>
-                            {r.authorizedDestination}
-                          </span>
-                        </td>
-                        <td data-label="Departure" className="travel-clearance-cell-departure">
-                          <time dateTime={r.departureDate || undefined}>{formatDate(r.departureDate)}</time>
-                        </td>
-                        <td data-label="Status" className="travel-clearance-cell-status">
-                          <span className={`travel-clearance-status travel-clearance-status--${String(r.status || '').toLowerCase()}`}>
-                            <span className="travel-clearance-status-dot" aria-hidden="true" />
-                            {formatStatusShort(r.status)}
-                          </span>
-                        </td>
-                        <td data-label="Details" className="travel-clearance-cell-action">
-                          <button type="button" className="travel-clearance-view-btn" onClick={() => setActionTarget(r)}>
-                            <TcIcon d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z M12 15a3 3 0 100-6 3 3 0 000 6z" size={15} />
-                            View
-                          </button>
-                        </td>
+              <>
+                {/* Desktop table */}
+                <div className="hidden overflow-x-auto md:block">
+                  <table className="w-full border-collapse text-sm">
+                    <thead>
+                      <tr className="border-b border-border bg-canvas">
+                        <th className={cx(thClass, 'pl-5')}>Traveler</th>
+                        <th className={thClass}>Destination</th>
+                        <th className={thClass}>Travel dates</th>
+                        <th className={thClass}>Status</th>
+                        <th className={cx(thClass, 'pr-5 text-right')}><span className="sr-only">Actions</span></th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody>
+                      {filteredRequests.map((r) => {
+                        const phase = tripPhase(r, todayIso);
+                        const reviewable = isReviewer && r.status === 'PENDING';
+                        return (
+                          <tr key={r.id} className="border-b border-border transition-colors last:border-b-0 hover:bg-[#fbfaf8]">
+                            <td className="py-3.5 pl-5 pr-4 align-top">
+                              <div className="flex items-center gap-3">
+                                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary-soft text-xs font-bold text-primary" aria-hidden="true">
+                                  {initialsOf(r.name)}
+                                </span>
+                                <div className="min-w-0">
+                                  <p className="m-0 max-w-[220px] truncate font-semibold text-ink-heading" title={r.name}>{r.name}</p>
+                                  <p className="m-0 max-w-[220px] truncate text-xs text-ink-muted">{r.title || '—'}</p>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="px-4 py-3.5 align-top">
+                              <p className="m-0 flex max-w-[260px] items-center gap-1.5 font-medium text-ink-heading" title={r.authorizedDestination}>
+                                <Icon name="pin" className="h-3.5 w-3.5 shrink-0 text-ink-faint" />
+                                <span className="truncate">{r.authorizedDestination || '—'}</span>
+                              </p>
+                              <p className="m-0 max-w-[260px] truncate text-xs text-ink-muted" title={r.purpose}>{r.purpose || ''}</p>
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-3.5 align-top">
+                              <p className="m-0 text-ink-heading">
+                                <time dateTime={r.departureDate || undefined}>{formatShortDate(r.departureDate)}</time>
+                                {' – '}
+                                <time dateTime={r.returnDate || undefined}>{formatDate(r.returnDate)}</time>
+                              </p>
+                              <p className="m-0 flex items-center gap-1.5 text-xs text-ink-muted">
+                                {daysLabel(r.days)}
+                                {phase ? <Badge tone={phase.tone}>{phase.label}</Badge> : null}
+                              </p>
+                            </td>
+                            <td className="px-4 py-3.5 align-top">
+                              <StatusBadge status={r.status} />
+                              {isReviewer && r.staffName ? (
+                                <p className="m-0 mt-1 truncate text-xs text-ink-muted">by {formatPersonName(r.staffName)}</p>
+                              ) : null}
+                            </td>
+                            <td className="py-3.5 pl-4 pr-5 text-right align-top">
+                              <button type="button" className={btn(reviewable ? 'soft' : 'secondary', 'sm')} onClick={() => setActionTarget(r)}>
+                                <Icon name={reviewable ? 'check' : 'eye'} /> {reviewable ? 'Review' : 'View'}
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Mobile cards */}
+                <ul className="m-0 list-none divide-y divide-border p-0 md:hidden">
+                  {filteredRequests.map((r) => {
+                    const phase = tripPhase(r, todayIso);
+                    const reviewable = isReviewer && r.status === 'PENDING';
+                    return (
+                      <li key={r.id} className="p-4">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="m-0 truncate font-semibold text-ink-heading">{r.name}</p>
+                            <p className="m-0 truncate text-xs text-ink-muted">{r.title || '—'}</p>
+                          </div>
+                          <StatusBadge status={r.status} />
+                        </div>
+                        <div className="mt-3 space-y-1.5 rounded-rma bg-canvas px-3 py-2.5 text-sm">
+                          <p className="m-0 flex items-center gap-2 text-ink-heading">
+                            <Icon name="pin" className="h-3.5 w-3.5 shrink-0 text-ink-faint" />
+                            <span className="truncate">{r.authorizedDestination || '—'}</span>
+                          </p>
+                          <p className="m-0 flex flex-wrap items-center gap-2 text-ink-heading">
+                            <Icon name="calendar" className="h-3.5 w-3.5 shrink-0 text-ink-faint" />
+                            {formatShortDate(r.departureDate)} – {formatDate(r.returnDate)}
+                            <span className="text-xs text-ink-muted">· {daysLabel(r.days)}</span>
+                            {phase ? <Badge tone={phase.tone}>{phase.label}</Badge> : null}
+                          </p>
+                        </div>
+                        <button type="button" className={btn(reviewable ? 'soft' : 'secondary', 'sm', 'mt-3 w-full')} onClick={() => setActionTarget(r)}>
+                          <Icon name={reviewable ? 'check' : 'eye'} /> {reviewable ? 'Review request' : 'View details'}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
             )}
           </section>
         </div>
       </main>
 
-      {isModalOpen ? (
-        <div className="member-modal-overlay" role="presentation" onClick={closeModal}>
-          <div className="member-modal travel-clearance-modal" role="dialog" aria-modal="true" aria-labelledby="travel-clearance-modal-title" onClick={(e) => e.stopPropagation()}>
-            <header className="travel-clearance-modal-header">
-              <div className="travel-clearance-modal-head">
-                <span className="travel-clearance-modal-badge" aria-hidden="true">
-                  <TcIcon d="M3 7h18M5 7V5a2 2 0 012-2h10a2 2 0 012 2v2M7 11h10M9 15h6M10 19h4" size={22} />
-                </span>
-                <div>
-                  <h2 id="travel-clearance-modal-title">
-                    {editingRequest?.status === 'REJECTED'
-                      ? 'Revise travel clearance'
-                      : editingRequest
-                        ? 'Edit travel clearance'
-                        : 'Travel clearance request'}
-                  </h2>
-                  <p>
-                    {editingRequest?.status === 'REJECTED'
-                      ? 'Address the reviewer feedback, update the form, then resubmit for approval.'
-                      : 'Fill in the official travel clearance form. Days are calculated automatically from your selected dates.'}
-                  </p>
-                </div>
-              </div>
-              <button type="button" className="member-modal-close" aria-label="Close" onClick={closeModal} disabled={saving}>×</button>
-            </header>
-            <form className="member-form travel-clearance-form" onSubmit={onSubmit}>
-              {editingRequest?.status === 'REJECTED' && editingRequest.rejectionReason ? (
-                <div className="tc-rejection-notice tc-rejection-notice--compact" role="status">
-                  <strong>Reviewer feedback</strong>
-                  <blockquote>{editingRequest.rejectionReason}</blockquote>
-                </div>
-              ) : null}
-              <section className="travel-clearance-form-section">
-                <h3 className="travel-clearance-form-section-title">Traveler details</h3>
-                <div className="travel-clearance-form-grid">
-                  <label className="member-form-field">
-                    <span className="member-form-label">Name</span>
-                    <input name="name" value={form.name} onChange={onFieldChange} placeholder="Full name" required />
-                  </label>
-                  <label className="member-form-field">
-                    <span className="member-form-label">Title</span>
-                    <input name="title" value={form.title} onChange={onFieldChange} placeholder="Job title or position" required />
-                  </label>
-                </div>
-              </section>
-
-              <section className="travel-clearance-form-section">
-                <h3 className="travel-clearance-form-section-title">Trip details</h3>
-                <div className="travel-clearance-form-grid travel-clearance-form-grid--full">
-                  <label className="member-form-field">
-                    <span className="member-form-label">Authorized to travel to</span>
-                    <input name="authorizedDestination" value={form.authorizedDestination} onChange={onFieldChange} placeholder="Country, city, or region" required />
-                  </label>
-                  <label className="member-form-field">
-                    <span className="member-form-label">Purpose</span>
-                    <textarea name="purpose" rows={3} value={form.purpose} onChange={onFieldChange} placeholder="Describe the reason for travel" required />
-                  </label>
-                  <label className="member-form-field">
-                    <span className="member-form-label">Sponsor</span>
-                    <input name="sponsor" value={form.sponsor} onChange={onFieldChange} placeholder="Sponsoring department or organisation" required />
-                  </label>
-                </div>
-                <div className="travel-clearance-trip-panel">
-                  <label className="member-form-field">
-                    <span className="member-form-label">Departure date</span>
-                    <input type="date" name="departureDate" value={form.departureDate} onChange={onFieldChange} required />
-                  </label>
-                  <label className="member-form-field">
-                    <span className="member-form-label">Date of return</span>
-                    <input type="date" name="returnDate" value={form.returnDate} onChange={onFieldChange} required />
-                  </label>
-                  <label className="member-form-field travel-clearance-days-field">
-                    <span className="member-form-label">Days</span>
-                    <input name="days" value={form.days || ''} readOnly aria-readonly="true" />
-                  </label>
-                </div>
-              </section>
-
-              <div className="travel-clearance-kigali-banner">
-                <TcIcon d="M12 2a7 7 0 00-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 00-7-7z M12 11a2 2 0 100-4 2 2 0 000 4" size={18} />
-                <span>
-                  Done at Kigali on <strong>{formatDate(editingRequest?.doneAtKigaliOn || doneAtKigaliOn)}</strong>
-                  {' '}— added automatically to the official form.
-                </span>
-              </div>
-
-              <div className="travel-clearance-modal-footer">
-                <p className="travel-clearance-modal-footer-hint">
-                  Preview or download the PDF before submitting. The completed form is stored with your request.
-                </p>
-                <div className="travel-clearance-modal-actions">
-                  <button type="button" className="btn-view" onClick={onDownloadDraft} disabled={saving}>
-                    <TcIcon d="M12 3v12M8 11l4 4 4-4M5 21h14" size={15} />
-                    Download PDF
-                  </button>
-                  <button type="button" className="btn-secondary" onClick={closeModal} disabled={saving}>
-                    Cancel
-                  </button>
-                  <button type="submit" className="btn-primary" disabled={saving}>
-                    <TcIcon d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" size={15} />
-                    {saving
-                      ? 'Saving…'
-                      : editingRequest?.status === 'REJECTED'
-                        ? 'Resubmit for review'
-                        : editingRequest
-                          ? 'Update request'
-                          : 'Submit request'}
-                  </button>
-                </div>
-              </div>
-            </form>
-          </div>
-        </div>
-      ) : null}
-
-      {actionTarget ? (
-        <div className="member-modal-overlay" role="presentation" onClick={() => !reviewing && setActionTarget(null)}>
-          <TravelClearanceViewModal
-            request={actionTarget}
-            showStaff={isReviewer}
-            reviewing={reviewing}
-            onClose={() => !reviewing && setActionTarget(null)}
-            onViewPdf={() => openSavedPdfViewer(actionTarget)}
-            onEdit={() => { setActionTarget(null); openEditModal(actionTarget); }}
-            onApprove={() => onApprove(actionTarget)}
-            onReject={() => {
-              setRejectTarget(actionTarget);
-              setRejectReason('');
-              setActionTarget(null);
-            }}
-            onDelete={() => { setDeleteTarget(actionTarget); setActionTarget(null); }}
-            canMutate={canMutateRequest(actionTarget)}
-            canRevise={canReviseRequest(actionTarget)}
-            canReview={isReviewer}
+      {/* ======================= New / edit request ======================= */}
+      <Modal open={isModalOpen} onClose={closeModal} labelledBy="travel-clearance-modal-title" size="max-w-2xl">
+        <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col">
+          <ModalHeader
+            id="travel-clearance-modal-title"
+            icon="plane"
+            title={formTitle}
+            subtitle={
+              isRevising
+                ? 'Address the reviewer feedback, update the form, then resubmit.'
+                : 'Fill in the official travel clearance form. Days are counted from your dates.'
+            }
+            onClose={closeModal}
           />
-        </div>
-      ) : null}
+          <ModalBody>
+            {isRevising && editingRequest.rejectionReason ? (
+              <FeedbackQuote title="Reviewer feedback" reason={editingRequest.rejectionReason} />
+            ) : null}
 
-      {rejectTarget ? (
-        <div className="member-modal-overlay" role="presentation" onClick={() => !reviewing && setRejectTarget(null)}>
-          <div className="member-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
-            <header className="member-modal-header">
-              <h2>Return request to staff</h2>
-              <button type="button" className="member-modal-close" aria-label="Close" onClick={() => !reviewing && setRejectTarget(null)}>×</button>
-            </header>
-            <form className="member-form" onSubmit={submitRejection}>
-              <p className="member-form-help">
-                Explain what the staff member must change. The request will be sent back to them so they can revise and resubmit.
-              </p>
-              <label className="member-form-field">
-                <span className="member-form-label">Feedback for staff</span>
-                <textarea
-                  rows={4}
-                  value={rejectReason}
-                  onChange={(e) => setRejectReason(e.target.value)}
-                  placeholder="Describe what needs to be corrected before approval…"
-                  minLength={10}
-                  required
-                />
-              </label>
-              <div className="member-modal-actions">
-                <button type="button" className="btn-secondary" onClick={() => !reviewing && setRejectTarget(null)} disabled={reviewing}>
-                  Cancel
-                </button>
-                <button type="submit" className="btn-danger" disabled={reviewing}>
-                  {reviewing ? 'Returning…' : 'Return to staff'}
-                </button>
+            {formError ? <Alert onDismiss={() => setFormError('')}>{formError}</Alert> : null}
+
+            {/* Traveler */}
+            <section>
+              <h4 className="m-0 mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">
+                <span className="grid h-5 w-5 place-items-center rounded-full bg-primary text-[10px] text-white">1</span>
+                Traveler
+              </h4>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field label="Full name" required>
+                  <input name="name" value={form.name} onChange={onFieldChange} placeholder="Full name" required className={inputMd} />
+                </Field>
+                <Field label="Title / position" required>
+                  <input name="title" value={form.title} onChange={onFieldChange} placeholder="e.g. Mine Engineer" required className={inputMd} />
+                </Field>
               </div>
-            </form>
-          </div>
-        </div>
-      ) : null}
+            </section>
 
-      {deleteTarget ? (
-        <div className="member-modal-overlay" role="presentation" onClick={() => setDeleteTarget(null)}>
-          <div className="member-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
-            <header className="member-modal-header">
-              <h2>Delete travel clearance?</h2>
-            </header>
-            <p>This will permanently remove the request for {deleteTarget.name}.</p>
-            <div className="member-modal-actions">
-              <button type="button" className="btn-secondary" onClick={() => setDeleteTarget(null)}>Cancel</button>
-              <button type="button" className="btn-danger" onClick={() => onDelete(deleteTarget)}>Delete</button>
+            {/* Trip */}
+            <section>
+              <h4 className="m-0 mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">
+                <span className="grid h-5 w-5 place-items-center rounded-full bg-primary text-[10px] text-white">2</span>
+                Trip
+              </h4>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field label="Authorized to travel to" required>
+                  <input
+                    name="authorizedDestination"
+                    value={form.authorizedDestination}
+                    onChange={onFieldChange}
+                    placeholder="Country, city or region"
+                    required
+                    className={inputMd}
+                  />
+                </Field>
+                <Field label="Sponsor" required>
+                  <input name="sponsor" value={form.sponsor} onChange={onFieldChange} placeholder="Sponsoring department or organisation" required className={inputMd} />
+                </Field>
+                <Field label="Purpose of travel" required className="sm:col-span-2">
+                  <textarea name="purpose" rows={3} value={form.purpose} onChange={onFieldChange} placeholder="Describe the reason for travel" required className={textareaMd} />
+                </Field>
+              </div>
+            </section>
+
+            {/* Dates */}
+            <section>
+              <h4 className="m-0 mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">
+                <span className="grid h-5 w-5 place-items-center rounded-full bg-primary text-[10px] text-white">3</span>
+                Travel dates
+              </h4>
+              <div className="grid grid-cols-1 gap-4 rounded-rma border border-border bg-canvas p-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+                <Field label="Departure date" required>
+                  <input type="date" name="departureDate" value={form.departureDate} onChange={onFieldChange} required className={inputMd} />
+                </Field>
+                <Field label="Date of return" required>
+                  <input
+                    type="date"
+                    name="returnDate"
+                    value={form.returnDate}
+                    min={form.departureDate || undefined}
+                    onChange={onFieldChange}
+                    required
+                    className={inputMd}
+                  />
+                </Field>
+                <div
+                  className={cx(
+                    'flex h-11 min-w-[110px] items-center justify-center gap-1.5 rounded-[10px] border px-4 text-sm font-bold',
+                    form.days > 0 ? 'border-primary-border bg-primary-soft text-primary-hover' : 'border-border bg-surface text-ink-faint'
+                  )}
+                  aria-live="polite"
+                >
+                  <Icon name="calendar" />
+                  {form.days > 0 ? daysLabel(form.days) : '— days'}
+                </div>
+              </div>
+            </section>
+
+            <p className="m-0 flex items-start gap-2 rounded-rma bg-primary-soft px-4 py-3 text-sm text-primary-hover">
+              <Icon name="pin" className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>
+                Done at Kigali on <strong>{formatDate(editingRequest?.doneAtKigaliOn || doneAtKigaliOn)}</strong> — added
+                automatically to the official form, which is stored with your request.
+              </span>
+            </p>
+          </ModalBody>
+          <ModalFooter className="sm:justify-between">
+            <button type="button" className={btn('secondary')} onClick={onDownloadDraft} disabled={saving || downloading}>
+              {downloading ? <Spinner className="h-4 w-4 border-border-strong border-t-primary" /> : <Icon name="download" />}
+              Download PDF
+            </button>
+            <div className="flex flex-col-reverse gap-2 sm:flex-row">
+              <button type="button" className={btn('secondary')} onClick={closeModal} disabled={saving}>Cancel</button>
+              <button type="submit" className={btn('primary')} disabled={saving}>
+                {saving ? <Spinner /> : <Icon name="send" />}
+                {saving
+                  ? 'Saving…'
+                  : isRevising ? 'Resubmit for review' : editingRequest ? 'Update request' : 'Submit request'}
+              </button>
             </div>
-          </div>
-        </div>
-      ) : null}
+          </ModalFooter>
+        </form>
+      </Modal>
+
+      {/* ======================= View / review ======================= */}
+      <TravelClearanceViewModal
+        request={actionTarget}
+        showStaff={isReviewer}
+        reviewing={reviewing}
+        onClose={() => setActionTarget(null)}
+        onViewPdf={() => openSavedPdfViewer(actionTarget)}
+        onEdit={() => { setActionTarget(null); openEditModal(actionTarget); }}
+        onApprove={() => onApprove(actionTarget)}
+        onReject={() => {
+          setRejectTarget(actionTarget);
+          setRejectReason('');
+          setRejectError('');
+          setActionTarget(null);
+        }}
+        onDelete={() => { setDeleteTarget(actionTarget); setActionTarget(null); }}
+        canMutate={actionTarget ? canMutateRequest(actionTarget) : false}
+        canRevise={actionTarget ? canReviseRequest(actionTarget) : false}
+        canReview={isReviewer}
+      />
+
+      {/* ======================= Return to staff ======================= */}
+      <Modal open={Boolean(rejectTarget)} onClose={() => !reviewing && setRejectTarget(null)} labelledBy="tc-reject-title">
+        <form onSubmit={submitRejection} className="flex min-h-0 flex-1 flex-col">
+          <ModalHeader
+            id="tc-reject-title"
+            icon="back"
+            tone="danger"
+            title="Return request to staff"
+            subtitle={rejectTarget ? `${rejectTarget.name} · ${rejectTarget.authorizedDestination || ''}` : ''}
+            onClose={() => !reviewing && setRejectTarget(null)}
+          />
+          <ModalBody>
+            <p className="m-0 text-sm text-ink-muted">
+              Explain what the staff member must change. The request goes back to them to revise and resubmit.
+            </p>
+            {rejectError ? <Alert>{rejectError}</Alert> : null}
+            <Field label="Feedback for staff" required hint={`${rejectReason.trim().length} characters · at least 10`}>
+              <textarea
+                rows={4}
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                placeholder="Describe what needs to be corrected before approval…"
+                required
+                autoFocus
+                className={textareaMd}
+              />
+            </Field>
+          </ModalBody>
+          <ModalFooter>
+            <button type="button" className={btn('secondary')} onClick={() => !reviewing && setRejectTarget(null)} disabled={reviewing}>
+              Cancel
+            </button>
+            <button type="submit" className={btn('danger')} disabled={reviewing}>
+              {reviewing ? <Spinner /> : <Icon name="back" />}
+              {reviewing ? 'Returning…' : 'Return to staff'}
+            </button>
+          </ModalFooter>
+        </form>
+      </Modal>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        busy={deleting}
+        title="Delete travel clearance?"
+        message={
+          deleteTarget ? (
+            <>
+              The request for <span className="font-semibold text-ink-heading">{deleteTarget.name}</span>
+              {deleteTarget.authorizedDestination ? <> to {deleteTarget.authorizedDestination}</> : null} will be
+              permanently removed.
+            </>
+          ) : ''
+        }
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => onDelete(deleteTarget)}
+      />
 
       {pdfViewer ? (
         <PdfViewerModal
@@ -982,7 +1158,13 @@ export default function TravelClearancePage({
         />
       ) : null}
 
-      <FeedbackModal feedback={feedback} onClose={clearFeedback} />
+      <FeedbackModal
+        open={!!feedback?.message}
+        title={feedback?.title}
+        message={feedback?.message}
+        variant={feedback?.variant || 'error'}
+        onClose={clearFeedback}
+      />
     </>
   );
 }

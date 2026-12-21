@@ -1,36 +1,21 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import AuthLayout from '../auth/AuthLayout';
-import { AUTH_LOGO_HEIGHT, AUTH_LOGO_SRC, AUTH_LOGO_WIDTH } from '../auth/authLogo';
+import AuthShell, { authLinkClass, PasswordField, SubmitButton } from '../auth/AuthShell';
 import { getAuthErrorMessage } from '../auth/authErrors';
 import { resetPassword, validatePasswordResetToken } from '../services/userService';
-import { IconEye, IconEyeOff, IconLock } from '../auth/AuthIcons';
-import './loginPage.css';
+import { Alert, btn, cx, Icon } from '../components/ui/tw';
 
 export default function ResetPasswordPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const token = searchParams.get('token') || '';
-  const formPanelRef = useRef(null);
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [showNew, setShowNew] = useState(false);
-  const [showConfirm, setShowConfirm] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [checkingToken, setCheckingToken] = useState(true);
   const [tokenValid, setTokenValid] = useState(false);
-
-  const brandBackgroundStyle = {
-    backgroundImage: `url(${process.env.PUBLIC_URL}/login.png)`,
-  };
-
-  useEffect(() => {
-    if (formPanelRef.current) {
-      formPanelRef.current.scrollTop = 0;
-    }
-  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -106,138 +91,56 @@ export default function ResetPasswordPage() {
     }
   }
 
+  const linkFailed = !tokenValid && !checkingToken;
+
   return (
-    <AuthLayout>
-      <div className="login-split">
-        <aside className="login-brand-panel" style={brandBackgroundStyle}>
-          <div className="login-brand-overlay" aria-hidden="true" />
-          <img
-            src={AUTH_LOGO_SRC}
-            alt="Rwanda Mining Association"
-            className="login-logo"
-            width={AUTH_LOGO_WIDTH}
-            height={AUTH_LOGO_HEIGHT}
-            decoding="async"
+    <AuthShell
+      headline="Choose a new password"
+      blurb="After saving, sign in with your new password."
+      title={linkFailed ? 'This link no longer works' : 'Set a new password'}
+      subtitle={linkFailed ? null : 'Use at least 8 characters.'}
+      footer={(
+        <Link to="/login" className={cx(authLinkClass, 'inline-flex items-center gap-1.5')}>
+          <Icon name="back" className="h-4 w-4" />
+          Back to sign in
+        </Link>
+      )}
+    >
+      {checkingToken ? <Alert tone="info">Checking your reset link…</Alert> : null}
+      {notice ? <Alert tone="success">{notice}</Alert> : null}
+      {error ? <Alert>{error}</Alert> : null}
+
+      {tokenValid && !checkingToken && !notice ? (
+        <form onSubmit={handleSubmit} noValidate className="space-y-5">
+          <PasswordField
+            id="reset-new"
+            label="New password"
+            name="newPassword"
+            autoComplete="new-password"
+            placeholder="At least 8 characters"
+            value={newPassword}
+            onChange={(ev) => setNewPassword(ev.target.value)}
+            disabled={submitting}
           />
-          <div className="login-brand-content">
-            <p className="login-brand-kicker">Rwanda Mining Association</p>
-            <h1>Choose a new password</h1>
-            <p>
-              Set a new password for your account. After saving, sign in with the updated credentials.
-            </p>
-          </div>
-        </aside>
+          <PasswordField
+            id="reset-confirm"
+            label="Confirm new password"
+            name="confirmPassword"
+            autoComplete="new-password"
+            placeholder="Repeat your new password"
+            value={confirmPassword}
+            onChange={(ev) => setConfirmPassword(ev.target.value)}
+            disabled={submitting}
+          />
+          <SubmitButton busy={submitting} busyLabel="Updating password…">Save new password</SubmitButton>
+        </form>
+      ) : null}
 
-        <section className="login-form-panel" ref={formPanelRef}>
-          <div className="login-card">
-            <header className="login-intro">
-              <h2>Reset password</h2>
-              <p>Enter and confirm your new password.</p>
-            </header>
-
-            {checkingToken ? (
-              <div className="login-alert login-alert--info" role="status">
-                Checking your reset link…
-              </div>
-            ) : null}
-
-            {notice ? (
-              <div className="login-alert login-alert--success" role="status">
-                {notice}
-              </div>
-            ) : null}
-
-            {error ? (
-              <div className="login-alert login-alert--error" role="alert">
-                {error}
-              </div>
-            ) : null}
-
-            {tokenValid && !checkingToken ? (
-              <form onSubmit={handleSubmit} noValidate className="login-form">
-                <div className="login-field">
-                  <label htmlFor="reset-new">New password</label>
-                  <div className="login-input">
-                    <span className="login-input-icon" aria-hidden="true">
-                      <IconLock />
-                    </span>
-                    <input
-                      id="reset-new"
-                      name="newPassword"
-                      type={showNew ? 'text' : 'password'}
-                      autoComplete="new-password"
-                      placeholder="At least 8 characters"
-                      value={newPassword}
-                      onChange={(ev) => setNewPassword(ev.target.value)}
-                      disabled={submitting}
-                    />
-                    <button
-                      type="button"
-                      className="login-toggle-password"
-                      onClick={() => setShowNew((v) => !v)}
-                      aria-label={showNew ? 'Hide new password' : 'Show new password'}
-                      disabled={submitting}
-                    >
-                      {showNew ? <IconEyeOff /> : <IconEye />}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="login-field">
-                  <label htmlFor="reset-confirm">Confirm new password</label>
-                  <div className="login-input">
-                    <span className="login-input-icon" aria-hidden="true">
-                      <IconLock />
-                    </span>
-                    <input
-                      id="reset-confirm"
-                      name="confirmPassword"
-                      type={showConfirm ? 'text' : 'password'}
-                      autoComplete="new-password"
-                      placeholder="Repeat your new password"
-                      value={confirmPassword}
-                      onChange={(ev) => setConfirmPassword(ev.target.value)}
-                      disabled={submitting}
-                    />
-                    <button
-                      type="button"
-                      className="login-toggle-password"
-                      onClick={() => setShowConfirm((v) => !v)}
-                      aria-label={showConfirm ? 'Hide confirm password' : 'Show confirm password'}
-                      disabled={submitting}
-                    >
-                      {showConfirm ? <IconEyeOff /> : <IconEye />}
-                    </button>
-                  </div>
-                </div>
-
-                <button type="submit" className="login-submit" disabled={submitting}>
-                  {submitting ? (
-                    <>
-                      <span className="login-spinner" aria-hidden="true" />
-                      Updating password…
-                    </>
-                  ) : (
-                    'Save new password'
-                  )}
-                </button>
-              </form>
-            ) : null}
-
-            {!tokenValid && !checkingToken ? (
-              <p className="login-footer">
-                <Link to="/forgot-password">Request a new reset link</Link>
-                {' · '}
-                <Link to="/login">Back to sign in</Link>
-              </p>
-            ) : (
-              <p className="login-footer">
-                <Link to="/login">Back to sign in</Link>
-              </p>
-            )}
-          </div>
-        </section>
-      </div>
-    </AuthLayout>
+      {linkFailed ? (
+        <Link to="/forgot-password" className={btn('primary', 'lg', 'w-full !h-12 !text-[15px] no-underline')}>
+          Request a new reset link
+        </Link>
+      ) : null}
+    </AuthShell>
   );
 }
