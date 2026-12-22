@@ -43,12 +43,13 @@ public class PettyCashService {
 	private final ExpenseRepository expenseRepository;
 	private final UserRepository userRepository;
 
-	@Transactional(readOnly = true)
+	// Not read-only: the first call creates the default wallet, which PostgreSQL refuses inside a read-only transaction.
+	@Transactional
 	public PettyCashWalletResponse getWallet() {
 		return PettyCashWalletResponse.from(ensureDefaultWalletEntity());
 	}
 
-	@Transactional(readOnly = true)
+	@Transactional
 	public List<PettyCashLedgerEntryResponse> listLedger() {
 		PettyCashWallet wallet = ensureDefaultWalletEntity();
 		return ledgerEntryRepository.findByWalletIdOrderByCreatedAtDesc(wallet.getId()).stream()

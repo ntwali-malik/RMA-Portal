@@ -1,8 +1,10 @@
 package rma.project.rma.controller;
 
-import static rma.project.rma.security.RoleExpressions.MEMBER_CREATE;
+import static rma.project.rma.security.RoleExpressions.ADMIN;
+import static rma.project.rma.security.RoleExpressions.MEMBER_CREATE_ACCESS;
 import static rma.project.rma.security.RoleExpressions.MEMBER_MUTATE;
-import static rma.project.rma.security.RoleExpressions.MINERAL_CATALOG_READ_ACCESS;
+import static rma.project.rma.security.RoleExpressions.MEMBER_READ_ACCESS;
+import static rma.project.rma.security.RoleExpressions.MEMBER_UPDATE_ACCESS;
 
 import jakarta.validation.Valid;
 import java.util.List;
@@ -23,6 +25,7 @@ import rma.project.rma.dto.CreateMemberRequest;
 import rma.project.rma.dto.MemberResponse;
 import rma.project.rma.dto.UpdateMemberRequest;
 import rma.project.rma.security.UserPrincipal;
+import rma.project.rma.service.LicenseExpiryReminderService;
 import rma.project.rma.service.MemberCrudService;
 
 @RestController
@@ -31,22 +34,23 @@ import rma.project.rma.service.MemberCrudService;
 public class MemberController {
 
 	private final MemberCrudService memberCrudService;
+	private final LicenseExpiryReminderService licenseExpiryReminderService;
 
 	@GetMapping
-	@PreAuthorize(MINERAL_CATALOG_READ_ACCESS)
+	@PreAuthorize(MEMBER_READ_ACCESS)
 	public List<MemberResponse> list() {
 		return memberCrudService.listAll();
 	}
 
 	@GetMapping("/{id}")
-	@PreAuthorize(MINERAL_CATALOG_READ_ACCESS)
+	@PreAuthorize(MEMBER_READ_ACCESS)
 	public MemberResponse get(@PathVariable Long id) {
 		return memberCrudService.getById(id);
 	}
 
 	@PostMapping
 	@ResponseStatus(HttpStatus.CREATED)
-	@PreAuthorize(MEMBER_CREATE)
+	@PreAuthorize(MEMBER_CREATE_ACCESS)
 	public MemberResponse create(
 			@Valid @RequestBody CreateMemberRequest request,
 			@AuthenticationPrincipal UserPrincipal principal) {
@@ -54,9 +58,16 @@ public class MemberController {
 	}
 
 	@PutMapping("/{id}")
-	@PreAuthorize(MEMBER_MUTATE)
+	@PreAuthorize(MEMBER_UPDATE_ACCESS)
 	public MemberResponse update(@PathVariable Long id, @Valid @RequestBody UpdateMemberRequest request) {
 		return memberCrudService.update(id, request);
+	}
+
+	/** Sends any licence expiry reminders that are due now (normally done by the scheduled job). */
+	@PostMapping("/license-reminders/run")
+	@PreAuthorize(ADMIN)
+	public LicenseExpiryReminderService.RunResult runLicenseReminders() {
+		return licenseExpiryReminderService.sendDueReminders();
 	}
 
 	@DeleteMapping("/{id}")

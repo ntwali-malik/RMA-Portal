@@ -6,6 +6,7 @@ import java.util.Set;
 import rma.project.rma.entity.Member;
 import rma.project.rma.entity.MemberStatus;
 import rma.project.rma.entity.MemberType;
+import rma.project.rma.entity.MiningCategory;
 
 public record MemberResponse(
 		Long id,
@@ -13,6 +14,7 @@ public record MemberResponse(
 		String tinNumber,
 		String miningLicenseNumber,
 		LocalDate miningLicenseExpiry,
+		MiningCategory miningCategory,
 		String traderLicenseNumber,
 		LocalDate traderLicenseExpiry,
 		String district,
@@ -48,6 +50,7 @@ public record MemberResponse(
 				m.getTinNumber(),
 				m.getMiningLicenseNumber(),
 				m.getMiningLicenseExpiry(),
+				m.getMiningCategory(),
 				m.getTraderLicenseNumber(),
 				m.getTraderLicenseExpiry(),
 				m.getDistrict(),

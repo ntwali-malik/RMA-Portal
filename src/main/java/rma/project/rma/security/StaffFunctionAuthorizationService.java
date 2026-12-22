@@ -15,13 +15,34 @@ public class StaffFunctionAuthorizationService {
 	private final UserRepository userRepository;
 
 	public boolean isRecoveryOfficer(Authentication authentication) {
+		return staffFunctionOf(authentication) == StaffFunction.RECOVERY_OFFICER;
+	}
+
+	/** Staff who may add and edit members: Mine Engineers and Recovery Officers. */
+	public boolean isMemberEditor(Authentication authentication) {
+		return isMemberEditorFunction(staffFunctionOf(authentication));
+	}
+
+	public boolean isMemberEditor(UserPrincipal principal) {
+		return isMemberEditorFunction(staffFunctionOf(principal));
+	}
+
+	private static boolean isMemberEditorFunction(StaffFunction function) {
+		return function == StaffFunction.MINE_ENGINEER || function == StaffFunction.RECOVERY_OFFICER;
+	}
+
+	private StaffFunction staffFunctionOf(Authentication authentication) {
 		if (authentication == null || !(authentication.getPrincipal() instanceof UserPrincipal principal)) {
-			return false;
+			return null;
 		}
-		if (principal.role() != UserRole.STAFF) {
-			return false;
+		return staffFunctionOf(principal);
+	}
+
+	private StaffFunction staffFunctionOf(UserPrincipal principal) {
+		if (principal == null || principal.role() != UserRole.STAFF) {
+			return null;
 		}
 		User user = userRepository.findById(principal.id()).orElse(null);
-		return user != null && user.getStaffFunction() == StaffFunction.RECOVERY_OFFICER;
+		return user != null ? user.getStaffFunction() : null;
 	}
 }

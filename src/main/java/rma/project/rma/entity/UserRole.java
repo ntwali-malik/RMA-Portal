@@ -11,6 +11,7 @@ public enum UserRole {
 	EXSEC("E.S", "E.S operations and approvals"),
 	CHAIRMAN("Chairman", "Executive oversight and final approval for high-value expenses"),
 	MTRADER("Mineral Trader", "Mineral trader operations"),
+	MCOMPANY("Mining Company", "Mining company: production, contributions and supply tracking"),
 	OPMGR("Operation Manager", "Operational oversight without finance access");
 
 	private final String displayName;

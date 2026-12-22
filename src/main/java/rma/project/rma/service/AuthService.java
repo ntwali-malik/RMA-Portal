@@ -1,6 +1,7 @@
 package rma.project.rma.service;
 
 import java.security.SecureRandom;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -18,11 +19,14 @@ import rma.project.rma.entity.LoginOtpChallenge;
 import rma.project.rma.entity.User;
 import rma.project.rma.entity.UserRole;
 import rma.project.rma.entity.UserStatus;
+import rma.project.rma.exception.TooManyAttemptsException;
 import rma.project.rma.notification.LoginOtpNotificationService;
 import rma.project.rma.notification.OtpDeliveryResult;
 import rma.project.rma.repository.LoginOtpChallengeRepository;
 import rma.project.rma.repository.UserRepository;
 import rma.project.rma.security.JwtService;
+import rma.project.rma.security.LoginAttemptLimiter;
+import rma.project.rma.security.LoginAttemptLimiter.Kind;
 
 @Service
 @RequiredArgsConstructor
@@ -36,6 +40,7 @@ public class AuthService {
 	private final JwtService jwtService;
 	private final AppProperties appProperties;
 	private final LoginOtpNotificationService loginOtpNotificationService;
+	private final LoginAttemptLimiter loginAttemptLimiter;
 
 	@Transactional
 	public AuthResponse signup(SignupRequest request) {
@@ -58,12 +63,15 @@ public class AuthService {
 
 	@Transactional
 	public LoginChallengeResponse initiateLogin(LoginRequest request) {
-		User user = userRepository
-				.findByEmailIgnoreCase(request.email().trim().toLowerCase())
-				.orElseThrow(() -> new IllegalArgumentException("Invalid credentials"));
-		if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+		String email = request.email().trim().toLowerCase();
+		loginAttemptLimiter.begin(Kind.PASSWORD, email);
+		User user = userRepository.findByEmailIgnoreCase(email).orElse(null);
+		if (user == null || !passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+			loginAttemptLimiter.assertNotLocked(Kind.PASSWORD, email);
 			throw new IllegalArgumentException("Invalid credentials");
 		}
+		loginAttemptLimiter.succeeded(Kind.PASSWORD, email);
+		loginAttemptLimiter.assertNotLocked(Kind.CODE, email);
 		if (user.getStatus() != UserStatus.ACTIVE) {
 			throw new IllegalArgumentException("Account is not active");
 		}
@@ -91,6 +99,7 @@ public class AuthService {
 		return new LoginChallengeResponse(
 				challenge.getId(),
 				expiresInSeconds,
+				appProperties.otp().resendCooldownSeconds(),
 				message);
 	}
 
@@ -108,8 +117,10 @@ public class AuthService {
 		if (user.getStatus() != UserStatus.ACTIVE) {
 			throw new IllegalArgumentException("Account is not active");
 		}
+		loginAttemptLimiter.assertNotLocked(Kind.CODE, user.getEmail());
 
 		int ttlMinutes = appProperties.otp().ttlMinutes();
+		assertResendCooldownPassed(challenge, ttlMinutes);
 		int length = Math.max(4, Math.min(12, appProperties.otp().length()));
 		String otp = randomDigits(length);
 		String otpHash = passwordEncoder.encode(otp);
@@ -125,6 +136,7 @@ public class AuthService {
 		return new LoginChallengeResponse(
 				challenge.getId(),
 				expiresInSeconds,
+				appProperties.otp().resendCooldownSeconds(),
 				delivery.userMessage());
 	}
 
@@ -139,10 +151,14 @@ public class AuthService {
 		if (Instant.now().isAfter(challenge.getExpiresAt())) {
 			throw new IllegalArgumentException("Login challenge has expired");
 		}
+		String email = challenge.getUser().getEmail();
+		loginAttemptLimiter.begin(Kind.CODE, email);
 		String otp = request.otp().trim();
 		if (!passwordEncoder.matches(otp, challenge.getEmailOtpHash())) {
+			loginAttemptLimiter.assertNotLocked(Kind.CODE, email);
 			throw new IllegalArgumentException("Invalid OTP");
 		}
+		loginAttemptLimiter.succeeded(Kind.CODE, email);
 		challenge.setConsumed(true);
 		User user = challenge.getUser();
 		if (user.getStatus() != UserStatus.ACTIVE) {
@@ -150,6 +166,18 @@ public class AuthService {
 		}
 		String token = jwtService.createAccessToken(user);
 		return new AuthResponse(token, UserResponse.from(user));
+	}
+
+	/** Every send sets the expiry to {@code now + ttl}, so the last send time is the expiry minus the ttl. */
+	private void assertResendCooldownPassed(LoginOtpChallenge challenge, int ttlMinutes) {
+		Instant allowedAt = challenge.getExpiresAt()
+				.minusSeconds(ttlMinutes * 60L)
+				.plusSeconds(appProperties.otp().resendCooldownSeconds());
+		long waitSeconds = Duration.between(Instant.now(), allowedAt).toSeconds() + 1;
+		if (Instant.now().isBefore(allowedAt)) {
+			throw new TooManyAttemptsException(
+					"Please wait " + waitSeconds + " seconds before requesting a new code.", waitSeconds);
+		}
 	}
 
 	private static String randomDigits(int length) {

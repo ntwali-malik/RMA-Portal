@@ -51,6 +51,11 @@ public class Member {
 	@Column(name = "mining_license_expiry")
 	private LocalDate miningLicenseExpiry;
 
+	/** Company, cooperative or exploration; only set for mining company members. */
+	@Enumerated(EnumType.STRING)
+	@Column(name = "mining_category", length = 16)
+	private MiningCategory miningCategory;
+
 	@Column(name = "trader_license_number", length = 64)
 	private String traderLicenseNumber;
 

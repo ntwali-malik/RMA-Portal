@@ -38,6 +38,9 @@ public class SecurityConfig {
 				.authorizeHttpRequests(auth -> auth
 						.requestMatchers("/api/v1/auth/**")
 						.permitAll()
+						// Spring forwards unhandled exceptions to /error; without this they reach the client as a misleading 401.
+						.requestMatchers("/error")
+						.permitAll()
 						.requestMatchers(HttpMethod.OPTIONS, "/**")
 						.permitAll()
 						.requestMatchers(

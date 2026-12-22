@@ -16,6 +16,7 @@ import rma.project.rma.entity.MemberStatus;
 import rma.project.rma.entity.MemberType;
 import rma.project.rma.entity.UserRole;
 import rma.project.rma.repository.MemberRepository;
+import rma.project.rma.security.StaffFunctionAuthorizationService;
 import rma.project.rma.security.UserPrincipal;
 
 @Service
@@ -23,6 +24,7 @@ import rma.project.rma.security.UserPrincipal;
 public class MemberCrudService {
 
 	private final MemberRepository memberRepository;
+	private final StaffFunctionAuthorizationService staffFunctionAuth;
 
 	@Transactional(readOnly = true)
 	public List<MemberResponse> listAll() {
@@ -55,6 +57,7 @@ public class MemberCrudService {
 		m.setEmail(request.email().trim().toLowerCase());
 		m.setRoles(new HashSet<>(request.roles()));
 		m.setStatus(request.status() != null ? request.status() : MemberStatus.ACTIVE);
+		m.setMiningCategory(request.miningCategory());
 		applyLicenses(
 				m,
 				request.miningLicenseNumber(),
@@ -120,6 +123,9 @@ public class MemberCrudService {
 			// Explicit null expiry is allowed only when clearing the mining role in validateMember.
 			m.setMiningLicenseExpiry(request.miningLicenseExpiry());
 		}
+		if (request.miningCategory() != null) {
+			m.setMiningCategory(request.miningCategory());
+		}
 		if (request.traderLicenseNumber() != null) {
 			m.setTraderLicenseNumber(trimToNull(request.traderLicenseNumber()));
 		}
@@ -163,6 +169,10 @@ public class MemberCrudService {
 
 	private void validateMember(Member m, Long excludeId) {
 		if (m.isMiningCompany()) {
+			if (m.getMiningCategory() == null) {
+				throw new IllegalArgumentException(
+						"Select the mining company category: cooperative or exploration");
+			}
 			if (!StringUtils.hasText(m.getMiningLicenseNumber())) {
 				throw new IllegalArgumentException("Mining license number is required for mining companies");
 			}
@@ -197,6 +207,7 @@ public class MemberCrudService {
 		} else {
 			m.setMiningLicenseNumber(null);
 			m.setMiningLicenseExpiry(null);
+			m.setMiningCategory(null);
 		}
 		if (m.isMineralTrader()) {
 			if (!StringUtils.hasText(m.getTraderLicenseNumber())) {
@@ -326,7 +337,7 @@ public class MemberCrudService {
 		if (current.role() == UserRole.ADMIN) {
 			return;
 		}
-		if (current.role() == UserRole.OPMGR) {
+		if (current.role() == UserRole.OPMGR || staffFunctionAuth.isMemberEditor(current)) {
 			if (request.roles() == null || request.roles().isEmpty()) {
 				throw new AccessDeniedException("Select at least one member type");
 			}

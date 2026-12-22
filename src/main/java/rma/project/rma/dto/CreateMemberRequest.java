@@ -8,12 +8,14 @@ import java.time.LocalDate;
 import java.util.Set;
 import rma.project.rma.entity.MemberStatus;
 import rma.project.rma.entity.MemberType;
+import rma.project.rma.entity.MiningCategory;
 
 public record CreateMemberRequest(
 		@NotBlank @Size(max = 200) String companyName,
 		@NotBlank @Size(max = 64) String tinNumber,
 		@Size(max = 64) String miningLicenseNumber,
 		LocalDate miningLicenseExpiry,
+		MiningCategory miningCategory,
 		@Size(max = 64) String traderLicenseNumber,
 		LocalDate traderLicenseExpiry,
 		@NotBlank @Size(max = 100) String district,

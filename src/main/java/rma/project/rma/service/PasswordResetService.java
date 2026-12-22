@@ -17,6 +17,7 @@ import rma.project.rma.entity.UserStatus;
 import rma.project.rma.notification.PasswordResetNotificationService;
 import rma.project.rma.repository.PasswordResetTokenRepository;
 import rma.project.rma.repository.UserRepository;
+import rma.project.rma.security.LoginAttemptLimiter;
 
 @Service
 @RequiredArgsConstructor
@@ -30,6 +31,7 @@ public class PasswordResetService {
 	private final PasswordEncoder passwordEncoder;
 	private final AppProperties appProperties;
 	private final PasswordResetNotificationService passwordResetNotificationService;
+	private final LoginAttemptLimiter loginAttemptLimiter;
 
 	@Transactional
 	public MessageResponse requestReset(ForgotPasswordRequest request) {
@@ -67,6 +69,7 @@ public class PasswordResetService {
 
 		token.setConsumed(true);
 		passwordResetTokenRepository.save(token);
+		loginAttemptLimiter.succeeded(LoginAttemptLimiter.Kind.PASSWORD, user.getEmail());
 
 		return new MessageResponse("Your password has been updated. You can sign in now.");
 	}

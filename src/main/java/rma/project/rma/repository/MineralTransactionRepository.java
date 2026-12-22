@@ -23,6 +23,19 @@ public interface MineralTransactionRepository extends JpaRepository<MineralTrans
 			""")
 	List<MineralTransaction> findAllWithRelations();
 
+	/** Contributions where this member is the seller (mining company supplying a trader). */
+	@Query("""
+			SELECT tx FROM MineralTransaction tx
+			JOIN FETCH tx.batch b
+			JOIN FETCH b.buyer buyer
+			LEFT JOIN FETCH b.recordedBy recordedBy
+			JOIN FETCH tx.seller seller
+			JOIN FETCH tx.mineral mineral
+			WHERE seller.id = :sellerId
+			ORDER BY tx.transactionDate DESC, tx.id DESC
+			""")
+	List<MineralTransaction> findBySellerIdWithRelations(@Param("sellerId") Long sellerId);
+
 	@Query("""
 			SELECT tx FROM MineralTransaction tx
 			JOIN FETCH tx.batch b

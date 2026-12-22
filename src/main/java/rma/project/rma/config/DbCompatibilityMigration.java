@@ -18,6 +18,26 @@ public class DbCompatibilityMigration implements ApplicationRunner {
 	public void run(ApplicationArguments args) {
 		// Keep startup resilient: attempt compatibility changes and continue if already applied.
 		try {
+			// The "Mining company" (COMPANY) category was removed; only cooperative and exploration remain.
+			jdbcTemplate.execute(
+					"""
+					DO $$
+					BEGIN
+					  IF EXISTS (
+					    SELECT 1 FROM information_schema.columns
+					    WHERE table_name = 'members' AND column_name = 'mining_category'
+					  ) THEN
+					    ALTER TABLE members DROP CONSTRAINT IF EXISTS members_mining_category_check;
+					    UPDATE members SET mining_category = NULL WHERE mining_category = 'COMPANY';
+					    ALTER TABLE members ADD CONSTRAINT members_mining_category_check
+					      CHECK (mining_category IS NULL OR mining_category IN ('COOPERATIVE', 'EXPLORATION'));
+					  END IF;
+					END $$;
+					""");
+		} catch (Exception ex) {
+			log.warn("Skipped members.mining_category cleanup: {}", ex.getMessage());
+		}
+		try {
 			jdbcTemplate.execute(
 					"""
 					DO $$
@@ -146,7 +166,7 @@ public class DbCompatibilityMigration implements ApplicationRunner {
 					  ) THEN
 					    ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
 					    ALTER TABLE users ADD CONSTRAINT users_role_check
-					      CHECK (role IN ('ADMIN', 'STAFF', 'FINANCE', 'EXSEC', 'CHAIRMAN', 'MTRADER', 'OPMGR'));
+					      CHECK (role IN ('ADMIN', 'STAFF', 'FINANCE', 'EXSEC', 'CHAIRMAN', 'MTRADER', 'MCOMPANY', 'OPMGR'));
 
 					    ALTER TABLE users DROP CONSTRAINT IF EXISTS users_status_check;
 					    ALTER TABLE users ADD CONSTRAINT users_status_check
