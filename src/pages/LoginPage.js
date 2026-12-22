@@ -72,12 +72,12 @@ export default function LoginPage() {
       const data = await login({ email: trimmedEmail, password });
       saveRememberedEmail(rememberEmail ? trimmedEmail : '');
       if (data && typeof data.challengeId === 'string' && data.challengeId) {
-        setLoginChallenge(data.challengeId, data.expiresInSeconds);
+        setLoginChallenge(data.challengeId, data.expiresInSeconds, data.resendAfterSeconds);
         setPendingOtpRequired();
         navigate('/verify-otp', {
           replace: true,
           state: {
-            maskedContact: trimmedEmail ? `Signed in as ${trimmedEmail}.` : undefined,
+            contact: trimmedEmail,
             serverMessage: typeof data.message === 'string' ? data.message : undefined,
           },
         });

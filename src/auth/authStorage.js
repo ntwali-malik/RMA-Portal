@@ -51,21 +51,23 @@ export function setStoredToken(token) {
 /**
  * @param {string} challengeId - UUID from POST login
  * @param {number} expiresInSeconds - server {@code expiresInSeconds}
+ * @param {number} [resendAfterSeconds] - wait before a new code may be requested; until expiry when not given
  */
-export function setLoginChallenge(challengeId, expiresInSeconds) {
+export function setLoginChallenge(challengeId, expiresInSeconds, resendAfterSeconds) {
   try {
     const sec = Math.max(0, Number(expiresInSeconds) || 0);
     const expiresAtMs = Date.now() + sec * 1000;
+    const resendAtMs = Date.now() + (Number.isFinite(resendAfterSeconds) ? resendAfterSeconds : sec) * 1000;
     sessionStorage.setItem(
       LOGIN_CHALLENGE_KEY,
-      JSON.stringify({ challengeId: String(challengeId), expiresAtMs })
+      JSON.stringify({ challengeId: String(challengeId), expiresAtMs, resendAtMs })
     );
   } catch {
     /* ignore */
   }
 }
 
-/** @returns {{ challengeId: string, expiresAtMs: number } | null} */
+/** @returns {{ challengeId: string, expiresAtMs: number, resendAtMs: number } | null} */
 export function getLoginChallenge() {
   try {
     const raw = sessionStorage.getItem(LOGIN_CHALLENGE_KEY);
@@ -76,7 +78,8 @@ export function getLoginChallenge() {
     if (!o || typeof o.challengeId !== 'string' || !o.challengeId) {
       return null;
     }
-    return { challengeId: o.challengeId, expiresAtMs: Number(o.expiresAtMs) || 0 };
+    const expiresAtMs = Number(o.expiresAtMs) || 0;
+    return { challengeId: o.challengeId, expiresAtMs, resendAtMs: Number(o.resendAtMs) || expiresAtMs };
   } catch {
     return null;
   }

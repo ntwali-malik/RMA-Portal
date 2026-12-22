@@ -5,7 +5,12 @@ const STATUS_MESSAGES = {
     'Your account is waiting for administrator approval. You will be able to sign in once it is approved.',
   INACTIVE: 'This account is inactive. Contact an administrator if you need access.',
   SUSPENDED: 'This account has been suspended. Contact an administrator.',
+  'Invalid credentials': 'Invalid email or password.',
+  'Invalid OTP': 'That code is not correct. Check it and try again.',
 };
+
+/** Texts that mean nothing to a user: HTTP status names and raw field checks such as "must not be blank". */
+const TECHNICAL_TEXT = /^(bad request|unauthorized|forbidden|not found|conflict|internal server error|must |size must )/i;
 
 /**
  * @param {unknown} err
@@ -21,6 +26,9 @@ export function getAuthErrorMessage(err) {
       }
       if (typeof body.message === 'string' && body.message) {
         return body.message;
+      }
+      if (typeof body.error === 'string' && body.error && !TECHNICAL_TEXT.test(body.error)) {
+        return body.error;
       }
     }
     if (err.status === 401) {

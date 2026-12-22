@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import AuthLayout from '../auth/AuthLayout';
+import AuthShell, { authLinkClass, SubmitButton } from '../auth/AuthShell';
 import {
   clearLoginChallenge,
   clearPendingOtp,
@@ -14,40 +14,12 @@ import { applyAuthResponse, postLoginPath } from '../auth/authSessionHelpers';
 import { extractLoginToken } from '../auth/loginToken';
 import { getOtpDeliveryMode, otpDeliveryHint } from '../auth/otpDelivery';
 import { resendLoginOtp, verifyLoginOtp } from '../services/userService';
-import './verifyOtp.css';
+import { Alert, btn, cx, Icon, Spinner } from '../components/ui/tw';
 
 const OTP_LEN = Number(process.env.REACT_APP_OTP_LENGTH) || 6;
 
 function emptyDigits() {
   return Array.from({ length: OTP_LEN }, () => '');
-}
-
-function OtpIllustration() {
-  return (
-    <div className="otp-illu" aria-hidden>
-      <svg viewBox="0 0 160 160" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <circle cx="80" cy="80" r="62" stroke="#DCE5E1" strokeWidth="1.5" />
-        <circle cx="80" cy="80" r="48" stroke="#E8EFEC" strokeWidth="1.5" />
-        <circle cx="80" cy="80" r="36" fill="#F3F8F6" />
-        <path
-          d="M80 46 103 54v24c0 18-13.3 30.1-23 35-9.7-4.9-23-17-23-35V54l23-8z"
-          fill="url(#otpShield)"
-        />
-        <path d="M71 76v-6a9 9 0 0 1 18 0v6" stroke="white" strokeWidth="3" strokeLinecap="round" />
-        <rect x="67" y="76" width="26" height="22" rx="5" fill="white" />
-        <circle cx="80" cy="87" r="3.4" fill="#0f6657" />
-        <rect x="78.7" y="89.7" width="2.6" height="5.6" rx="1.3" fill="#0f6657" />
-        <circle cx="106" cy="101" r="15" fill="#1ea672" stroke="#F8FFFC" strokeWidth="4" />
-        <path d="m99.6 101.5 4.1 4.2 8-8" stroke="white" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
-        <defs>
-          <linearGradient id="otpShield" x1="57" y1="46" x2="108" y2="112" gradientUnits="userSpaceOnUse">
-            <stop stopColor="#0f6657" />
-            <stop offset="1" stopColor="#0b5a4c" />
-          </linearGradient>
-        </defs>
-      </svg>
-    </div>
-  );
 }
 
 function formatCountdown(totalSec) {
@@ -57,10 +29,14 @@ function formatCountdown(totalSec) {
   return `${m}:${r.toString().padStart(2, '0')}`;
 }
 
+function secondsUntil(ms) {
+  return Math.max(0, Math.ceil(((ms ?? 0) - Date.now()) / 1000));
+}
+
 export default function VerifyOtpPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const maskedHint = location.state?.maskedContact;
+  const contact = location.state?.contact;
   const serverMessage = location.state?.serverMessage;
   const deliveryMode = getOtpDeliveryMode(serverMessage);
 
@@ -71,10 +47,8 @@ export default function VerifyOtpPage() {
   const [info, setInfo] = useState('');
   const [verifying, setVerifying] = useState(false);
   const [resending, setResending] = useState(false);
-  const [shake, setShake] = useState(false);
-  const [secondsLeft, setSecondsLeft] = useState(() =>
-    Math.max(0, Math.ceil(((getLoginChallenge()?.expiresAtMs ?? 0) - Date.now()) / 1000))
-  );
+  const [secondsLeft, setSecondsLeft] = useState(() => secondsUntil(challenge?.expiresAtMs));
+  const [resendIn, setResendIn] = useState(() => secondsUntil(challenge?.resendAtMs));
 
   const inputRefs = useRef([]);
 
@@ -85,17 +59,17 @@ export default function VerifyOtpPage() {
   }, [navigate, challenge?.challengeId]);
 
   useEffect(() => {
-    const expiresAtMs = challenge?.expiresAtMs ?? 0;
     const tick = () => {
-      setSecondsLeft(Math.max(0, Math.ceil((expiresAtMs - Date.now()) / 1000)));
+      setSecondsLeft(secondsUntil(challenge?.expiresAtMs));
+      setResendIn(secondsUntil(challenge?.resendAtMs));
     };
     tick();
     const t = setInterval(tick, 1000);
     return () => clearInterval(t);
-  }, [challenge?.expiresAtMs]);
+  }, [challenge?.expiresAtMs, challenge?.resendAtMs]);
 
   const expired = secondsLeft <= 0;
-  const canResend = expired && !verifying && !resending;
+  const canResend = (expired || resendIn <= 0) && !verifying && !resending;
 
   const focusIndex = useCallback((i) => {
     const el = inputRefs.current[i];
@@ -105,9 +79,10 @@ export default function VerifyOtpPage() {
     }
   }, []);
 
+  // The boxes are disabled while checking or expired, so focus only once they can be used again.
   useEffect(() => {
-    requestAnimationFrame(() => focusIndex(0));
-  }, [focusIndex]);
+    if (!verifying && !expired) focusIndex(0);
+  }, [focusIndex, verifying, expired]);
 
   const applyOtpString = useCallback(
     (raw) => {
@@ -156,18 +131,12 @@ export default function VerifyOtpPage() {
 
   const code = digits.join('');
 
-  function triggerShake() {
-    setShake(true);
-    setTimeout(() => setShake(false), 600);
-  }
-
   async function handleSubmit(e) {
     e.preventDefault();
     setError('');
     setInfo('');
     if (expired) {
-      setError('This code has expired. Tap Resend Code to receive a new one.');
-      triggerShake();
+      setError('This code has expired. Request a new one.');
       return;
     }
     if (!challenge?.challengeId) {
@@ -177,7 +146,6 @@ export default function VerifyOtpPage() {
     }
     if (code.length !== OTP_LEN) {
       setError(`Enter all ${OTP_LEN} digits.`);
-      triggerShake();
       return;
     }
     setVerifying(true);
@@ -186,7 +154,6 @@ export default function VerifyOtpPage() {
       const nextToken = extractLoginToken(data);
       if (!nextToken) {
         setError('Verified but no access token in response.');
-        triggerShake();
         return;
       }
       applyAuthResponse(data);
@@ -196,8 +163,6 @@ export default function VerifyOtpPage() {
     } catch (err) {
       setError(getAuthErrorMessage(err));
       setDigits(emptyDigits());
-      triggerShake();
-      focusIndex(0);
     } finally {
       setVerifying(false);
     }
@@ -217,17 +182,17 @@ export default function VerifyOtpPage() {
           ? data.challengeId
           : challenge.challengeId;
       const expiresInSeconds = Number(data?.expiresInSeconds) || 0;
-      setLoginChallenge(nextChallengeId, expiresInSeconds);
+      setLoginChallenge(nextChallengeId, expiresInSeconds, data?.resendAfterSeconds);
       const nextChallenge = getLoginChallenge();
       setChallenge(nextChallenge);
       setDigits(emptyDigits());
-      setSecondsLeft(Math.max(0, expiresInSeconds));
+      setSecondsLeft(secondsUntil(nextChallenge?.expiresAtMs));
+      setResendIn(secondsUntil(nextChallenge?.resendAtMs));
       setInfo(
         typeof data?.message === 'string' && data.message
           ? data.message
           : 'A new verification code has been sent.'
       );
-      focusIndex(0);
     } catch (err) {
       setError(getAuthErrorMessage(err));
     } finally {
@@ -240,48 +205,43 @@ export default function VerifyOtpPage() {
     navigate('/login', { replace: true });
   }
 
+  const emailed = deliveryMode === 'email';
+
   return (
-    <AuthLayout>
-      <div className="otp-card">
+    <AuthShell
+      headline="One last step to sign in"
+      blurb="We confirm it is really you each time you sign in."
+      title={emailed ? 'Check your email' : 'Enter your code'}
+      subtitle={emailed ? (
+        <>
+          We sent a {OTP_LEN}-digit code to{' '}
+          <strong className="font-semibold text-ink-heading [overflow-wrap:anywhere]">{contact || 'your email address'}</strong>.
+          Enter it below to finish signing in.
+        </>
+      ) : null}
+      footer={(
         <button
           type="button"
-          className="otp-close"
           onClick={handleClose}
-          aria-label="Cancel and go back"
+          className={cx(authLinkClass, 'inline-flex cursor-pointer items-center gap-1.5 bg-transparent p-0 text-sm')}
         >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden>
-            <path
-              d="M18 6L6 18M6 6l12 12"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-            />
-          </svg>
+          <Icon name="back" className="h-4 w-4" />
+          Back to sign in
         </button>
+      )}
+    >
+      {!emailed ? <Alert tone="warning">{otpDeliveryHint(deliveryMode)}</Alert> : null}
+      {info ? <Alert tone="success">{info}</Alert> : null}
+      {error ? <Alert>{error}</Alert> : null}
+      {expired && !error ? <Alert tone="warning">This code has expired. Request a new one to continue.</Alert> : null}
 
-        <OtpIllustration />
-
-        <h1 className="otp-title">Two-Factor Authentication</h1>
-        <p className="otp-sub">We&apos;ve sent a {OTP_LEN}-digit verification code to</p>
-        <p className="otp-contact">
-          <span className="otp-contact-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24">
-              <rect x="3" y="5" width="18" height="14" rx="2.2" fill="none" stroke="currentColor" strokeWidth="1.8" />
-              <path d="m4 7 8 6 8-6" fill="none" stroke="currentColor" strokeWidth="1.8" />
-            </svg>
-          </span>
-          {maskedHint || otpDeliveryHint(deliveryMode)}
-        </p>
-        <p className="otp-note">Enter the code from the email to continue.</p>
-
-        <div className="otp-alerts">
-          {info ? <div className="auth-form-success" role="status">{info}</div> : null}
-          {error ? <div className="auth-form-error" role="alert">{error}</div> : null}
-        </div>
-
-        <form onSubmit={handleSubmit}>
+      <form onSubmit={handleSubmit} noValidate className="space-y-5">
+        <div>
           <div
-            className={`otp-inputs${shake ? ' otp-inputs--shake' : ''}`}
+            role="group"
+            aria-label="Verification code"
+            className="grid gap-2 sm:gap-2.5"
+            style={{ gridTemplateColumns: `repeat(${OTP_LEN}, minmax(0, 1fr))` }}
             onPaste={handlePaste}
           >
             {digits.map((d, i) => (
@@ -290,13 +250,16 @@ export default function VerifyOtpPage() {
                 ref={(el) => {
                   inputRefs.current[i] = el;
                 }}
-                className="otp-digit"
+                className={cx(
+                  'h-14 w-full rounded-rma border bg-surface p-0 text-center text-2xl font-semibold tabular-nums text-ink-heading outline-none transition',
+                  'focus:border-primary focus:ring-4 focus:ring-primary/15 disabled:cursor-not-allowed disabled:bg-canvas disabled:text-ink-faint',
+                  error ? 'border-danger' : d ? 'border-primary' : 'border-border'
+                )}
                 type="text"
                 inputMode="numeric"
                 autoComplete={i === 0 ? 'one-time-code' : 'off'}
                 maxLength={1}
                 value={d}
-                data-filled={d ? 'true' : undefined}
                 aria-label={`Digit ${i + 1} of ${OTP_LEN}`}
                 disabled={verifying || expired}
                 onChange={(e) => handleChange(i, e.target.value)}
@@ -304,60 +267,46 @@ export default function VerifyOtpPage() {
               />
             ))}
           </div>
-
-          <div className="otp-security" role="status" aria-live="polite">
-            <span className="otp-security-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24">
-                <path d="M12 3 5 6v6c0 4.8 3.4 8.1 7 9 3.6-.9 7-4.2 7-9V6l-7-3z" fill="none" stroke="currentColor" strokeWidth="1.8" />
-                <path d="m9.4 12 1.8 1.8 3.8-3.8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </span>
-            <span>
-              For your security, the verification code is valid for <strong>{formatCountdown(secondsLeft)}</strong>.
-            </span>
-          </div>
-
-          <div className="otp-submit-wrap">
-            <button
-              type="submit"
-              className="otp-submit"
-              disabled={verifying || expired || code.length !== OTP_LEN}
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                <rect x="4" y="11" width="16" height="10" rx="2" />
-                <path d="M8 11V8a4 4 0 0 1 8 0v3" />
-              </svg>
-              {verifying ? 'Verifying...' : 'Continue Securely'}
-            </button>
-          </div>
-
-          <div className="otp-divider" aria-hidden="true">
-            <span>OR</span>
-          </div>
-
-          <div className="otp-resend-wrap">
-            <button
-              type="button"
-              className="otp-resend"
-              onClick={handleResend}
-              disabled={!canResend}
-            >
-              <span aria-hidden="true">
-                <svg viewBox="0 0 24 24">
-                  <path d="M21 12a9 9 0 1 1-3.2-6.9M21 4v5h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
+          {!expired ? (
+            <p className="m-0 mt-3 flex items-center gap-1.5 text-sm text-ink-muted">
+              <Icon name="clock" className="h-4 w-4" />
+              <span>
+                Code expires in <strong className="font-semibold tabular-nums text-ink-heading">{formatCountdown(secondsLeft)}</strong>
               </span>
-              {resending ? 'Sending...' : 'Resend Code'}
-            </button>
-          </div>
+            </p>
+          ) : null}
+        </div>
 
-          <p className="otp-resend-hint">
-            {expired
-              ? 'You can request a new code now.'
-              : `You can request a new code after ${formatCountdown(secondsLeft)}.`}
-          </p>
-        </form>
-      </div>
-    </AuthLayout>
+        {expired ? (
+          <button
+            type="button"
+            className={btn('primary', 'lg', 'w-full !h-12 !text-[15px]')}
+            onClick={handleResend}
+            disabled={!canResend}
+          >
+            {resending ? <><Spinner />Sending code…</> : 'Send a new code'}
+          </button>
+        ) : (
+          <>
+            <SubmitButton busy={verifying} busyLabel="Checking code…">Verify and sign in</SubmitButton>
+            <p className="m-0 text-sm leading-relaxed text-ink-muted">
+              Didn&apos;t get it? Check your spam folder.{' '}
+              {resendIn > 0 ? (
+                <>You can request a new code in <span className="tabular-nums">{formatCountdown(resendIn)}</span>.</>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleResend}
+                  disabled={!canResend}
+                  className={cx(authLinkClass, 'cursor-pointer bg-transparent p-0 text-sm disabled:cursor-default disabled:opacity-60')}
+                >
+                  {resending ? 'Sending code…' : 'Send a new code'}
+                </button>
+              )}
+            </p>
+          </>
+        )}
+      </form>
+    </AuthShell>
   );
 }

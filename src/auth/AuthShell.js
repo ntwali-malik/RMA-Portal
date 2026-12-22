@@ -16,8 +16,8 @@ export default function AuthShell({ headline, blurb, title, subtitle, children, 
         <div className="absolute inset-0 bg-cover bg-[position:62%_center]" style={photo} aria-hidden="true" />
         <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent" aria-hidden="true" />
         <div className="absolute inset-x-0 bottom-0 p-10 xl:p-14">
-          <p className="m-0 max-w-[16ch] text-4xl font-bold leading-[1.12] tracking-tight text-white xl:text-5xl">{headline}</p>
-          <p className="m-0 mt-4 max-w-[46ch] text-base leading-relaxed text-white/85">{blurb}</p>
+          <p className="m-0 max-w-[24ch] text-3xl font-bold leading-tight tracking-tight text-white xl:text-4xl">{headline}</p>
+          <p className="m-0 mt-3 max-w-[52ch] text-base leading-relaxed text-white/85">{blurb}</p>
         </div>
       </aside>
 
