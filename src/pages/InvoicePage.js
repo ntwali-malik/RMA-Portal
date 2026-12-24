@@ -37,6 +37,7 @@ import {
   inputMd,
   textareaMd,
 } from '../components/ui/tw';
+import { todayIso } from '../utils/fieldRules';
 
 /* Styled with Tailwind — shared pieces live in components/ui/tw.js.
    The printable invoice (InvoiceGenerator) keeps its own CSS and is kept outside the `tw` scope. */
@@ -66,12 +67,6 @@ function normalizeError(error) {
 }
 
 /** Today as yyyy-mm-dd in the user's local time zone (toISOString would use UTC). */
-function todayIso() {
-  const now = new Date();
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-}
-
 function formatMonthDisplay(monthStr) {
   if (!monthStr) return '';
   const [year, month] = monthStr.split('-');
@@ -874,6 +869,7 @@ export default function InvoicePage({ embedded = false }) {
                   <Field label="Payment date">
                     <input
                       type="date"
+                      max={todayIso()}
                       value={paymentForm.paymentDate}
                       onChange={(e) => setPaymentForm((f) => ({ ...f, paymentDate: e.target.value }))}
                       className={inputMd}

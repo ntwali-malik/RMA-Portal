@@ -37,6 +37,7 @@ import {
   inputBase,
   inputMd,
   textareaMd,
+  RuleInput,
 } from '../components/ui/tw';
 
 /* Styled with Tailwind — shared pieces live in components/ui/tw.js. */
@@ -1018,7 +1019,7 @@ export default function LeaveClearancePage({
               <StepTitle n={1}>Employee</StepTitle>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field label="Full name" required>
-                  <input name="name" value={form.name} onChange={onFieldChange} placeholder="Full name" required className={inputMd} />
+                  <RuleInput rule="personName" name="name" value={form.name} onChange={onFieldChange} placeholder="Full name" required />
                 </Field>
                 <Field label="Title / position" required>
                   <input name="title" value={form.title} onChange={onFieldChange} placeholder="e.g. Accountant" required className={inputMd} />
@@ -1106,7 +1107,7 @@ export default function LeaveClearancePage({
               <StepTitle n={3}>Handover</StepTitle>
               <div className="grid grid-cols-1 gap-4">
                 <Field label="Relieving officer" required>
-                  <input name="relievingOfficer" value={form.relievingOfficer} onChange={onFieldChange} placeholder="Name of the person covering your duties" required className={inputMd} />
+                  <RuleInput rule="personName" name="relievingOfficer" value={form.relievingOfficer} onChange={onFieldChange} placeholder="Name of the person covering your duties" required />
                 </Field>
                 <Field label="Handover notes">
                   <textarea name="handoverNotes" rows={2} value={form.handoverNotes} onChange={onFieldChange} placeholder="Optional notes on work handover" className={textareaMd} />
@@ -1119,7 +1120,7 @@ export default function LeaveClearancePage({
               <StepTitle n={4} optional>Contact while on leave</StepTitle>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field label="Phone">
-                  <input name="contactPhone" type="tel" value={form.contactPhone} onChange={onFieldChange} placeholder="e.g. 078…" className={inputMd} />
+                  <RuleInput rule="phone" name="contactPhone" value={form.contactPhone} onChange={onFieldChange} />
                 </Field>
                 <Field label="Address">
                   <input name="contactAddress" value={form.contactAddress} onChange={onFieldChange} placeholder="Where you can be reached" className={inputMd} />

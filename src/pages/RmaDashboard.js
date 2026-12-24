@@ -678,11 +678,9 @@ export default function RmaDashboard() {
                   ? 'Contribution recovery oversight, outstanding balances, and RMA collections.'
                   : isStaffDashboard
                     ? 'Your expense requests, weekly reports, and operational tools.'
-                    : userRole === 'FINANCE'
-                      ? ''
-                      : 'Overview of members, RMA contributions and expenses.',
+                    : '',
     };
-  }, [isMiningCompanyUser, location.pathname, isUsersRoute, isMembersRoute, isMineralsRoute, isMineralTransactionsRoute, isVouchersRoute, isExpensesRoute, isPettyCashRoute, isEmployeesRoute, isInvoicesRoute, isTraderMonthlyContributionFeesRoute, isMyInvoicesRoute, isReportsRoute, isFieldVisitsRoute, isEnvironmentalInspectionsRoute, isMiningIncidentsRoute, isRecoveryCasesRoute, isWeeklyReportsRoute, isTravelClearanceRoute, isLeaveClearanceRoute, userRole, isChairmanDashboard, isStaffFunctionDashboard, isMineEngineerDashboard, isGeologistDashboard, isEnvironmentalistDashboard, isEnvironmentalCoordinatorDashboard, isRecoveryOfficerDashboard, isStaffDashboard, isOperationDashboard, canRecordContributions, isEnvironmentalCoordinatorStaff, canViewAllWeeklyReports, canReviewTravelClearances, canReviewLeaveClearances]);
+  }, [isMiningCompanyUser, location.pathname, isUsersRoute, isMembersRoute, isMineralsRoute, isMineralTransactionsRoute, isVouchersRoute, isExpensesRoute, isPettyCashRoute, isEmployeesRoute, isInvoicesRoute, isTraderMonthlyContributionFeesRoute, isMyInvoicesRoute, isReportsRoute, isFieldVisitsRoute, isEnvironmentalInspectionsRoute, isMiningIncidentsRoute, isRecoveryCasesRoute, isWeeklyReportsRoute, isTravelClearanceRoute, isLeaveClearanceRoute, isChairmanDashboard, isStaffFunctionDashboard, isMineEngineerDashboard, isGeologistDashboard, isEnvironmentalistDashboard, isEnvironmentalCoordinatorDashboard, isRecoveryOfficerDashboard, isStaffDashboard, isOperationDashboard, canRecordContributions, isEnvironmentalCoordinatorStaff, canViewAllWeeklyReports, canReviewTravelClearances, canReviewLeaveClearances]);
 
   const isDashboardHome = useMemo(
     () =>
@@ -2176,6 +2174,7 @@ export default function RmaDashboard() {
         name={accountLabel}
         email={user?.email}
         initials={initials}
+        role={formatRoleLabel(userRole)}
         onSignOut={openLogoutModal}
       />
 
@@ -2229,7 +2228,13 @@ export default function RmaDashboard() {
             />
             <div className="topbar-user">
               <span className="topbar-user-name">{accountLabel}</span>
-              <div className="topbar-avatar" title={accountLabel}>{initials}</div>
+              <div
+                className="topbar-avatar"
+                title={[accountLabel, formatRoleLabel(userRole)].filter(Boolean).join(' · ')}
+                aria-label={[accountLabel, formatRoleLabel(userRole)].filter(Boolean).join(', ')}
+              >
+                {initials}
+              </div>
             </div>
           </div>
         </header>

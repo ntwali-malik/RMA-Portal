@@ -2,7 +2,8 @@
  * Shared Tailwind UI kit. Pages that use it put className="tw" on their root
  * (see the scoped reset in src/index.css). Colours come from tailwind.config.js → theme.css.
  */
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { FIELD_RULES, validityMessage } from '../../utils/fieldRules';
 
 export function cx(...parts) {
   return parts.filter(Boolean).join(' ');
@@ -147,16 +148,138 @@ export const inputBase =
 export const inputMd = cx(inputBase, 'h-11 px-3.5');
 export const textareaMd = cx(inputBase, 'min-h-[84px] resize-y px-3.5 py-2.5 leading-relaxed');
 
+/** First invalid field of the current submit attempt (the browser fires one event per field, in page order). */
+let firstInvalid = null;
+
+function isFormControl(el) {
+  return el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement;
+}
+
+/**
+ * Label + control. Shows the browser's validation result as a message under the control instead of a pop-up:
+ * after a submit attempt, and when leaving a filled-in field that is wrong. Without a label it only adds the message.
+ */
 export function Field({ label, required = false, hint, children, className = '' }) {
+  const ref = useRef(null);
+  const errorId = useId();
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const root = ref.current;
+    if (!root) return undefined;
+    let timer;
+    const show = (el) => {
+      const message = validityMessage(el);
+      el.setAttribute('aria-invalid', message ? 'true' : 'false');
+      if (message) el.setAttribute('aria-describedby', errorId);
+      setError(message);
+    };
+    const onInvalid = (e) => {
+      if (!isFormControl(e.target)) return;
+      e.preventDefault();
+      show(e.target);
+      if (!firstInvalid) {
+        firstInvalid = e.target;
+        // After the browser's own handling, which may move focus to a control outside a Field.
+        window.setTimeout(() => {
+          const el = firstInvalid;
+          firstInvalid = null;
+          if (!el?.isConnected) return;
+          el.focus({ preventScroll: true });
+          el.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+        }, 0);
+      }
+    };
+    // React updates the value and its custom validity after this listener, so look a moment later.
+    const recheck = (e) => {
+      const el = e.target;
+      if (!isFormControl(el)) return;
+      const leaving = e.type === 'focusout';
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        if (el.getAttribute('aria-invalid') === 'true' || (leaving && el.value !== '' && !el.validity.valid)) show(el);
+      }, 0);
+    };
+    root.addEventListener('invalid', onInvalid, true);
+    root.addEventListener('input', recheck, true);
+    root.addEventListener('change', recheck, true);
+    root.addEventListener('focusout', recheck, true);
+    return () => {
+      window.clearTimeout(timer);
+      root.removeEventListener('invalid', onInvalid, true);
+      root.removeEventListener('input', recheck, true);
+      root.removeEventListener('change', recheck, true);
+      root.removeEventListener('focusout', recheck, true);
+    };
+  }, [errorId]);
+
+  // Without a label it may hold several controls (e.g. the location selects), where a <label> would misdirect clicks.
+  const Tag = label ? 'label' : 'div';
+
   return (
-    <label className={cx('block', className)}>
-      <span className="mb-1.5 block text-sm font-medium text-ink-heading">
-        {label}
-        {required ? <span className="text-danger"> *</span> : null}
-      </span>
+    <Tag
+      ref={ref}
+      className={cx(
+        'block [&_[aria-invalid=true]]:!border-danger [&_[aria-invalid=true]:focus]:!ring-red-500/15',
+        className
+      )}
+    >
+      {label ? (
+        <span className="mb-1.5 block text-sm font-medium text-ink-heading">
+          {label}
+          {required ? <span className="text-danger"> *</span> : null}
+        </span>
+      ) : null}
       {children}
-      {hint ? <span className="mt-1 block text-xs text-ink-muted">{hint}</span> : null}
-    </label>
+      {error ? (
+        <span id={errorId} className="mt-1 flex items-start gap-1 text-xs font-medium text-danger" aria-live="polite">
+          <Icon name="alert" className="mt-px h-3.5 w-3.5 shrink-0" />
+          {error}
+        </span>
+      ) : hint ? (
+        <span className="mt-1 block text-xs text-ink-muted">{hint}</span>
+      ) : null}
+    </Tag>
+  );
+}
+
+/**
+ * Input that follows one of the rules in utils/fieldRules (tin, phone, email, personName, digits):
+ * cleans what is typed, and refuses to submit until the value fits. Extra props go to the <input>.
+ */
+export function RuleInput({ rule, value, onChange, className = inputMd, ...props }) {
+  const spec = FIELD_RULES[rule];
+  const ref = useRef(null);
+  const text = value == null ? '' : String(value);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+
+  useLayoutEffect(() => {
+    ref.current?.setCustomValidity(text ? spec.check(text) : '');
+  }, [text, spec]);
+
+  // Saved values in an older format (e.g. "+250 788 123 456") are brought into the current one.
+  useEffect(() => {
+    if (!text) return;
+    const cleaned = spec.clean(text);
+    if (cleaned !== text && !spec.check(cleaned)) {
+      onChangeRef.current?.({ target: { name: props.name, value: cleaned, type: 'text' } });
+    }
+  }, [text, spec, props.name]);
+
+  return (
+    <input
+      {...spec.attrs}
+      {...props}
+      ref={ref}
+      value={text}
+      onChange={(e) => {
+        const cleaned = spec.clean(e.target.value);
+        if (cleaned !== e.target.value) e.target.value = cleaned;
+        onChange?.(e);
+      }}
+      className={className}
+    />
   );
 }
 

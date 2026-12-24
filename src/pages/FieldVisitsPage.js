@@ -38,6 +38,7 @@ import {
   inputMd,
   textareaMd,
 } from '../components/ui/tw';
+import { todayIso } from '../utils/fieldRules';
 
 /* Styled with Tailwind — shared pieces live in components/ui/tw.js. */
 
@@ -57,12 +58,6 @@ const STATUS_META = {
 };
 
 /** Today as yyyy-mm-dd in local time (toISOString would use UTC). */
-function todayIso() {
-  const now = new Date();
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-}
-
 const emptyForm = {
   memberId: '',
   visitDate: todayIso(),
@@ -1092,7 +1087,7 @@ export default function FieldVisitsPage({
                 </select>
               </Field>
               <Field label="Visit date" required>
-                <input type="date" name="visitDate" value={form.visitDate} onChange={onFieldChange} required className={inputMd} />
+                <input type="date" name="visitDate" max={todayIso()} value={form.visitDate} onChange={onFieldChange} required className={inputMd} />
               </Field>
             </div>
 

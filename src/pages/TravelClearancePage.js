@@ -35,6 +35,7 @@ import {
   inputBase,
   inputMd,
   textareaMd,
+  RuleInput,
 } from '../components/ui/tw';
 
 /* Styled with Tailwind — shared pieces live in components/ui/tw.js. */
@@ -974,7 +975,7 @@ export default function TravelClearancePage({
               </h4>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field label="Full name" required>
-                  <input name="name" value={form.name} onChange={onFieldChange} placeholder="Full name" required className={inputMd} />
+                  <RuleInput rule="personName" name="name" value={form.name} onChange={onFieldChange} placeholder="Full name" required />
                 </Field>
                 <Field label="Title / position" required>
                   <input name="title" value={form.title} onChange={onFieldChange} placeholder="e.g. Mine Engineer" required className={inputMd} />

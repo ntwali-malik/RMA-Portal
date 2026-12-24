@@ -9,6 +9,7 @@ import {
   submitTraderPayment,
 } from '../services/invoiceService';
 import { formatRwf } from '../utils/currencyFormat';
+import { todayIso } from '../utils/fieldRules';
 import './membersPage.css';
 import './invoicePage.css';
 import './traderInvoicesPage.css';
@@ -400,6 +401,7 @@ export default function TraderInvoicesPage({ embedded = false }) {
                 Payment date
                 <input
                   type="date"
+                  max={todayIso()}
                   value={paymentForm.paymentDate}
                   onChange={(e) => setPaymentForm((f) => ({ ...f, paymentDate: e.target.value }))}
                 />

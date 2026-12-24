@@ -10,6 +10,7 @@ import {
 import { ApiError } from '../services/userService';
 import { canAccessVouchers } from '../auth/authSession';
 import { formatRwf } from '../utils/currencyFormat';
+import { todayIso } from '../utils/fieldRules';
 import './membersPage.css';
 
 const SIG_ROLES = ['COMPTOIR_REP', 'VERIFIER', 'MINE_MEMBER'];
@@ -623,7 +624,7 @@ export default function VouchersPage({ embedded = false }) {
 
               <label>
                 Recording date
-                <input name="recordingDate" type="date" value={form.recordingDate} onChange={onFieldChange} required />
+                <input name="recordingDate" type="date" max={todayIso()} value={form.recordingDate} onChange={onFieldChange} required />
               </label>
               <label>
                 Status

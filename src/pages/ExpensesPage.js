@@ -1209,6 +1209,7 @@ export default function ExpensesPage({ embedded = false }) {
                     <input
                       type="date"
                       className={inputMd}
+                      min={form.reportDateFrom || undefined}
                       value={form.reportDateTo}
                       onChange={(e) => setForm((prev) => ({ ...prev, reportDateTo: e.target.value }))}
                       disabled={saving || generatingReport}

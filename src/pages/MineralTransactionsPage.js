@@ -28,6 +28,7 @@ import {
   saleTypeShortLabel,
   showsPricing,
 } from '../utils/mineralSaleType';
+import { todayIso } from '../utils/fieldRules';
 import './mineralTransactionsPage.css';
 
 function normalizeError(error) {
@@ -897,6 +898,7 @@ export default function MineralTransactionsPage({ embedded = false, readOnly = f
               </span>
               <input
                 type="date"
+                max={todayIso()}
                 className={`mtb-input${fieldErrors.batchDate ? ' mtb-inline-input--err' : ''}`}
                 value={batchForm.batchDate}
                 onChange={(e) => setBatchField('batchDate', e.target.value)}
@@ -1056,6 +1058,7 @@ export default function MineralTransactionsPage({ embedded = false, readOnly = f
                       <div className="mtb-cell-wrap">
                         <input
                           type="date"
+                          max={todayIso()}
                           className={`mtb-inline-input${rowErrors[index]?.transactionDate ? ' mtb-inline-input--err' : ''}`}
                           value={r.transactionDate}
                           onChange={(e) => setDraftField(index, 'transactionDate', e.target.value)}
@@ -1170,6 +1173,7 @@ export default function MineralTransactionsPage({ embedded = false, readOnly = f
                 <input
                   type="date"
                   className="mtb-filter-input"
+                  min={filterDateFrom || undefined}
                   value={filterDateTo}
                   onChange={(e) => setFilterDateTo(e.target.value)}
                 />
@@ -1342,6 +1346,7 @@ export default function MineralTransactionsPage({ embedded = false, readOnly = f
                               <td data-label="Date">{isEditing ? (
                                 <input
                                   type="date"
+                                  max={todayIso()}
                                   className="mtb-inline-input"
                                   value={editForm.transactionDate}
                                   onChange={(e) => setEditField('transactionDate', e.target.value)}

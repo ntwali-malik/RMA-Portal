@@ -34,7 +34,9 @@ import {
   inputBase,
   inputMd,
   textareaMd,
+  RuleInput,
 } from '../components/ui/tw';
+import { todayIso } from '../utils/fieldRules';
 
 /* Styled with Tailwind — shared pieces live in components/ui/tw.js. */
 
@@ -45,12 +47,6 @@ function rwf(value) {
 }
 
 /** Today as yyyy-mm-dd in the user's local time zone (toISOString would use UTC). */
-function todayIso() {
-  const now = new Date();
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-}
-
 function formatDateShort(input) {
   if (!input) return '—';
   const d = new Date(input);
@@ -349,14 +345,7 @@ function PaymentFields({ paidTo, momoCode, mtnCharges, notes, onChange, paidToPl
       </Field>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Field label="MTN MoMo code">
-          <input
-            type="text"
-            value={momoCode}
-            onChange={(e) => onChange('momoCode', e.target.value)}
-            placeholder="Merchant or payment code"
-            maxLength={64}
-            className={inputMd}
-          />
+          <RuleInput rule="digits" value={momoCode} onChange={(e) => onChange('momoCode', e.target.value)} placeholder="Merchant or payment code (digits)" />
         </Field>
         <Field label="MTN transaction charges">
           <MoneyInput min="0" step="1" value={mtnCharges} onChange={(e) => onChange('mtnCharges', e.target.value)} />
@@ -1153,6 +1142,7 @@ export default function PettyCashPage({ embedded = false }) {
               <Field label="Purchase date" required>
                 <input
                   type="date"
+                  max={todayIso()}
                   value={spendingForm.spendingDate}
                   onChange={(e) => setSpendingField('spendingDate', e.target.value)}
                   required
@@ -1243,13 +1233,11 @@ export default function PettyCashPage({ embedded = false }) {
               <SectionLabel>Mobile money (optional)</SectionLabel>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field label="MTN MoMo code">
-                  <input
-                    type="text"
+                  <RuleInput
+                    rule="digits"
                     value={spendingForm.momoCode}
                     onChange={(e) => setSpendingField('momoCode', e.target.value)}
-                    placeholder="Merchant or payment code"
-                    maxLength={64}
-                    className={inputMd}
+                    placeholder="Merchant or payment code (digits)"
                   />
                 </Field>
                 <Field label="MTN transaction charges" hint="Mobile money fee, if any. Added to the total.">

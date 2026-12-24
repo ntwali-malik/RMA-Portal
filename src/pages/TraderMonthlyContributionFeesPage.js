@@ -31,6 +31,7 @@ import {
   inputMd,
   textareaMd,
 } from '../components/ui/tw';
+import { todayIso } from '../utils/fieldRules';
 
 /* Styled with Tailwind — shared pieces live in components/ui/tw.js. */
 
@@ -62,12 +63,6 @@ function normalizeError(error) {
 }
 
 /** Today as yyyy-mm-dd in the user's local time zone (toISOString would use UTC). */
-function todayIso() {
-  const now = new Date();
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-}
-
 function currentMonth() {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -622,6 +617,7 @@ export default function TraderMonthlyContributionFeesPage({ embedded = false }) 
                     <input
                       type="date"
                       required
+                      max={todayIso()}
                       value={paymentForm.paymentDate}
                       onChange={(e) => setPaymentForm((p) => ({ ...p, paymentDate: e.target.value }))}
                       className={inputMd}

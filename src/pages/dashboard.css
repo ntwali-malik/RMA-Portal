@@ -969,3 +969,63 @@ tbody td:where(:not(.tw *)) { white-space: nowrap; }
 }
 
 /* KPI grid — final responsive layout (must follow style-refresh blocks above) */
+
+/* --- Top bar heading: final rules (override the layers above) --- */
+.rma-topbar {
+  flex-wrap: nowrap;
+  min-height: 64px;
+}
+
+.topbar-heading {
+  min-width: 0;
+  flex: 1;
+}
+
+.topbar-title {
+  margin: 0;
+  font-family: inherit;
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: #111827;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.topbar-desc {
+  margin: 2px 0 0;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: #6b7280;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Phones and tablets: the page itself repeats the description, so the bar keeps only the title. */
+@media (max-width: 900px) {
+  .rma-topbar {
+    min-height: 56px;
+    padding: 8px 12px;
+    gap: 8px;
+  }
+
+  .hamburger {
+    width: 40px;
+    height: 40px;
+    margin-left: -4px;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .topbar-title { font-size: 1.05rem; }
+  .topbar-desc { display: none; }
+  .topbar-right { gap: 8px; }
+}
+
+@media (max-width: 640px) {
+  .role-badge { display: none; }
+}

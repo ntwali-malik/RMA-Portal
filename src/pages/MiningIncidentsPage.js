@@ -51,6 +51,7 @@ import {
   inputMd,
   textareaMd,
 } from '../components/ui/tw';
+import { todayIso } from '../utils/fieldRules';
 // LocationCascade renders .member-form-field / .member-form-label (defined here).
 import './membersPage.css';
 
@@ -135,12 +136,6 @@ function fileToBase64(file) {
 }
 
 /** Today as yyyy-mm-dd in local time (toISOString would use UTC). */
-function todayIso() {
-  const now = new Date();
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-}
-
 const emptyLocation = {
   province: '',
   district: '',
@@ -374,6 +369,7 @@ function CountStepper({ label, name, value, onChange, tone = 'warning', disabled
           type="number"
           name={name}
           min="0"
+          step="1"
           value={value}
           onChange={onChange}
           disabled={disabled}
@@ -1527,7 +1523,7 @@ export default function MiningIncidentsPage({
                 </Field>
                 <div className="grid grid-cols-2 gap-3">
                   <Field label="Date" required>
-                    <input type="date" name="incidentDate" value={form.incidentDate} onChange={onFieldChange} required className={inputMd} />
+                    <input type="date" name="incidentDate" max={todayIso()} value={form.incidentDate} onChange={onFieldChange} required className={inputMd} />
                   </Field>
                   <Field label="Time">
                     <input type="time" name="incidentTime" value={form.incidentTime} onChange={onFieldChange} className={inputMd} />
@@ -1606,7 +1602,7 @@ export default function MiningIncidentsPage({
                 }
               />
               <div className="rounded-rma border border-border bg-canvas p-4">
-                <div className={CASCADE_STYLES}>
+                <Field className={CASCADE_STYLES}>
                   <LocationCascade
                     value={form.location}
                     onChange={onLocationChange}
@@ -1615,7 +1611,7 @@ export default function MiningIncidentsPage({
                     lockProvince={lockStaffLocation}
                     lockDistrict={lockStaffLocation}
                   />
-                </div>
+                </Field>
                 {locationComplete ? (
                   <p className="m-0 mt-3 flex items-center gap-1.5 rounded-lg bg-surface px-3 py-2 text-sm text-ink-heading" aria-live="polite">
                     <Icon name="pin" className="h-4 w-4 shrink-0 text-primary" />

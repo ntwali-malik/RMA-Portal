@@ -33,6 +33,7 @@ import {
   cx,
   inputBase,
   inputMd,
+  RuleInput,
 } from '../components/ui/tw';
 // LocationCascade renders .member-form-field / .member-form-label (defined here).
 import './membersPage.css';
@@ -878,34 +879,16 @@ export default function UsersPage({ embedded = false }) {
               <SectionTitle icon="users" title="Personal details" />
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field label="First name" required>
-                  <input name="firstName" value={form.firstName} onChange={onFieldChange} required maxLength={100} className={inputMd} />
+                  <RuleInput rule="personName" name="firstName" value={form.firstName} onChange={onFieldChange} required maxLength={100} />
                 </Field>
                 <Field label="Last name" required>
-                  <input name="lastName" value={form.lastName} onChange={onFieldChange} required maxLength={100} className={inputMd} />
+                  <RuleInput rule="personName" name="lastName" value={form.lastName} onChange={onFieldChange} required maxLength={100} />
                 </Field>
                 <Field label="Email" required>
-                  <input
-                    name="email"
-                    type="email"
-                    value={form.email}
-                    onChange={onFieldChange}
-                    required
-                    maxLength={255}
-                    autoComplete="off"
-                    placeholder="name@example.com"
-                    className={inputMd}
-                  />
+                  <RuleInput rule="email" name="email" value={form.email} onChange={onFieldChange} required autoComplete="off" />
                 </Field>
                 <Field label="Phone">
-                  <input
-                    name="phone"
-                    type="tel"
-                    value={form.phone}
-                    onChange={onFieldChange}
-                    placeholder="+250…"
-                    maxLength={32}
-                    className={inputMd}
-                  />
+                  <RuleInput rule="phone" name="phone" value={form.phone} onChange={onFieldChange} />
                 </Field>
               </div>
             </section>
@@ -979,7 +962,7 @@ export default function UsersPage({ embedded = false }) {
                     );
                   })}
                 </div>
-                <div className={CASCADE_STYLES}>
+                <Field className={CASCADE_STYLES}>
                   <LocationCascade
                     levels={2}
                     required
@@ -989,7 +972,7 @@ export default function UsersPage({ embedded = false }) {
                     }}
                     onChange={onLocationChange}
                   />
-                </div>
+                </Field>
               </section>
             ) : null}
 

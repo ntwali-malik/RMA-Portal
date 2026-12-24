@@ -47,6 +47,7 @@ import {
   cx,
   inputBase,
   inputMd,
+  RuleInput,
 } from '../components/ui/tw';
 // LocationCascade renders .member-form-field / .member-form-label (defined here).
 import './membersPage.css';
@@ -386,25 +387,27 @@ function PersonnelFields({ people, form, onFieldChange }) {
         {people.map(({ label, nameField, contactField }) => (
           <div key={nameField} className="grid grid-cols-1 gap-2 px-4 py-3 sm:grid-cols-[150px_1fr_1fr] sm:items-center sm:gap-3">
             <span className="text-sm font-medium text-ink-heading">{label}</span>
-            <input
-              name={nameField}
-              value={form[nameField]}
-              onChange={onFieldChange}
-              maxLength={150}
-              placeholder="Full name"
-              aria-label={`${label} name`}
-              className={cx(inputBase, 'h-10 px-3')}
-            />
-            <input
-              name={contactField}
-              type="tel"
-              value={form[contactField]}
-              onChange={onFieldChange}
-              maxLength={50}
-              placeholder="Phone number"
-              aria-label={`${label} phone`}
-              className={cx(inputBase, 'h-10 px-3')}
-            />
+            <Field className="min-w-0">
+              <RuleInput
+                rule="personName"
+                name={nameField}
+                value={form[nameField]}
+                onChange={onFieldChange}
+                placeholder="Full name"
+                aria-label={`${label} name`}
+                className={cx(inputBase, 'h-10 px-3')}
+              />
+            </Field>
+            <Field className="min-w-0">
+              <RuleInput
+                rule="phone"
+                name={contactField}
+                value={form[contactField]}
+                onChange={onFieldChange}
+                aria-label={`${label} phone`}
+                className={cx(inputBase, 'h-10 px-3')}
+              />
+            </Field>
           </div>
         ))}
       </div>
@@ -1208,16 +1211,16 @@ export default function MembersPage({
                   <input name="companyName" value={form.companyName} onChange={onFieldChange} required maxLength={200} className={inputMd} />
                 </Field>
                 <Field label="TIN number" required>
-                  <input name="tinNumber" value={form.tinNumber} onChange={onFieldChange} required maxLength={64} className={inputMd} />
+                  <RuleInput rule="tin" name="tinNumber" value={form.tinNumber} onChange={onFieldChange} required />
                 </Field>
                 <Field label="Representative name" required>
-                  <input name="representativeName" value={form.representativeName} onChange={onFieldChange} required maxLength={150} className={inputMd} />
+                  <RuleInput rule="personName" name="representativeName" value={form.representativeName} onChange={onFieldChange} required />
                 </Field>
                 <Field label="Phone" required>
-                  <input name="phone" type="tel" value={form.phone} onChange={onFieldChange} required maxLength={50} className={inputMd} />
+                  <RuleInput rule="phone" name="phone" value={form.phone} onChange={onFieldChange} required />
                 </Field>
                 <Field label="Email" required className="sm:col-span-2">
-                  <input name="email" type="email" value={form.email} onChange={onFieldChange} required maxLength={255} className={inputMd} />
+                  <RuleInput rule="email" name="email" value={form.email} onChange={onFieldChange} required />
                 </Field>
               </div>
             </section>
@@ -1232,7 +1235,7 @@ export default function MembersPage({
                     : 'Province and district are required.'
                 }
               />
-              <div className={cx('rounded-rma border border-border bg-canvas p-4', CASCADE_STYLES)}>
+              <Field className={cx('rounded-rma border border-border bg-canvas p-4', CASCADE_STYLES)}>
                 <LocationCascade
                   required
                   requireFullLocation={form.roleMiningCompany}
@@ -1246,7 +1249,7 @@ export default function MembersPage({
                   }}
                   onChange={onLocationChange}
                 />
-              </div>
+              </Field>
             </section>
 
             {form.roleMiningCompany ? (

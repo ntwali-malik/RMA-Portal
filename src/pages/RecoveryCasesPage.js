@@ -52,7 +52,9 @@ import {
   inputBase,
   inputMd,
   textareaMd,
+  RuleInput,
 } from '../components/ui/tw';
+import { todayIso } from '../utils/fieldRules';
 // LocationCascade renders .member-form-field / .member-form-label (defined here).
 import './membersPage.css';
 
@@ -120,12 +122,6 @@ function fileToBase64(file) {
 }
 
 /** Today as yyyy-mm-dd in local time (toISOString would use UTC). */
-function todayIso() {
-  const now = new Date();
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-}
-
 function currentMonthPeriod() {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -1521,7 +1517,7 @@ export default function RecoveryCasesPage({
                   </select>
                 </Field>
                 <Field label="Recovery date" required>
-                  <input type="date" name="recoveryDate" value={form.recoveryDate} onChange={onFieldChange} required className={inputMd} />
+                  <input type="date" name="recoveryDate" max={todayIso()} value={form.recoveryDate} onChange={onFieldChange} required className={inputMd} />
                 </Field>
                 <Field label="Period under review">
                   <input type="month" name="periodUnderReview" value={form.periodUnderReview} onChange={onFieldChange} className={inputMd} />
@@ -1652,7 +1648,7 @@ export default function RecoveryCasesPage({
                     className={inputMd}
                   />
                 </Field>
-                <div className={CASCADE_STYLES}>
+                <Field className={CASCADE_STYLES}>
                   <LocationCascade
                     value={form.location}
                     onChange={onLocationChange}
@@ -1661,7 +1657,7 @@ export default function RecoveryCasesPage({
                     lockProvince={lockStaffLocation}
                     lockDistrict={lockStaffLocation}
                   />
-                </div>
+                </Field>
               </div>
             </section>
 
@@ -1670,29 +1666,20 @@ export default function RecoveryCasesPage({
               <StepTitle n={4} title="Trader contact & follow-up" hint="Who you met, what they committed to, and when to check again." />
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <Field label="Representative met">
-                  <input
-                    type="text"
+                  <RuleInput
+                    rule="personName"
                     name="companyRepresentative"
                     value={form.companyRepresentative}
                     onChange={onFieldChange}
                     maxLength={200}
                     placeholder="Full name"
-                    className={inputMd}
                   />
                 </Field>
                 <Field label="Representative phone">
-                  <input
-                    type="tel"
-                    name="representativeContact"
-                    value={form.representativeContact}
-                    onChange={onFieldChange}
-                    maxLength={50}
-                    placeholder="07…"
-                    className={inputMd}
-                  />
+                  <RuleInput rule="phone" name="representativeContact" value={form.representativeContact} onChange={onFieldChange} />
                 </Field>
                 <Field label="Commitment date" hint="When the trader promised to pay.">
-                  <input type="date" name="commitmentDate" value={form.commitmentDate} onChange={onFieldChange} className={inputMd} />
+                  <input type="date" name="commitmentDate" min={form.recoveryDate || undefined} value={form.commitmentDate} onChange={onFieldChange} className={inputMd} />
                 </Field>
               </div>
 
