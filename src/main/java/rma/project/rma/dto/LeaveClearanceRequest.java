@@ -2,6 +2,7 @@ package rma.project.rma.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
 import rma.project.rma.entity.LeaveType;
@@ -18,7 +19,7 @@ public record LeaveClearanceRequest(
 		@NotNull Integer days,
 		@NotBlank @Size(max = 200) String relievingOfficer,
 		@Size(max = 2000) String handoverNotes,
-		@Size(max = 50) String contactPhone,
+		@Pattern(regexp = FieldFormats.PHONE, message = FieldFormats.PHONE_MESSAGE) String contactPhone,
 		@Size(max = 500) String contactAddress,
 		@Size(max = 255) String pdfFileName,
 		@Size(max = 100) String pdfContentType,

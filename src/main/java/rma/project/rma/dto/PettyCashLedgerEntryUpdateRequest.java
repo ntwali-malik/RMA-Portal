@@ -2,6 +2,7 @@ package rma.project.rma.dto;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -15,5 +16,5 @@ public record PettyCashLedgerEntryUpdateRequest(
 		@Valid List<ExpenseItemRequest> items,
 		@DecimalMin(value = "0.0", inclusive = true) BigDecimal mtnCharges,
 		@Size(max = 200) String paidTo,
-		@Size(max = 64) String momoCode
+		@Pattern(regexp = FieldFormats.DIGITS, message = FieldFormats.DIGITS_MESSAGE) @Size(max = 64) String momoCode
 ) {}

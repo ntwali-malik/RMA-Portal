@@ -30,6 +30,7 @@ import rma.project.rma.controller.UsersAuthCompatController;
 import rma.project.rma.entity.LoginOtpChallenge;
 import rma.project.rma.entity.User;
 import rma.project.rma.entity.UserRole;
+import rma.project.rma.entity.UserStatus;
 import rma.project.rma.exception.GlobalExceptionHandler;
 import rma.project.rma.notification.LoginOtpNotificationService;
 import rma.project.rma.notification.OtpDeliveryResult;
@@ -125,6 +126,20 @@ class AuthServiceLoginTest {
 		challenge.setExpiresAt(Instant.now().minusSeconds(5));
 		resend().andExpect(status().isOk());
 		verify(mail, times(2)).sendLoginOtp(eq("a@x.rw"), anyString(), eq(10));
+	}
+
+	@Test
+	void inactiveAccountsGetAccountIsNotActive() throws Exception {
+		for (UserStatus status : new UserStatus[] {UserStatus.INACTIVE, UserStatus.PENDING_APPROVAL, UserStatus.REJECTED}) {
+			challenge.getUser().setStatus(status);
+			login("a@x.rw", "right-password")
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.error").value("Account is not active"));
+			// A wrong password must not reveal the account state
+			login("a@x.rw", "wrong").andExpect(jsonPath("$.error").value("Invalid credentials"));
+			login("a@x.rw", "right-password");
+		}
+		verify(mail, never()).sendLoginOtp(anyString(), anyString(), anyInt());
 	}
 
 	private ResultActions login(String email, String password) throws Exception {

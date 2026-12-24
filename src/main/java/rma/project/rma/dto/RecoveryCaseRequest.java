@@ -3,6 +3,7 @@ package rma.project.rma.dto;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -26,7 +27,7 @@ public record RecoveryCaseRequest(
 		@NotBlank @Size(max = 100) String village,
 		@Size(max = 200) String workArea,
 		@Size(max = 200) String companyRepresentative,
-		@Size(max = 50) String representativeContact,
+		@Pattern(regexp = FieldFormats.PHONE, message = FieldFormats.PHONE_MESSAGE) String representativeContact,
 		@Size(max = 2000) String companyResponse,
 		LocalDate commitmentDate,
 		boolean followUpRequired,
