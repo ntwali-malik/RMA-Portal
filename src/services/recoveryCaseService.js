@@ -1,5 +1,6 @@
 import { getStoredToken } from '../auth/authStorage';
 import { ApiError, applyApiTunnelHeaders, getUserApiBaseUrl } from './userService';
+import { asSafePdfBlob } from '../utils/safeFileBlob';
 
 const BASE = '/api/v1/recovery-cases';
 
@@ -89,7 +90,7 @@ export async function fetchRecoveryCasePdfBlob(id) {
   if (!res.ok) {
     throw new ApiError(res.statusText || 'Failed to load PDF', { status: res.status });
   }
-  return res.blob();
+  return asSafePdfBlob(await res.blob());
 }
 
 export async function downloadRecoveryCasePdf(id, fileName = 'recovery-case.pdf') {

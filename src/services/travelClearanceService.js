@@ -1,5 +1,6 @@
 import { getStoredToken } from '../auth/authStorage';
 import { ApiError, applyApiTunnelHeaders, getUserApiBaseUrl } from './userService';
+import { asSafePdfBlob } from '../utils/safeFileBlob';
 
 const BASE = '/api/v1/travel-clearances';
 
@@ -89,7 +90,7 @@ export async function fetchTravelClearancePdfBlob(id) {
   if (!res.ok) {
     throw new ApiError(res.statusText || 'Failed to load PDF', { status: res.status });
   }
-  return res.blob();
+  return asSafePdfBlob(await res.blob());
 }
 
 export async function downloadTravelClearancePdf(id, fileName = 'travel-clearance.pdf') {

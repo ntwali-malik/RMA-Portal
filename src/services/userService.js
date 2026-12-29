@@ -4,6 +4,7 @@
  */
 
 import { getStoredToken } from '../auth/authStorage';
+import { handleUnauthorizedResponse } from '../auth/sessionEnded';
 
 const DEFAULT_BASE = 'https://counting-morality-crystal.ngrok-free.dev';
 
@@ -40,6 +41,7 @@ export class ApiError extends Error {
     this.name = 'ApiError';
     this.status = details.status;
     this.body = details.body;
+    handleUnauthorizedResponse(details.status, details.body);
   }
 }
 
@@ -252,15 +254,6 @@ export function resendLoginOtp(body) {
     method: 'POST',
     json: body,
   });
-}
-
-/**
- * Self-service registration (backend sets PENDING_APPROVAL).
- * @param {object} user - {@code User} fields: email, password, optional firstName, lastName, role, department, …
- * @returns {Promise<{ message?: string, user?: object }>} shape depends on {@code SignupResponse} serialization
- */
-export function signUp(user) {
-  return request('/api/users/signup', { method: 'POST', json: user });
 }
 
 /**

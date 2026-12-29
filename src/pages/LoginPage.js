@@ -10,6 +10,7 @@ import {
   setPendingOtpRequired,
 } from '../auth/authStorage';
 import { getAuthErrorMessage } from '../auth/authErrors';
+import { clearSessionNotice, readSessionNotice } from '../auth/sessionEnded';
 import { applyAuthResponse } from '../auth/authSessionHelpers';
 import { extractLoginToken, loginResponseDebugHint } from '../auth/loginToken';
 import { login } from '../services/userService';
@@ -40,6 +41,7 @@ export default function LoginPage() {
   const location = useLocation();
   const signupNotice = location.state?.signupNotice;
   const sessionExpired = location.state?.sessionExpired;
+  const [sessionNotice] = useState(readSessionNotice);
   const [email, setEmail] = useState(readRememberedEmail);
   const [rememberEmail, setRememberEmail] = useState(() => Boolean(readRememberedEmail()));
   const [focusPassword] = useState(() => Boolean(readRememberedEmail()));
@@ -68,6 +70,7 @@ export default function LoginPage() {
       return;
     }
     setSubmitting(true);
+    clearSessionNotice();
     try {
       const data = await login({ email: trimmedEmail, password });
       saveRememberedEmail(rememberEmail ? trimmedEmail : '');
@@ -112,6 +115,7 @@ export default function LoginPage() {
       {sessionExpired && !error ? (
         <Alert tone="info">Your session ended due to inactivity. Please sign in again.</Alert>
       ) : null}
+      {sessionNotice && !sessionExpired && !error ? <Alert tone="info">{sessionNotice}</Alert> : null}
       {signupNotice && !error ? <Alert tone="success">{signupNotice}</Alert> : null}
       {error ? <Alert>{error}</Alert> : null}
 

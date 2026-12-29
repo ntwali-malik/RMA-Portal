@@ -21,3 +21,6 @@
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+
+# JVM crash reports (contain machine details)
+hs_err_pid*.log
