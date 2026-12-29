@@ -2,6 +2,7 @@ package rma.project.rma.service;
 
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import rma.project.rma.dto.CreateTransactionBatchRequest;
@@ -22,17 +23,23 @@ public class TransactionBatchCrudService {
 	private final TransactionBatchRepository transactionBatchRepository;
 	private final MemberRepository memberRepository;
 	private final UserRepository userRepository;
+	private final TraderScope traderScope;
 
 	@Transactional(readOnly = true)
-	public List<TransactionBatchResponse> listAll() {
-		return transactionBatchRepository.findAll().stream().map(TransactionBatchResponse::from).toList();
+	public List<TransactionBatchResponse> listAll(UserPrincipal current) {
+		Member own = traderScope.ownMember(current).orElse(null);
+		return transactionBatchRepository.findAll().stream()
+				.filter(batch -> own == null || TraderScope.sameMember(batch.getBuyer(), own))
+				.map(TransactionBatchResponse::from)
+				.toList();
 	}
 
 	@Transactional(readOnly = true)
-	public TransactionBatchResponse getById(Long id) {
+	public TransactionBatchResponse getById(Long id, UserPrincipal current) {
 		TransactionBatch batch = transactionBatchRepository
 				.findById(id)
 				.orElseThrow(() -> new IllegalArgumentException("Transaction batch not found"));
+		assertTraderOwns(traderScope.ownMember(current).orElse(null), batch.getBuyer());
 		return TransactionBatchResponse.from(batch);
 	}
 
@@ -40,6 +47,7 @@ public class TransactionBatchCrudService {
 	public TransactionBatchResponse create(CreateTransactionBatchRequest request, UserPrincipal current) {
 		TransactionBatch batch = new TransactionBatch();
 		batch.setBuyer(resolveBuyer(request.buyerId()));
+		assertTraderOwns(traderScope.ownMember(current).orElse(null), batch.getBuyer());
 		batch.setBatchDate(request.batchDate());
 		batch.setTotalAmount(request.totalAmount());
 		batch.setRecordedBy(resolveRecorder(current));
@@ -51,8 +59,11 @@ public class TransactionBatchCrudService {
 		TransactionBatch batch = transactionBatchRepository
 				.findById(id)
 				.orElseThrow(() -> new IllegalArgumentException("Transaction batch not found"));
+		Member own = traderScope.ownMember(current).orElse(null);
+		assertTraderOwns(own, batch.getBuyer());
 		if (request.buyerId() != null) {
 			batch.setBuyer(resolveBuyer(request.buyerId()));
+			assertTraderOwns(own, batch.getBuyer());
 		}
 		if (request.batchDate() != null) {
 			batch.setBatchDate(request.batchDate());
@@ -67,11 +78,19 @@ public class TransactionBatchCrudService {
 	}
 
 	@Transactional
-	public void delete(Long id) {
-		if (!transactionBatchRepository.existsById(id)) {
-			throw new IllegalArgumentException("Transaction batch not found");
+	public void delete(Long id, UserPrincipal current) {
+		TransactionBatch batch = transactionBatchRepository
+				.findById(id)
+				.orElseThrow(() -> new IllegalArgumentException("Transaction batch not found"));
+		assertTraderOwns(traderScope.ownMember(current).orElse(null), batch.getBuyer());
+		transactionBatchRepository.delete(batch);
+	}
+
+	/** Traders may only see and manage batches bought by their own company. */
+	private static void assertTraderOwns(Member own, Member buyer) {
+		if (own != null && !TraderScope.sameMember(own, buyer)) {
+			throw new AccessDeniedException("You can only manage batches of your own company");
 		}
-		transactionBatchRepository.deleteById(id);
 	}
 
 	private Member resolveBuyer(Long id) {

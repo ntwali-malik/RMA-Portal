@@ -25,16 +25,21 @@ public class MemberCrudService {
 
 	private final MemberRepository memberRepository;
 	private final StaffFunctionAuthorizationService staffFunctionAuth;
+	private final TraderScope traderScope;
 
 	@Transactional(readOnly = true)
-	public List<MemberResponse> listAll() {
-		return memberRepository.findAll().stream().map(MemberResponse::from).toList();
+	public List<MemberResponse> listAll(UserPrincipal current) {
+		Member own = traderScope.ownMember(current).orElse(null);
+		return memberRepository.findAll().stream()
+				.map(m -> own == null || TraderScope.sameMember(m, own) ? MemberResponse.from(m) : MemberResponse.directory(m))
+				.toList();
 	}
 
 	@Transactional(readOnly = true)
-	public MemberResponse getById(Long id) {
+	public MemberResponse getById(Long id, UserPrincipal current) {
 		Member m = memberRepository.findById(id).orElseThrow(() -> new IllegalArgumentException("Member not found"));
-		return MemberResponse.from(m);
+		Member own = traderScope.ownMember(current).orElse(null);
+		return own == null || TraderScope.sameMember(m, own) ? MemberResponse.from(m) : MemberResponse.directory(m);
 	}
 
 	@Transactional

@@ -21,6 +21,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
 	private final JwtService jwtService;
+	private final SessionValidator sessionValidator;
 
 	@Override
 	protected void doFilterInternal(
@@ -32,19 +33,32 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 			return;
 		}
 		String token = header.substring(7).trim();
+		JwtService.ParsedToken parsed;
 		try {
-			UserPrincipal principal = jwtService.parseToken(token);
+			parsed = jwtService.parse(token);
+		} catch (Exception ex) {
+			log.warn("Invalid JWT for {} {}: {}", request.getMethod(), request.getRequestURI(), ex.getMessage());
+			reject(response, "Invalid or expired token");
+			return;
+		}
+		try {
+			UserPrincipal principal = sessionValidator.check(parsed);
 			var auth = new UsernamePasswordAuthenticationToken(
 					principal, null, jwtService.authorities(principal.role()));
 			SecurityContextHolder.getContext().setAuthentication(auth);
-		} catch (Exception ex) {
-			log.warn("Invalid JWT for {} {}: {}", request.getMethod(), request.getRequestURI(), ex.getMessage());
-			SecurityContextHolder.clearContext();
-			response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-			response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-			response.getWriter().write("{\"error\":\"Invalid or expired token\"}");
+		} catch (SessionValidator.SessionRejectedException ex) {
+			log.info("Refused session of user {} for {} {}: {}", parsed.principal().id(), request.getMethod(), request.getRequestURI(), ex.getMessage());
+			reject(response, ex.getMessage());
 			return;
 		}
 		filterChain.doFilter(request, response);
+	}
+
+	private static void reject(HttpServletResponse response, String message) throws IOException {
+		SecurityContextHolder.clearContext();
+		response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+		response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+		String escaped = message.replace("\\", "\\\\").replace("\"", "\\\"");
+		response.getWriter().write("{\"error\":\"" + escaped + "\"}");
 	}
 }

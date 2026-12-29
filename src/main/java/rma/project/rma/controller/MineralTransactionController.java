@@ -47,20 +47,25 @@ public class MineralTransactionController {
 	@PostMapping
 	@ResponseStatus(HttpStatus.CREATED)
 	@PreAuthorize(MINERAL_TRANSACTION_WRITE_ACCESS)
-	public MineralTransactionResponse create(@Valid @RequestBody CreateMineralTransactionRequest request) {
-		return mineralTransactionCrudService.create(request);
+	public MineralTransactionResponse create(
+			@Valid @RequestBody CreateMineralTransactionRequest request,
+			@AuthenticationPrincipal UserPrincipal principal) {
+		return mineralTransactionCrudService.create(request, principal);
 	}
 
 	@PutMapping("/{id}")
 	@PreAuthorize(MINERAL_TRANSACTION_WRITE_ACCESS)
-	public MineralTransactionResponse update(@PathVariable Long id, @Valid @RequestBody UpdateMineralTransactionRequest request) {
-		return mineralTransactionCrudService.update(id, request);
+	public MineralTransactionResponse update(
+			@PathVariable Long id,
+			@Valid @RequestBody UpdateMineralTransactionRequest request,
+			@AuthenticationPrincipal UserPrincipal principal) {
+		return mineralTransactionCrudService.update(id, request, principal);
 	}
 
 	@DeleteMapping("/{id}")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	@PreAuthorize(MINERAL_TRANSACTION_WRITE_ACCESS)
-	public void delete(@PathVariable Long id) {
-		mineralTransactionCrudService.delete(id);
+	public void delete(@PathVariable Long id, @AuthenticationPrincipal UserPrincipal principal) {
+		mineralTransactionCrudService.delete(id, principal);
 	}
 }

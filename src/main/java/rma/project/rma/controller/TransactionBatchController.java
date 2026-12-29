@@ -33,14 +33,14 @@ public class TransactionBatchController {
 
 	@GetMapping
 	@PreAuthorize(MINERAL_TRANSACTION_LIST_ACCESS)
-	public List<TransactionBatchResponse> list() {
-		return transactionBatchCrudService.listAll();
+	public List<TransactionBatchResponse> list(@AuthenticationPrincipal UserPrincipal principal) {
+		return transactionBatchCrudService.listAll(principal);
 	}
 
 	@GetMapping("/{id}")
 	@PreAuthorize(MINERAL_TRANSACTION_LIST_ACCESS)
-	public TransactionBatchResponse get(@PathVariable Long id) {
-		return transactionBatchCrudService.getById(id);
+	public TransactionBatchResponse get(@PathVariable Long id, @AuthenticationPrincipal UserPrincipal principal) {
+		return transactionBatchCrudService.getById(id, principal);
 	}
 
 	@PostMapping
@@ -64,7 +64,7 @@ public class TransactionBatchController {
 	@DeleteMapping("/{id}")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	@PreAuthorize(MINERAL_TRANSACTION_WRITE_ACCESS)
-	public void delete(@PathVariable Long id) {
-		transactionBatchCrudService.delete(id);
+	public void delete(@PathVariable Long id, @AuthenticationPrincipal UserPrincipal principal) {
+		transactionBatchCrudService.delete(id, principal);
 	}
 }

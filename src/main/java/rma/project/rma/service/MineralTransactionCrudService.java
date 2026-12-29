@@ -34,11 +34,14 @@ public class MineralTransactionCrudService {
 	private final MineralRepository mineralRepository;
 	private final TransactionBatchRepository transactionBatchRepository;
 	private final UserRepository userRepository;
+	private final TraderScope traderScope;
 
 	@Transactional(readOnly = true)
 	public List<MineralTransactionResponse> listAll(UserPrincipal current) {
 		assertCanRead(current);
+		Member own = traderScope.ownMember(current).orElse(null);
 		return mineralTransactionRepository.findAllWithRelations().stream()
+				.filter(tx -> own == null || involves(tx, own))
 				.map(MineralTransactionResponse::from)
 				.toList();
 	}
@@ -50,13 +53,20 @@ public class MineralTransactionCrudService {
 				.findById(id)
 				.orElseThrow(() -> new IllegalArgumentException("Mineral transaction not found"));
 		assertStaffRecoveryOfficerCanRead(current);
+		traderScope.ownMember(current).ifPresent(own -> {
+			if (!involves(tx, own)) {
+				throw new AccessDeniedException("Not allowed to view this mineral transaction");
+			}
+		});
 		return MineralTransactionResponse.from(tx);
 	}
 
 	@Transactional
-	public MineralTransactionResponse create(CreateMineralTransactionRequest request) {
+	public MineralTransactionResponse create(CreateMineralTransactionRequest request, UserPrincipal current) {
 		MineralSaleType saleType = request.saleType() != null ? request.saleType() : MineralSaleType.PRIMARY;
 		TransactionBatch batch = resolveBatch(request.batchId());
+		Member own = traderScope.ownMember(current).orElse(null);
+		assertTraderOwnsBuyer(own, batch.getBuyer());
 		Member seller = resolveSeller(request.sellerId(), saleType);
 		validateParticipants(seller, batch.getBuyer(), saleType);
 
@@ -73,10 +83,12 @@ public class MineralTransactionCrudService {
 	}
 
 	@Transactional
-	public MineralTransactionResponse update(Long id, UpdateMineralTransactionRequest request) {
+	public MineralTransactionResponse update(Long id, UpdateMineralTransactionRequest request, UserPrincipal current) {
 		MineralTransaction tx = mineralTransactionRepository
 				.findById(id)
 				.orElseThrow(() -> new IllegalArgumentException("Mineral transaction not found"));
+		Member own = traderScope.ownMember(current).orElse(null);
+		assertTraderOwnsBuyer(own, tx.getBatch().getBuyer());
 
 		MineralSaleType saleType = request.saleType() != null ? request.saleType() : tx.getSaleType();
 		if (saleType == null) {
@@ -92,6 +104,7 @@ public class MineralTransactionCrudService {
 		} else if (request.buyerId() != null) {
 			tx.setBatch(reassignBatchBuyer(tx, request.buyerId()));
 		}
+		assertTraderOwnsBuyer(own, tx.getBatch().getBuyer());
 		validateParticipants(tx.getSeller(), tx.getBatch().getBuyer(), saleType);
 
 		if (request.mineralId() != null) {
@@ -115,11 +128,26 @@ public class MineralTransactionCrudService {
 	}
 
 	@Transactional
-	public void delete(Long id) {
-		if (!mineralTransactionRepository.existsById(id)) {
-			throw new IllegalArgumentException("Mineral transaction not found");
+	public void delete(Long id, UserPrincipal current) {
+		MineralTransaction tx = mineralTransactionRepository
+				.findById(id)
+				.orElseThrow(() -> new IllegalArgumentException("Mineral transaction not found"));
+		Member own = traderScope.ownMember(current).orElse(null);
+		assertTraderOwnsBuyer(own, tx.getBatch().getBuyer());
+		mineralTransactionRepository.delete(tx);
+	}
+
+	/** True when the member is the buyer or the seller of the transaction. */
+	private static boolean involves(MineralTransaction tx, Member member) {
+		Member buyer = tx.getBatch() != null ? tx.getBatch().getBuyer() : null;
+		return TraderScope.sameMember(buyer, member) || TraderScope.sameMember(tx.getSeller(), member);
+	}
+
+	/** Traders may only record or change transactions bought by their own company. */
+	private static void assertTraderOwnsBuyer(Member own, Member buyer) {
+		if (own != null && !TraderScope.sameMember(own, buyer)) {
+			throw new AccessDeniedException("You can only manage transactions of your own company");
 		}
-		mineralTransactionRepository.deleteById(id);
 	}
 
 	private void applyPricing(MineralTransaction tx, MineralSaleType saleType, BigDecimal unitPrice) {

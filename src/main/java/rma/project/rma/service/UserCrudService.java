@@ -51,7 +51,7 @@ public class UserCrudService {
 		if (StringUtils.hasText(request.phone())) {
 			user.setPhone(request.phone().trim());
 		}
-		user.setPasswordHash(passwordEncoder.encode(request.password()));
+		user.changePasswordHash(passwordEncoder.encode(request.password()));
 		user.setRole(request.role());
 		user.setStatus(request.status() != null ? request.status() : UserStatus.ACTIVE);
 		user.setMustChangePassword(true);
@@ -71,6 +71,12 @@ public class UserCrudService {
 			throw new AccessDeniedException("Only administrators can change role or status");
 		}
 		User user = userRepository.findById(id).orElseThrow(() -> new IllegalArgumentException("User not found"));
+		if (!admin && StringUtils.hasText(request.email()) && !request.email().trim().equalsIgnoreCase(user.getEmail())) {
+			throw new AccessDeniedException("Only administrators can change an email address");
+		}
+		if (!admin && StringUtils.hasText(request.password())) {
+			throw new AccessDeniedException("Use Change password to set a new password");
+		}
 
 		if (StringUtils.hasText(request.firstName())) {
 			user.setFirstName(request.firstName());
@@ -89,7 +95,7 @@ public class UserCrudService {
 			user.setPhone(request.phone().trim());
 		}
 		if (StringUtils.hasText(request.password())) {
-			user.setPasswordHash(passwordEncoder.encode(request.password()));
+			user.changePasswordHash(passwordEncoder.encode(request.password()));
 			user.setMustChangePassword(true);
 		}
 		if (admin && request.role() != null) {
@@ -144,7 +150,7 @@ public class UserCrudService {
 		if (passwordEncoder.matches(request.newPassword(), user.getPasswordHash())) {
 			throw new IllegalArgumentException("New password must be different from the current password");
 		}
-		user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+		user.changePasswordHash(passwordEncoder.encode(request.newPassword()));
 		user.setMustChangePassword(false);
 		return userRepository.save(user);
 	}

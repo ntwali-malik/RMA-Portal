@@ -5,7 +5,6 @@ import java.util.Base64;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -25,6 +24,7 @@ import rma.project.rma.repository.EnvironmentalInspectionRepository;
 import rma.project.rma.repository.MemberRepository;
 import rma.project.rma.repository.UserRepository;
 import rma.project.rma.security.UserPrincipal;
+import rma.project.rma.util.UploadedFiles;
 
 @Service
 @RequiredArgsConstructor
@@ -90,15 +90,12 @@ public class EnvironmentalInspectionCrudService {
 		if (data == null || data.length == 0) {
 			return ResponseEntity.notFound().build();
 		}
-		String contentType = StringUtils.hasText(inspection.getPdfContentType())
-				? inspection.getPdfContentType()
-				: MediaType.APPLICATION_PDF_VALUE;
 		String fileName = StringUtils.hasText(inspection.getPdfFileName())
 				? inspection.getPdfFileName()
 				: "environmental-inspection.pdf";
 		return ResponseEntity.ok()
-				.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + fileName.replace("\"", "") + "\"")
-				.contentType(MediaType.parseMediaType(contentType))
+				.header(HttpHeaders.CONTENT_DISPOSITION, UploadedFiles.attachmentHeader(fileName, "document.pdf"))
+				.contentType(UploadedFiles.downloadType(data))
 				.body(data);
 	}
 
@@ -194,10 +191,7 @@ public class EnvironmentalInspectionCrudService {
 			throw new IllegalArgumentException("PDF is too large (maximum 5 MB)");
 		}
 		inspection.setPdfFileName(request.pdfFileName().trim());
-		inspection.setPdfContentType(
-				StringUtils.hasText(request.pdfContentType())
-						? request.pdfContentType().trim()
-						: MediaType.APPLICATION_PDF_VALUE);
+		inspection.setPdfContentType(UploadedFiles.requirePdf(data));
 		inspection.setPdfData(data);
 	}
 

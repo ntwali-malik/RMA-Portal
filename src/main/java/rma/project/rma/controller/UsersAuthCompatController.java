@@ -23,7 +23,6 @@ import rma.project.rma.dto.MeResponse;
 import rma.project.rma.dto.MessageResponse;
 import rma.project.rma.dto.PasswordResetTokenStatusResponse;
 import rma.project.rma.dto.ResetPasswordRequest;
-import rma.project.rma.dto.SignupRequest;
 import rma.project.rma.dto.UserResponse;
 import rma.project.rma.entity.User;
 import rma.project.rma.security.JwtService;
@@ -44,12 +43,6 @@ public class UsersAuthCompatController {
 	private final UserCrudService userCrudService;
 	private final JwtService jwtService;
 	private final PasswordResetService passwordResetService;
-
-	@PostMapping("/signup")
-	@ResponseStatus(HttpStatus.CREATED)
-	public AuthResponse signup(@Valid @RequestBody SignupRequest request) {
-		return authService.signup(request);
-	}
 
 	@PostMapping("/login")
 	public LoginChallengeResponse login(@Valid @RequestBody LoginRequest request) {

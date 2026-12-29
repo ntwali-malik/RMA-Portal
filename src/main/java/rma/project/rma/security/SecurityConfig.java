@@ -45,7 +45,6 @@ public class SecurityConfig {
 						.permitAll()
 						.requestMatchers(
 								HttpMethod.POST,
-								"/api/users/signup",
 								"/api/users/login",
 								"/api/users/login/verify",
 								"/api/users/login/resend",

@@ -19,9 +19,11 @@ import rma.project.rma.exception.TooManyAttemptsException;
 @Component
 public class LoginAttemptLimiter {
 
-	public enum Kind { PASSWORD, CODE }
+	public enum Kind { PASSWORD, CODE, RESET_EMAIL }
 
 	static final int MAX_ATTEMPTS = 5;
+	/** Password reset emails per address in one {@link #LOCK} window. */
+	static final int MAX_RESET_EMAILS = 3;
 	static final Duration LOCK = Duration.ofMinutes(15);
 
 	private record Key(Kind kind, String email) {}
@@ -63,6 +65,24 @@ public class LoginAttemptLimiter {
 		if (current != null && current.count() >= MAX_ATTEMPTS && now.isBefore(current.resetsAt())) {
 			throw locked(now, current);
 		}
+	}
+
+	/**
+	 * Counts a password reset email for this address and says whether it may be sent.
+	 * Never throws, so the forgot-password reply stays the same and does not reveal anything.
+	 */
+	public boolean allowResetEmail(String email) {
+		boolean[] allowed = { true };
+		attempts.compute(key(Kind.RESET_EMAIL, email), (k, current) -> {
+			Instant now = clock.instant();
+			boolean active = current != null && now.isBefore(current.resetsAt());
+			if (active && current.count() >= MAX_RESET_EMAILS) {
+				allowed[0] = false;
+				return current;
+			}
+			return new Attempts(active ? current.count() + 1 : 1, active ? current.resetsAt() : now.plus(LOCK));
+		});
+		return allowed[0];
 	}
 
 	public void succeeded(Kind kind, String email) {

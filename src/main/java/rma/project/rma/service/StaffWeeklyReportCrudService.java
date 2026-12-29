@@ -8,7 +8,6 @@ import java.util.Base64;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -24,6 +23,7 @@ import rma.project.rma.entity.UserRole;
 import rma.project.rma.repository.StaffWeeklyReportRepository;
 import rma.project.rma.repository.UserRepository;
 import rma.project.rma.security.UserPrincipal;
+import rma.project.rma.util.UploadedFiles;
 
 @Service
 @RequiredArgsConstructor
@@ -64,15 +64,12 @@ public class StaffWeeklyReportCrudService {
 		if (data == null || data.length == 0) {
 			return ResponseEntity.notFound().build();
 		}
-		String contentType = StringUtils.hasText(report.getPdfContentType())
-				? report.getPdfContentType()
-				: MediaType.APPLICATION_PDF_VALUE;
 		String fileName = StringUtils.hasText(report.getPdfFileName())
 				? report.getPdfFileName()
 				: "weekly-report.pdf";
 		return ResponseEntity.ok()
-				.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + fileName.replace("\"", "") + "\"")
-				.contentType(MediaType.parseMediaType(contentType))
+				.header(HttpHeaders.CONTENT_DISPOSITION, UploadedFiles.attachmentHeader(fileName, "document.pdf"))
+				.contentType(UploadedFiles.downloadType(data))
 				.body(data);
 	}
 
@@ -170,10 +167,7 @@ public class StaffWeeklyReportCrudService {
 			throw new IllegalArgumentException("PDF is too large (maximum 5 MB)");
 		}
 		report.setPdfFileName(request.pdfFileName().trim());
-		report.setPdfContentType(
-				StringUtils.hasText(request.pdfContentType())
-						? request.pdfContentType().trim()
-						: MediaType.APPLICATION_PDF_VALUE);
+		report.setPdfContentType(UploadedFiles.requirePdf(data));
 		report.setPdfData(data);
 	}
 

@@ -10,6 +10,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import lombok.Getter;
 import lombok.Setter;
 import org.hibernate.annotations.CreationTimestamp;
@@ -64,6 +65,10 @@ public class User {
 	@Column(name = "assigned_district", length = 100)
 	private String assignedDistrict;
 
+	/** When the password last changed. Sessions (tokens) issued before this are refused. */
+	@Column(name = "password_changed_at")
+	private Instant passwordChangedAt;
+
 	@Column(name = "created_at", nullable = false, updatable = false)
 	@CreationTimestamp
 	private Instant createdAt;
@@ -71,5 +76,11 @@ public class User {
 	@Column(name = "updated_at", nullable = false)
 	@UpdateTimestamp
 	private Instant updatedAt;
+
+	/** Sets a new password hash and ends every session signed in with the old password. */
+	public void changePasswordHash(String newHash) {
+		this.passwordHash = newHash;
+		this.passwordChangedAt = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+	}
 
 }

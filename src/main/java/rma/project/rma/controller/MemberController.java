@@ -38,14 +38,14 @@ public class MemberController {
 
 	@GetMapping
 	@PreAuthorize(MEMBER_READ_ACCESS)
-	public List<MemberResponse> list() {
-		return memberCrudService.listAll();
+	public List<MemberResponse> list(@AuthenticationPrincipal UserPrincipal principal) {
+		return memberCrudService.listAll(principal);
 	}
 
 	@GetMapping("/{id}")
 	@PreAuthorize(MEMBER_READ_ACCESS)
-	public MemberResponse get(@PathVariable Long id) {
-		return memberCrudService.getById(id);
+	public MemberResponse get(@PathVariable Long id, @AuthenticationPrincipal UserPrincipal principal) {
+		return memberCrudService.getById(id, principal);
 	}
 
 	@PostMapping

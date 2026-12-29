@@ -2,6 +2,7 @@ package rma.project.rma.exception;
 
 import java.util.Map;
 import java.util.stream.Collectors;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -13,6 +14,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 @RestControllerAdvice
+@Slf4j
 public class GlobalExceptionHandler {
 
 	@ExceptionHandler(MethodArgumentNotValidException.class)
@@ -54,7 +56,12 @@ public class GlobalExceptionHandler {
 			message = "Invalid user role for the database schema. Restart the application to apply migrations, then try again.";
 		} else if (message != null && message.contains("users_status_check")) {
 			message = "Invalid user status for the database schema. Restart the application to apply migrations, then try again.";
+		} else {
+			// Database text names tables and columns: keep it in the server log, not in the reply.
+			log.warn("Data integrity violation: {}", message);
+			message = "This could not be saved because it conflicts with existing records "
+					+ "(for example a duplicate entry, or a record that other records still use).";
 		}
-		return ResponseEntity.badRequest().body(Map.of("error", message != null ? message : "Data constraint violation"));
+		return ResponseEntity.badRequest().body(Map.of("error", message));
 	}
 }

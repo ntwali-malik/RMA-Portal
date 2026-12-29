@@ -43,6 +43,23 @@ public record MemberResponse(
 		Instant updatedAt
 ) {
 
+	/** Directory view for other companies: name, type and area only, no contacts, TIN or licences. */
+	public static MemberResponse directory(Member m) {
+		return new MemberResponse(
+				m.getId(),
+				m.getCompanyName(),
+				null, null, null,
+				m.getMiningCategory(),
+				null, null,
+				m.getDistrict(),
+				m.getProvince(),
+				null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+				null, null,
+				m.getRoles() != null ? Set.copyOf(m.getRoles()) : Set.of(),
+				m.getStatus(),
+				null, null);
+	}
+
 	public static MemberResponse from(Member m) {
 		return new MemberResponse(
 				m.getId(),

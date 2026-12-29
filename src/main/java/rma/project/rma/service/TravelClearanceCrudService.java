@@ -8,7 +8,6 @@ import java.util.Base64;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -24,6 +23,7 @@ import rma.project.rma.entity.UserRole;
 import rma.project.rma.repository.TravelClearanceRepository;
 import rma.project.rma.repository.UserRepository;
 import rma.project.rma.security.UserPrincipal;
+import rma.project.rma.util.UploadedFiles;
 
 @Service
 @RequiredArgsConstructor
@@ -67,15 +67,12 @@ public class TravelClearanceCrudService {
 		if (data == null || data.length == 0) {
 			return ResponseEntity.notFound().build();
 		}
-		String contentType = StringUtils.hasText(clearance.getPdfContentType())
-				? clearance.getPdfContentType()
-				: MediaType.APPLICATION_PDF_VALUE;
 		String fileName = StringUtils.hasText(clearance.getPdfFileName())
 				? clearance.getPdfFileName()
 				: "travel-clearance.pdf";
 		return ResponseEntity.ok()
-				.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + fileName.replace("\"", "") + "\"")
-				.contentType(MediaType.parseMediaType(contentType))
+				.header(HttpHeaders.CONTENT_DISPOSITION, UploadedFiles.attachmentHeader(fileName, "document.pdf"))
+				.contentType(UploadedFiles.downloadType(data))
 				.body(data);
 	}
 
@@ -197,10 +194,7 @@ public class TravelClearanceCrudService {
 			throw new IllegalArgumentException("PDF is too large (maximum 5 MB)");
 		}
 		clearance.setPdfFileName(request.pdfFileName().trim());
-		clearance.setPdfContentType(
-				StringUtils.hasText(request.pdfContentType())
-						? request.pdfContentType().trim()
-						: MediaType.APPLICATION_PDF_VALUE);
+		clearance.setPdfContentType(UploadedFiles.requirePdf(data));
 		clearance.setPdfData(data);
 	}
 

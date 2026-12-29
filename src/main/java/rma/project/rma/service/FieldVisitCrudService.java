@@ -5,7 +5,6 @@ import java.util.Base64;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -25,6 +24,7 @@ import rma.project.rma.repository.FieldVisitRepository;
 import rma.project.rma.repository.MemberRepository;
 import rma.project.rma.repository.UserRepository;
 import rma.project.rma.security.UserPrincipal;
+import rma.project.rma.util.UploadedFiles;
 
 @Service
 @RequiredArgsConstructor
@@ -73,13 +73,10 @@ public class FieldVisitCrudService {
 		if (data == null || data.length == 0) {
 			return ResponseEntity.notFound().build();
 		}
-		String contentType = StringUtils.hasText(visit.getPdfContentType())
-				? visit.getPdfContentType()
-				: MediaType.APPLICATION_PDF_VALUE;
 		String fileName = StringUtils.hasText(visit.getPdfFileName()) ? visit.getPdfFileName() : "field-visit.pdf";
 		return ResponseEntity.ok()
-				.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + fileName.replace("\"", "") + "\"")
-				.contentType(MediaType.parseMediaType(contentType))
+				.header(HttpHeaders.CONTENT_DISPOSITION, UploadedFiles.attachmentHeader(fileName, "document.pdf"))
+				.contentType(UploadedFiles.downloadType(data))
 				.body(data);
 	}
 
@@ -169,10 +166,7 @@ public class FieldVisitCrudService {
 			throw new IllegalArgumentException("PDF is too large (maximum 5 MB)");
 		}
 		visit.setPdfFileName(request.pdfFileName().trim());
-		visit.setPdfContentType(
-				StringUtils.hasText(request.pdfContentType())
-						? request.pdfContentType().trim()
-						: MediaType.APPLICATION_PDF_VALUE);
+		visit.setPdfContentType(UploadedFiles.requirePdf(data));
 		visit.setPdfData(data);
 	}
 

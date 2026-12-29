@@ -36,7 +36,9 @@ public class PasswordResetService {
 	@Transactional
 	public MessageResponse requestReset(ForgotPasswordRequest request) {
 		String email = request.email().trim().toLowerCase();
-		userRepository.findByEmailIgnoreCase(email).ifPresent(this::issueResetTokenIfActive);
+		if (loginAttemptLimiter.allowResetEmail(email)) {
+			userRepository.findByEmailIgnoreCase(email).ifPresent(this::issueResetTokenIfActive);
+		}
 		return new MessageResponse(REQUEST_ACK_MESSAGE);
 	}
 
@@ -63,7 +65,7 @@ public class PasswordResetService {
 			throw new IllegalArgumentException("New password must be different from the current password");
 		}
 
-		user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+		user.changePasswordHash(passwordEncoder.encode(request.newPassword()));
 		user.setMustChangePassword(false);
 		userRepository.save(user);
 

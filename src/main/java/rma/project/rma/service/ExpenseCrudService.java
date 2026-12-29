@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -32,6 +31,7 @@ import rma.project.rma.repository.EmployeeRepository;
 import rma.project.rma.repository.ExpenseRepository;
 import rma.project.rma.repository.UserRepository;
 import rma.project.rma.security.UserPrincipal;
+import rma.project.rma.util.UploadedFiles;
 
 @Service
 @RequiredArgsConstructor
@@ -232,12 +232,9 @@ public class ExpenseCrudService {
 		String fileName = StringUtils.hasText(expense.getAttachmentFileName())
 				? expense.getAttachmentFileName().trim()
 				: "expense-attachment-" + expense.getId() + ".pdf";
-		String contentType = StringUtils.hasText(expense.getAttachmentContentType())
-				? expense.getAttachmentContentType().trim()
-				: MediaType.APPLICATION_OCTET_STREAM_VALUE;
 		return ResponseEntity.ok()
-				.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + fileName.replace("\"", "") + "\"")
-				.contentType(MediaType.parseMediaType(contentType))
+				.header(HttpHeaders.CONTENT_DISPOSITION, UploadedFiles.attachmentHeader(fileName, "document.pdf"))
+				.contentType(UploadedFiles.downloadType(data))
 				.body(data);
 	}
 
@@ -266,10 +263,7 @@ public class ExpenseCrudService {
 			throw new IllegalArgumentException("Attachment is too large (maximum 5 MB)");
 		}
 		expense.setAttachmentFileName(request.attachmentFileName().trim());
-		expense.setAttachmentContentType(
-				StringUtils.hasText(request.attachmentContentType())
-						? request.attachmentContentType().trim()
-						: MediaType.APPLICATION_PDF_VALUE);
+		expense.setAttachmentContentType(UploadedFiles.requirePdf(data));
 		expense.setAttachmentData(data);
 	}
 

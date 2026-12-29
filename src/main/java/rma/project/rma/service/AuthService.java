@@ -13,7 +13,6 @@ import rma.project.rma.dto.AuthResponse;
 import rma.project.rma.dto.LoginChallengeResponse;
 import rma.project.rma.dto.LoginRequest;
 import rma.project.rma.dto.LoginVerifyRequest;
-import rma.project.rma.dto.SignupRequest;
 import rma.project.rma.dto.UserResponse;
 import rma.project.rma.entity.LoginOtpChallenge;
 import rma.project.rma.entity.User;
@@ -41,25 +40,6 @@ public class AuthService {
 	private final AppProperties appProperties;
 	private final LoginOtpNotificationService loginOtpNotificationService;
 	private final LoginAttemptLimiter loginAttemptLimiter;
-
-	@Transactional
-	public AuthResponse signup(SignupRequest request) {
-		if (userRepository.existsByEmailIgnoreCase(request.email())) {
-			throw new IllegalArgumentException("Email already registered");
-		}
-		User user = new User();
-		user.setFirstName(request.firstName());
-		user.setLastName(request.lastName());
-		user.setEmail(request.email().trim().toLowerCase());
-		user.setPhone(request.phone().trim());
-		user.setPasswordHash(passwordEncoder.encode(request.password()));
-		user.setRole(UserRole.MTRADER);
-		user.setStatus(UserStatus.ACTIVE);
-		user.setMustChangePassword(false);
-		userRepository.save(user);
-		String token = jwtService.createAccessToken(user);
-		return new AuthResponse(token, UserResponse.from(user));
-	}
 
 	@Transactional
 	public LoginChallengeResponse initiateLogin(LoginRequest request) {

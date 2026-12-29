@@ -4,6 +4,7 @@ import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.Date;
 import java.util.List;
 import java.util.stream.Stream;
@@ -44,12 +45,24 @@ public class JwtService {
 				.compact();
 	}
 
-	public UserPrincipal parseToken(String token) {
+	/** A checked token: who it was issued to and when. */
+	public record ParsedToken(UserPrincipal principal, Instant issuedAt) {}
+
+	public ParsedToken parse(String token) {
 		Claims claims = Jwts.parser()
 				.verifyWith(signingKey)
 				.build()
 				.parseSignedClaims(token)
 				.getPayload();
+		Date issuedAt = claims.getIssuedAt();
+		return new ParsedToken(principalFrom(claims), issuedAt != null ? issuedAt.toInstant() : null);
+	}
+
+	public UserPrincipal parseToken(String token) {
+		return parse(token).principal();
+	}
+
+	private static UserPrincipal principalFrom(Claims claims) {
 		Long id = Long.parseLong(claims.getSubject());
 		String email = claims.get("email", String.class);
 		UserRole role = UserRole.valueOf(claims.get("role", String.class));
